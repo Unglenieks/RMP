@@ -15,12 +15,13 @@ while [ $# -gt 0 ]; do case $1 in
 
 tag=$(sed -n 1p "$here/upstream"); want_sha=$(sed -n 2p "$here/upstream")
 mirror=${RMP_MIRROR:-$HOME/.cache/rmp/trek.git}
-if [ ! -d "$mirror" ]; then
+if [ ! -d "$mirror" ]; then   # no cache yet: a bare repo holding only the pinned tag (shallow, small)
   mkdir -p "$(dirname "$mirror")"
-  git clone -q --mirror https://github.com/liketrek/TREK.git "$mirror"
+  git init -q --bare "$mirror"
+  git --git-dir="$mirror" remote add origin https://github.com/liketrek/TREK.git
 fi
 git --git-dir="$mirror" rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null \
-  || git --git-dir="$mirror" fetch -q --tags origin
+  || git --git-dir="$mirror" fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag"
 sha=$(git --git-dir="$mirror" rev-parse "refs/tags/$tag^{commit}")
 [ "$sha" = "$want_sha" ] || { echo "UPSTREAM MISMATCH: $tag is $sha, upstream file pins $want_sha" >&2; exit 3; }
 
@@ -30,7 +31,7 @@ git --git-dir="$mirror" archive "$tag" | tar -x -C "$src"
 echo "upstream $tag ($sha)"
 
 cp -a "$here/overlay/." "$src/"
-for t in "$here"/transforms/[0-9]*.py; do python3 -I "$t" "$src"; done
+for t in "$here"/transforms/[0-9]*.py; do python3 -I "$t" "$src" || { echo "TRANSFORM FAILED: $(basename "$t")" >&2; exit 4; }; done
 export GIT_CEILING_DIRECTORIES="$here"   # build/src sits inside this repo; apply patches to it as plain files
 for p in "$here"/patches/[0-9]*.patch; do
   if ! git -C "$src" apply --check --whitespace=nowarn "$p" 2>/tmp/rmp-patch.$$; then

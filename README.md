@@ -1,3 +1,67 @@
 # RMP: Radix Movement Plan
 
-A Radix-branded build of TREK (AGPL-3.0). The MVP lands through the first PR (branch `mvp`). See NOTICE.md.
+Radix Racing Collective's movement-plan tool: venues, timed schedules, bookings (who stays where), Keep-style checklists and a Radix printout for each car at each rally. RMP is a **modified version of [TREK](https://github.com/liketrek/TREK)** (AGPL-3.0), built from a pinned TREK release with a small, scripted set of changes. See [NOTICE.md](NOTICE.md).
+
+- Production: <https://rmp.home.unglenieks.com> (LAN and tailnet only), Oceanus VM 453. Runbook: Fleet `services/rmp/README.md`.
+- Plan and decisions: RadixRacing `plans/rmp-mvp-plan.html` and `plans/rmp-feature-review.html`.
+
+## How the build works
+
+```
+upstream        pinned TREK tag + commit (v5.2.2)
+overlay/        NEW files copied over the source: logos/icons, client/src/rmp/* (theme, hide list,
+                print module, explore pills, About text), shared/src/rmp/rally.ts
+transforms/     scripts that rewrite upstream text: 10-rename (TREK → RMP in English strings,
+                page title, PWA manifest, e-mails), 30-assets (drop TREK GIFs, swap e-mail logo)
+patches/        small diffs that only add hooks (see patches/README.md)
+build.sh        fetch tag → overlay → transforms → patches → import precheck → docker build
+```
+
+`./build.sh` produces `rmp:<trek-version>-<rmp-commit>`; the app reports `<trek-version>+rmp.<commit>` in Settings → About. Useful flags: `--prepare-only` (stop after the source tree, light), `--no-precheck`, `--tag NAME`. The upstream mirror is cached in `~/.cache/rmp/trek.git` (`RMP_MIRROR`).
+
+On Shipyard a full image build is **heavy work**: it needs Infra admission first (Fleet `services/forgejo-runner` and the Council rules). `--prepare-only`, the precheck and `tsc` are light.
+
+## Upgrading TREK
+
+```sh
+tools/upgrade.sh v5.3.0 --prepare-only   # check patches/transforms against the new tag (light)
+tools/upgrade.sh v5.3.0                  # full build (heavy)
+```
+
+It rewrites `upstream`, builds, and writes `build/UPGRADE-NOTE.md` for the PR. On failure it restores the pin and names the failing patch (`PATCH FAILED: …`) or transform (`TRANSFORM FAILED: …` with the missing file or anchor). Then `tools/smoke.sh <image>`. Budget about an hour a month; upgrade on purpose, not on every TREK release.
+
+## The agent path (`tools/rmp.py`)
+
+Standard-library Python; talks to the REST API with one cached session (TREK allows 10 logins per 15 minutes).
+
+```sh
+export RMP_URL=https://rmp.home.unglenieks.com RMP_EMAIL=rmp-agent@unglenieks.com
+export RMP_PASSWORD="$(fleet-secret get 'Fleet: RMP admin (agent)')"
+rmp.py bootstrap                     # once per instance: addons, categories, defaults, permissions, backups
+rmp.py validate plan.json            # offline check of a plan JSON
+rmp.py import plan.json              # event plan from a reviewed notice-board extraction
+rmp.py branch "Sno*Drift 2027 · Event plan" --car 262
+rmp.py fill "Sno*Drift 2027 · Car 262"   # ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out); re-runnable
+rmp.py share "Sno*Drift 2027 · Car 262"  # read-only share link + calendar feed for crew without logins
+rmp.py check "Sno*Drift 2027 · Car 262"
+```
+
+The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the format is [agent/plan.schema.json](agent/plan.schema.json) with a worked example in `agent/examples/`. Fill rules are in [tools/fill-rules.json](tools/fill-rules.json).
+
+## Conventions the printout reads
+
+- Place categories (created by `bootstrap`): venues are Rally HQ, Service park, Parc exposé/fermé, Tech, Lodging, Stage/recce; local resources are Fuel, Parts, Tires, Grocery, Hardware, Medical, Food.
+- A place-less day note may end with `[Crew]` to name its personnel.
+- Collab note **Contacts**: one `Role: details` per line. Personal phone numbers go on paper, not in Git.
+- Collab note **Car**: `Car:`, `Stage miles:`, `Transit miles:`, `Tank (gal):`, `MPG:` lines.
+- Times 00:00–03:59 belong to the night before (they sort after 23:59 and print as `+1`).
+
+## Tests
+
+- `tools/smoke.sh IMAGE`: boots the image with throwaway volumes and checks branding, the agent path (import, two branches with people intact, fill idempotent), overnight order, share link, calendar feed and the print route.
+- `tools/shots.py`: desktop and phone screenshots plus the printout PDF, for the visual pass.
+- CI (`.forgejo/workflows/ci.yml`) runs prepare → typecheck → build → smoke, by manual dispatch only (runner starts go through Infra admission).
+
+## Deploying
+
+`deploy/` holds the compose file, `env.example`, and the backup/restore scripts and timer. The runbook (first boot, upgrades, restore test) is in Fleet `services/rmp/README.md`.

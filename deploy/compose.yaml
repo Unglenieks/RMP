@@ -1,0 +1,36 @@
+# RMP production compose (Oceanus VM 453 "rmp", 10.33.0.70). One container, SQLite in a named volume.
+# Image: built by build.sh and moved here (docker save | ssh docker load). RMP_IMAGE pins the exact image ID.
+# Secrets live in .env (mode 0600, never in Git); see env.example and Fleet services/rmp.
+name: rmp
+services:
+  rmp:
+    image: ${RMP_IMAGE:?set RMP_IMAGE in .env}
+    container_name: rmp
+    restart: unless-stopped
+    ports:
+      - "3000:3000"            # NPM (10.33.0.51) proxies https://rmp.home.unglenieks.com here
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      TZ: America/Detroit
+      APP_URL: https://rmp.home.unglenieks.com
+      ALLOWED_ORIGINS: https://rmp.home.unglenieks.com
+      WEBAUTHN_RP_ID: rmp.home.unglenieks.com
+      WEBAUTHN_ORIGINS: https://rmp.home.unglenieks.com
+      TRUST_PROXY: "1"
+      FORCE_HTTPS: "true"       # TLS ends at NPM; secure cookies, HSTS
+      DEFAULT_LANGUAGE: en
+      TREK_PLUGINS_ENABLED: "false"
+      TREK_API_DOCS_ENABLED: "false"
+      TREK_DB_PRE_MIGRATE_SNAPSHOT: "true"
+    volumes:
+      - rmp-data:/app/data
+      - rmp-uploads:/app/uploads
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+volumes:
+  rmp-data:
+    name: rmp-data
+  rmp-uploads:
+    name: rmp-uploads

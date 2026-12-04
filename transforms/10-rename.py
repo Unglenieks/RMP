@@ -25,6 +25,8 @@ count = 0
 
 def rename_literals(path: pathlib.Path, jsx: bool = False) -> None:
     global count
+    if not path.exists():
+        sys.exit(f'rename: file missing upstream: {path.relative_to(root)} (update the list in transforms/10-rename.py)')
     s = path.read_text()
     t = lit.sub(lambda m: word.sub(NAME, m.group(0)), s)
     if jsx:
@@ -37,6 +39,8 @@ def rename_literals(path: pathlib.Path, jsx: bool = False) -> None:
 
 def replace(path: str, pairs: list[tuple[str, str]]) -> None:
     p = root / path
+    if not p.exists():
+        sys.exit(f'rename: file missing upstream: {path} (update transforms/10-rename.py)')
     s = p.read_text()
     for old, new in pairs:
         if old not in s:

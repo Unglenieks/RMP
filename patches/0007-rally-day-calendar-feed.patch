@@ -1,0 +1,31 @@
+diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
+index e991e11..7346579 100644
+--- a/server/src/nest/calendar/calendar.service.ts
++++ b/server/src/nest/calendar/calendar.service.ts
+@@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
+ import { buildVTimezone, isValidTimeZone } from './calendar-timezones.helpers';
+ import { InjectRepository } from '@mikro-orm/nestjs';
+ import { Injectable } from '@nestjs/common';
+-import { isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
+ 
+ /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
+ export const CALENDAR_HEADER =
+-  'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//TREK//Travel Planner//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n';
++  'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//RMP//Radix Movement Plan//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n';
+ 
+ /** One trip's calendar in parts, so callers can merge several without re-parsing text. */
+ export interface TripCalendar {
+@@ -604,8 +604,10 @@ export class CalendarService {
+       for (const a of timed) {
+         const zone = resolveTimeZone(a.place_lat, a.place_lng);
+         let ev = `BEGIN:VEVENT\r\nUID:${uid(a.id, 'assign')}\r\nDTSTAMP:${now}\r\n`;
+-        ev += dtLine('DTSTART', a.effective_time, zone, day.date + 'T00:00');
+-        const end = stopEnd(a, day.date);
++        // RMP: a rally day runs past midnight; 00:00-03:59 happens on the next calendar day.
++        const onDate = isAfterMidnight(a.effective_time) ? addDays(day.date, 1) : day.date;
++        ev += dtLine('DTSTART', a.effective_time, zone, onDate + 'T00:00');
++        const end = stopEnd(a, onDate);
+         if (end) ev += dtLine('DTEND', end.time, zone, end.date + 'T00:00');
+         ev += `SUMMARY:${esc(a.place_name)}\r\n`;
+         let desc = '';

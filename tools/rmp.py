@@ -7,6 +7,8 @@
     rmp fill TRIP [--rules F]           add or refresh ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out)
     rmp share TRIP                      create the read-only share link and calendar feed, print both URLs
     rmp check TRIP                      print a one-screen summary (rows per day, people, bookings, checklists)
+    rmp set-password --new-file F       change this account's password (the first admin must)
+    rmp validate PLAN.json              check a plan JSON offline
 
 Connection: RMP_URL (e.g. https://rmp.home.unglenieks.com), RMP_EMAIL, and RMP_PASSWORD or
 RMP_PASSWORD_FILE. One login per run: RMP/TREK allows 10 logins per 15 minutes per address.
@@ -143,6 +145,11 @@ RADIX_CATEGORIES = [  # name, colour, lucide icon (Admin → Personalization)
     ('Grocery', '#0d9488', 'ShoppingBasket'), ('Hardware', '#b45309', 'Store'), ('Medical', '#ef4444', 'Cross'),
     ('Food', '#ec4899', 'Utensils'),
 ]
+USER_DEFAULTS = {
+    'dark_mode': 'dark', 'temperature_unit': 'fahrenheit', 'distance_unit': 'imperial', 'time_format': '24h',
+    'week_start': 'sunday', 'date_format': 'MM/DD/YYYY', 'default_currency': 'USD',
+    'map_tile_url': 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+}
 ADDONS_OFF = ['budget', 'journey', 'vacay', 'atlas', 'collections', 'tours', 'roadtrip', 'naver_list_import',
               'llm_parsing', 'ai_assistant', 'airtrail', 'dawarich', 'immich', 'synologyphotos',
               'paperless', 'papra', 'nextcloud', 'opencloud', 'synologydrive']
@@ -160,11 +167,9 @@ def cmd_bootstrap(api: Api, args) -> None:
     api.call('PUT', '/admin/collab-features', {'chat': False, 'notes': True, 'links': False, 'polls': False, 'whatsnext': False})
     api.call('PUT', '/auth/app-settings', {'password_registration': 'false', 'allow_registration': 'false',
                                           'oidc_registration': 'false', 'mail_ingest_enabled': 'false'})
-    api.call('PUT', '/admin/default-user-settings', {
-        'dark_mode': 'dark', 'temperature_unit': 'fahrenheit', 'distance_unit': 'imperial', 'time_format': '24h',
-        'week_start': 'sunday', 'date_format': 'MM/DD/YYYY', 'default_currency': 'USD',
-        'map_tile_url': 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    })
+    api.call('PUT', '/admin/default-user-settings', USER_DEFAULTS)
+    # Defaults reach accounts created later; the admin running this gets them directly.
+    api.call('POST', '/settings/bulk', {'settings': {**USER_DEFAULTS, 'language': 'en'}})
     # Members edit days, places, bookings, lists and notes; only the owner (or admin) deletes trips and manages sharing.
     api.call('PUT', '/admin/permissions', {'permissions': {
         'trip_create': 'admin', 'trip_edit': 'trip_owner', 'trip_delete': 'trip_owner', 'trip_archive': 'trip_owner',
@@ -491,6 +496,18 @@ def cmd_fill(api: Api, args) -> None:
     print(json.dumps({'trip_id': tid, 'removed': removed, 'added': added, 'days': len(days)}))
 
 
+# ── set-password ────────────────────────────────────────────────────────────────
+def cmd_set_password(api: Api, args) -> None:
+    """Change this account's password (the first admin must, before anything else).
+    The new password is read from --new-file and replaces RMP_PASSWORD_FILE's content when that is set."""
+    cur = os.environ.get('RMP_PASSWORD') or pathlib.Path(os.environ['RMP_PASSWORD_FILE']).read_text().strip()
+    new = pathlib.Path(args.new_file).read_text().strip()
+    api.call('PUT', '/auth/me/password', {'current_password': cur, 'new_password': new})
+    if os.environ.get('RMP_PASSWORD_FILE'):
+        pathlib.Path(os.environ['RMP_PASSWORD_FILE']).write_text(new + '\n')
+    print('password changed')
+
+
 # ── share / check ───────────────────────────────────────────────────────────────
 def cmd_share(api: Api, args) -> None:
     t = find_trip(api, args.trip)
@@ -523,6 +540,7 @@ def main() -> None:
     s = sub.add_parser('branch'); s.add_argument('trip'); s.add_argument('--car', required=True); s.add_argument('--title')
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
     s = sub.add_parser('share'); s.add_argument('trip')
+    s = sub.add_parser('set-password'); s.add_argument('--new-file', required=True)
     s = sub.add_parser('check'); s.add_argument('trip')
     s = sub.add_parser('validate', help='check a plan JSON without an instance'); s.add_argument('plan')
     args = ap.parse_args()
@@ -533,7 +551,7 @@ def main() -> None:
     api = Api()
     api.login()
     {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
-     'share': cmd_share, 'check': cmd_check}[args.cmd](api, args)
+     'share': cmd_share, 'check': cmd_check, 'set-password': cmd_set_password}[args.cmd](api, args)
 
 
 if __name__ == '__main__':
