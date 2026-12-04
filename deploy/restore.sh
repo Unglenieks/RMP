@@ -2,6 +2,7 @@
 # Restore RMP from a backup folder made by backup.sh. Stops the app, replaces the DB and uploads, starts it.
 # Usage: sudo ./restore.sh /var/backups/rmp/<stamp>     (needs the same ENCRYPTION_KEY in .env)
 set -euo pipefail
+trap 'rc=$?; if [ $rc -ne 0 ] && [ -n "${ts:-}" ]; then echo "restore FAILED (exit $rc). The app may be stopped. Rollback copies: previous DB in ${data:-rmp-data}/pre-restore-$ts, previous uploads in ${up:-rmp-uploads}.pre-restore-$ts. Put them back, then: docker compose start rmp" >&2; fi' EXIT
 src=${1:?usage: restore.sh BACKUP_DIR}
 cd "$(dirname "$0")"
 src=$(cd "$src" && pwd)

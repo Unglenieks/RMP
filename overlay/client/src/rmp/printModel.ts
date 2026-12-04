@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock } from '@trek/shared'
 
 export type Any = Record<string, any>
 
@@ -10,10 +10,20 @@ export const RESOURCE_TYPES = ['Fuel', 'Parts', 'Tires', 'Grocery', 'Hardware', 
 /** A note marks its personnel as a trailing "[Crew]"; the app shows it as written. */
 const WHO = /\s*\[([^\]]+)\]\s*$/
 
+/** Minutes of a row time: a stop's "HH:MM" / ISO time or a note's leading clock (the same
+ *  range-checked rule as the day order and the calendar). */
 export function minutesOf(t?: string | null): number | null {
   if (!t) return null
-  const m = /(?:^|T)(\d{1,2}):(\d{2})/.exec(t)
-  return m ? Number(m[1]) * 60 + Number(m[2]) : null
+  const iso = /T(\d{2}):(\d{2})/.exec(t)
+  const c = iso ? `${iso[1]}:${iso[2]}` : leadingClock(t)
+  if (!c) return null
+  return Number(c.slice(0, 2)) * 60 + Number(c.slice(3, 5))
+}
+
+/** What follows a note's clock ("00:25 Meet by trailer" → "Meet by trailer"). */
+export function timeDetail(t?: string | null): string {
+  const m = /^\s*\d{1,2}:\d{2}\b\s*[·•\-–—:,]?\s*(.*)$/s.exec(t || '')
+  return m ? m[1].trim() : ''
 }
 
 /** Rally-day order: times before the cut-off (04:00) come after 23:59. Untimed rows last. */
@@ -115,7 +125,9 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
     }),
     ...(day.notes_items || []).map((n: Any): Row => {
       const { what, who } = splitWho(String(n.text || ''))
-      return { time: n.time || null, where: '', what: what.replace(/^⚙\s*/, ''), who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙') }
+      const detail = minutesOf(n.time) !== null ? timeDetail(n.time) : String(n.time || '').trim()
+      const text = what.replace(/^⚙\s*/, '') + (detail ? ` (${detail})` : '')
+      return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙') }
     }),
   ]
   return rows.sort((x, y) => rallyKey(x.time) - rallyKey(y.time) || x.order - y.order)
