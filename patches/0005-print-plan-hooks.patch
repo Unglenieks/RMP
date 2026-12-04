@@ -1,0 +1,67 @@
+diff --git a/client/src/components/Layout/Navbar.tsx b/client/src/components/Layout/Navbar.tsx
+index 5fa3e51..6abd4ba 100644
+--- a/client/src/components/Layout/Navbar.tsx
++++ b/client/src/components/Layout/Navbar.tsx
+@@ -19,6 +19,7 @@ import { useMailInboxShell } from '../MailIngest/useMailInboxShell'
+ import MailInboxDialog from '../MailIngest/MailInboxDialog'
+ import UserMenuFooter from './UserMenuFooter'
+ import { rmpHidden } from '../../rmp/hidden' // RMP
++import PrintPlanButton from '../../rmp/PrintPlanButton' // RMP
+ 
+ const ADDON_ICONS: Record<string, LucideIcon> = { CalendarDays, Briefcase, Globe, Compass, Bookmark }
+ 
+@@ -196,6 +197,7 @@ export default function Navbar({ tripTitle, tripId, onBack, showBack, onSettings
+             <span className="text-caption font-semibold">{t('trip.settings.title')}</span>
+           </button>
+         )}
++        {onSettings && tripId && <PrintPlanButton tripId={tripId} />}
+       </div>
+ 
+       {/* Centred liquid-glass tab menu (design handoff).
+diff --git a/client/src/components/Planner/useTripExport.ts b/client/src/components/Planner/useTripExport.ts
+index 76e672e..235bb8e 100644
+--- a/client/src/components/Planner/useTripExport.ts
++++ b/client/src/components/Planner/useTripExport.ts
+@@ -10,6 +10,7 @@ import type { ViasByDay } from '../../utils/dayRouteVias';
+ import { downloadBlob } from '../../utils/fileDownload';
+ import type { TourStageStops } from '../Map/dayTourProjection';
+ import { hasPersonalPlan } from '../PDF/pdfScope';
++import { rmpPrintPath } from '../../rmp/PrintPlanButton'; // RMP
+ 
+ type Translate = (key: string, params?: Record<string, string | number>) => string;
+ 
+@@ -166,6 +167,8 @@ export function useTripExport({
+     isRunning(job) && pdfRouting.progress ? t('dayplan.pdfRouting', { ...pdfRouting.progress }) : null;
+ 
+   const exportPdf = async (mine = false) => {
++    // RMP: the Radix printout replaces TREK's PDF, so there is one Radix-styled PDF.
++    if (tripId != null) { window.location.assign(rmpPrintPath(tripId, mine)); return; }
+     const job: ExportJob = mine ? 'pdf:mine' : 'pdf';
+     if ((requireTrip && !data.trip) || running[laneOf(job)]) return;
+     begin(job);
+diff --git a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
+index e19557c..9ad802e 100644
+--- a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
+@@ -1,4 +1,4 @@
+-import { ChevronRight, CloudDownload, FileDown, Settings, Settings2, Sparkles } from 'lucide-react'
++import { ChevronRight, CloudDownload, FileDown, Printer, Settings, Settings2, Sparkles } from 'lucide-react'
+ import type { LucideIcon } from 'lucide-react'
+ import { useState } from 'react'
+ import { useNavigate } from 'react-router'
+@@ -12,6 +12,7 @@ import { useAssistantAsk } from '../../../../components/Assistant/useAssistantAs
+ import { useAssistantHints } from '../../../../components/Assistant/useAssistantHints'
+ import { useTripOfflineStatus, type TripOfflineState } from '../../../../components/Settings/useTripOfflineStatus'
+ import { useSettingsStore } from '../../../../store/settingsStore'
++import { rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
+ 
+ /** Demo tile tints per legacy tab id; plugins share the files neutral. */
+ const TILE_COLORS: Record<string, string> = {
+@@ -83,6 +84,7 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+   const actions: { id: string; icon: LucideIcon; label: string; sub?: string; go: () => void }[] = [
+     { id: 'members', icon: Settings2, label: t('trip.settings.title'), go: () => shell.openSheet('members') },
+     { id: 'export', icon: FileDown, label: t('mobileTrip.export'), go: () => shell.openSheet('export') },
++    { id: 'print', icon: Printer, label: 'Print plan', go: () => void navigate(rmpPrintPath(planner.tripId)) }, // RMP
+     // Whether this trip is on the device, without a trip to the settings to find out (#1580).
+     {
+       id: 'offline',

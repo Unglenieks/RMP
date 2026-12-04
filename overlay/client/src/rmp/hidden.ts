@@ -1,0 +1,29 @@
+// RMP: every TREK feature RMP hides lives in this one list. Hidden, not deleted: the code,
+// data and API stay, so upgrades stay cheap and agents can still use them.
+// Decisions: RadixRacing plans/rmp-feature-review.html (Daniel, 2026-12-04).
+// Each id is checked with one line where the element renders, on desktop and phone.
+
+/** Trip planner tabs (fed into the planner's existing tab filter, desktop + phone dock + More sheet). */
+export const RMP_HIDDEN_TABS: readonly string[] = ['transports', 'finanzplan', 'journal', 'tour-planner']
+
+const HIDDEN = new Set<string>([
+  'help',                 // ? button, help panel, user-menu Help link, /help pages (guides show TREK and hidden features)
+  'optimize',             // route Optimize would scramble a timed rally schedule
+  'transit',              // public transit planning (Transitous)
+  'settings:integrations',// mail-in address, photo providers, AI keys
+  'settings:language',    // English only (gate G3)
+  'settings:currency',    // USD only
+  'admin:github',         // TREK release feed and donation links
+  'admin:plugins',        // no plugins in RMP
+  'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
+])
+
+export function rmpHidden(id: string): boolean {
+  return HIDDEN.has(id)
+}
+
+/** Upstream release and maintainer notices (TREK's own messages) stay hidden in RMP. */
+export const RMP_HIDE_UPSTREAM_NOTICES = true
+
+/** English only (gate G3): the browser language is ignored and the picker is hidden. */
+export const RMP_ENGLISH_ONLY = true

@@ -1,0 +1,70 @@
+diff --git a/client/src/App.tsx b/client/src/App.tsx
+index f603633..7ba7008 100644
+--- a/client/src/App.tsx
++++ b/client/src/App.tsx
+@@ -20,6 +20,7 @@ import ErrorBoundary from './components/shared/ErrorBoundary'
+ import AppBootScreen from './components/shared/AppBootScreen'
+ import { endAppBoot, isAppBoot } from './native/appBoot'
+ import { lazyWithRetry } from './utils/lazyWithRetry'
++import { rmpHidden, RMP_HIDE_UPSTREAM_NOTICES } from './rmp/hidden' // RMP
+ import { reconcileAppVersion } from './utils/versionHandover'
+ import { useServerVersionStore } from './store/serverVersionStore'
+ import { useIsPhone } from './mobile/useIsPhone'
+@@ -59,6 +60,7 @@ const NativeHandoffPage = lazyWithRetry(() => import('./pages/NativeHandoffPage'
+ const ResetPasswordPage = lazyWithRetry(() => import('./pages/ResetPasswordPage'))
+ const DashboardPage = lazyWithRetry(() => import('./pages/DashboardPage'))
+ const TripPlannerPage = lazyWithRetry(() => import('./pages/TripPlannerPage'))
++const RmpPrintPlanPage = lazyWithRetry(() => import('./rmp/PrintPlanPage')) // RMP
+ const FilesPage = lazyWithRetry(() => import('./pages/FilesPage'))
+ const AdminPage = lazyWithRetry(() => import('./pages/AdminPage'))
+ const SettingsPage = lazyWithRetry(() => import('./pages/SettingsPage'))
+@@ -451,8 +453,9 @@ export default function App() {
+ 
+   return (
+     <TranslationProvider>
+-      {!hideAuthedWidgets && <ErrorBoundary boundaryId="widget:system-notice" fallback={null}><SystemNoticeHost /></ErrorBoundary>}
+-      {!hideAuthedWidgets && <ErrorBoundary boundaryId="widget:help-panel" fallback={null}><HelpPanel /></ErrorBoundary>}
++      {/* RMP: upstream release/maintainer notices are TREK's own messages */}
++      {!RMP_HIDE_UPSTREAM_NOTICES && !hideAuthedWidgets && <ErrorBoundary boundaryId="widget:system-notice" fallback={null}><SystemNoticeHost /></ErrorBoundary>}
++      {!rmpHidden('help') && !hideAuthedWidgets && <ErrorBoundary boundaryId="widget:help-panel" fallback={null}><HelpPanel /></ErrorBoundary>}
+       <ErrorBoundary boundaryId="widget:toast" fallback={null}><ToastContainer /></ErrorBoundary>
+       {!hideAuthedWidgets && <ErrorBoundary boundaryId="widget:background-tasks" fallback={null}><BackgroundTasksWidget /></ErrorBoundary>}
+       {!hideAuthedWidgets && (isPhone ? <MSaveToCollectionSheet /> : <SaveToCollectionModal />)}
+@@ -509,7 +512,7 @@ export default function App() {
+             path="/help"
+             element={
+               <ProtectedRoute>
+-                {managed ? <Navigate to="/dashboard" replace /> : <HelpPage />}
++                {managed || rmpHidden('help') ? <Navigate to="/dashboard" replace /> : <HelpPage />}
+               </ProtectedRoute>
+             }
+           />
+@@ -517,7 +520,15 @@ export default function App() {
+             path="/help/:slug"
+             element={
+               <ProtectedRoute>
+-                {managed ? <Navigate to="/dashboard" replace /> : <HelpPage />}
++                {managed || rmpHidden('help') ? <Navigate to="/dashboard" replace /> : <HelpPage />}
++              </ProtectedRoute>
++            }
++          />
++          <Route
++            path="/trips/:id/print"
++            element={
++              <ProtectedRoute>
++                <RmpPrintPlanPage />
+               </ProtectedRoute>
+             }
+           />
+diff --git a/client/src/main.tsx b/client/src/main.tsx
+index b8d4b41..826c27b 100644
+--- a/client/src/main.tsx
++++ b/client/src/main.tsx
+@@ -25,6 +25,7 @@ import '@fontsource/geist-sans/600.css'
+ // several .leaflet-* styles.
+ import 'leaflet/dist/leaflet.css'
+ import './index.css'
++import './rmp/boot' // RMP: fonts + Stage Night theme
+ import './native/nativeApp.css'
+ import './styles/rtl.css'
+ import './styles/ferratas.css'

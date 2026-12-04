@@ -1,0 +1,94 @@
+diff --git a/client/src/components/Settings/AboutTab.tsx b/client/src/components/Settings/AboutTab.tsx
+index 59b8379..59b9d1f 100644
+--- a/client/src/components/Settings/AboutTab.tsx
++++ b/client/src/components/Settings/AboutTab.tsx
+@@ -20,6 +20,7 @@ import { fs } from '../shared/DialogShell';
+ import PatreonIcon, { PATREON_COLOR, PATREON_URL } from '../shared/PatreonIcon';
+ import Section from './Section';
+ import { StatusPill } from './settingsKit';
++import { RMP_ABOUT_LINKS, RMP_ABOUT_TEXT } from '../../rmp/about' // RMP
+ 
+ interface Props {
+   appVersion: string;
+@@ -221,7 +222,7 @@ export default function AboutTab({ appVersion }: Props): React.ReactElement {
+               Both are true for the reader who set it up and neither is for a customer
+               of a hosted instance, so the mode picks the sentence rather than the
+               wording being watered down for everybody. */}
+-          {t(managed ? 'settings.about.descriptionManaged' : 'settings.about.description')}
++          {RMP_ABOUT_TEXT /* RMP */}
+         </p>
+         <p className="m-0 leading-relaxed text-content-faint" style={fs(12, 'body')}>
+           {t('settings.about.madeWith')}{' '}
+@@ -242,7 +243,7 @@ export default function AboutTab({ appVersion }: Props): React.ReactElement {
+           the source link below stay in both modes: AGPL §13 wants the source
+           offered prominently to the people using it over a network, and that is
+           not the part being trimmed here. */}
+-      {!managed && (
++      {false /* RMP: TREK's support and issue links are not for RMP users */ && !managed && (
+         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+           {/* Not in the native apps, whose store rules allow no outside payment links. */}
+           {donationsShown() && (
+@@ -307,20 +308,18 @@ export default function AboutTab({ appVersion }: Props): React.ReactElement {
+ 
+       {/* TREK's own servers, and who sponsors them. It asks nothing of the reader, so
+           a hosted instance shows it too. */}
+-      <DataforestBanner />
++      {false /* RMP */ && <DataforestBanner />}
+ 
+       {/* What replaces the grids above. AGPL §13 asks for the source to be
+           offered prominently to whoever uses the software over a network, and a
+           customer of a hosted instance is exactly that reader. The support and
+           bug-report links go; this does not. */}
+-      {managed && (
+-        <LinkTile
+-          href="https://github.com/liketrek/TREK"
+-          icon={<Github size={19} />}
+-          title={t('settings.about.sourceTitle')}
+-          hint={t('settings.about.sourceHint')}
+-        />
+-      )}
++      {/* RMP: always offer the source (AGPL §13), plus the upstream project. */}
++      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
++        {RMP_ABOUT_LINKS.map(link => (
++          <LinkTile key={link.href} href={link.href} icon={<Github size={19} />} title={link.title} hint={link.hint} />
++        ))}
++      </div>
+     </Section>
+   );
+ }
+diff --git a/client/src/mobile/screens/settings/MSettingsAbout.tsx b/client/src/mobile/screens/settings/MSettingsAbout.tsx
+index 1c495c8..fab95e6 100644
+--- a/client/src/mobile/screens/settings/MSettingsAbout.tsx
++++ b/client/src/mobile/screens/settings/MSettingsAbout.tsx
+@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n'
+ import { MSetCard } from './MSettingsUi'
+ import { withoutDonationsInApp } from '../../../utils/donations'
+ import PatreonIcon, { PATREON_URL } from '../../../components/shared/PatreonIcon'
++import { RMP_ABOUT_LINKS, RMP_ABOUT_TEXT } from '../../../rmp/about' // RMP
+ 
+ interface AboutLink {
+   href: string
+@@ -16,19 +17,13 @@ interface AboutLink {
+ export default function MSettingsAbout({ appVersion }: { appVersion: string }) {
+   const { t } = useTranslation()
+ 
+-  const links: AboutLink[] = withoutDonationsInApp([
+-    { href: PATREON_URL, icon: PatreonIcon, title: 'Patreon', sub: t('admin.github.supportMonthly') },
+-    { href: 'https://ko-fi.com/mauriceboe', icon: Coffee, title: 'Ko-fi', sub: t('admin.github.support') },
+-    { href: 'https://buymeacoffee.com/mauriceboe', icon: Heart, title: 'Buy Me a Coffee', sub: t('admin.github.support') },
+-    { href: 'https://discord.gg/NhZBDSd4qW', icon: Heart, title: 'Discord', sub: 'Join the community' },
+-    { href: 'https://github.com/liketrek/TREK/issues/new?template=bug_report.yml', icon: Bug, title: t('settings.about.reportBug'), sub: t('settings.about.reportBugHint') },
+-    { href: 'https://github.com/liketrek/TREK/discussions/new?category=feature-requests', icon: Lightbulb, title: t('settings.about.featureRequest'), sub: t('settings.about.featureRequestHint') },
+-    { href: 'https://github.com/liketrek/TREK/wiki', icon: BookOpen, title: 'Wiki', sub: t('settings.about.wikiHint') },
+-  ])
++  // RMP: the source and the upstream project instead of TREK's support and issue links.
++  const links: AboutLink[] = RMP_ABOUT_LINKS.map(l => ({ href: l.href, icon: BookOpen, title: l.title, sub: l.hint }))
++  void withoutDonationsInApp
+ 
+   return (
+     <MSetCard title={t('settings.about')} icon={Info}>
+-      <p className="text-[0.78125rem] leading-relaxed text-m-muted">{t('settings.about.description')}</p>
++      <p className="text-[0.78125rem] leading-relaxed text-m-muted">{RMP_ABOUT_TEXT /* RMP */}</p>
+       <p className="mt-2 font-geist text-[0.6875rem] text-m-faint">
+         {t('settings.about.madeWith')} <Heart size={10} className="inline-block align-[-1px] text-[color:var(--m-st-danger)]" />{' '}
+         {t('settings.about.madeBy')}{' '}

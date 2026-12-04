@@ -1,0 +1,72 @@
+diff --git a/client/src/components/Map/poiCategories.ts b/client/src/components/Map/poiCategories.ts
+index 8cc3874..0049ae8 100644
+--- a/client/src/components/Map/poiCategories.ts
++++ b/client/src/components/Map/poiCategories.ts
+@@ -6,6 +6,7 @@ import { parsePluginPoiCategoryKey, type PluginPoiDetail } from '@trek/shared'
+ import { SERVICE_COLORS } from '../Roadtrip/roadtripModel'
+ import { CORRIDOR_CATEGORIES, HOTEL_COLOR } from '../Roadtrip/stopKinds'
+ import { POI_DEFAULT_COLOR, pluginPoiColor, resolvePluginPoiIcon } from './pluginPoiIcons'
++import { rmpExploreCategories } from '../../rmp/explore' // RMP
+ 
+ // The POI categories shown in the map "explore" pill. The `key` is the contract
+ // with the server (CATEGORY_OSM_FILTERS in mapsService.ts) — the OSM tag mapping
+@@ -18,7 +19,7 @@ export interface PoiCategory {
+   color: string
+ }
+ 
+-export const POI_CATEGORIES: PoiCategory[] = [
++const TREK_POI_CATEGORIES: PoiCategory[] = [
+   { key: 'restaurant', labelKey: 'poi.cat.restaurants', Icon: Utensils, color: '#EF4444' },
+   { key: 'cafe', labelKey: 'poi.cat.cafes', Icon: Coffee, color: '#B45309' },
+   { key: 'bar', labelKey: 'poi.cat.bars', Icon: Wine, color: '#A855F7' },
+@@ -33,6 +34,8 @@ export const POI_CATEGORIES: PoiCategory[] = [
+   { key: 'bakery', labelKey: 'poi.cat.bakeries', Icon: Croissant, color: '#D97706' }, // theme-lint-disable: marker and pill paint, as the core pins above
+   { key: 'supermarket', labelKey: 'poi.cat.groceries', Icon: ShoppingBasket, color: '#0D9488' }, // theme-lint-disable: marker and pill paint, as the core pins above
+ ]
++// RMP: Radix quick searches replace the travel pills (rmp/explore.ts).
++export const POI_CATEGORIES: PoiCategory[] = rmpExploreCategories(TREK_POI_CATEGORIES)
+ 
+ /**
+  * What a drive needs. Kept out of POI_CATEGORIES on purpose: these are not offered by
+@@ -44,7 +47,7 @@ export const ROADTRIP_POI_CATEGORIES: PoiCategory[] = CORRIDOR_CATEGORIES.map(
+   ({ key, labelKey, Icon, color }) => ({ key, labelKey, Icon, color }),
+ )
+ 
+-const CORE_COLOR = new Map(POI_CATEGORIES.map(c => [c.key, c.color] as const))
++const CORE_COLOR = new Map(TREK_POI_CATEGORIES.map(c => [c.key, c.color] as const))
+ const coreColor = (key: string) => CORE_COLOR.get(key) ?? POI_DEFAULT_COLOR
+ 
+ /**
+diff --git a/server/src/nest/maps/maps.helpers.ts b/server/src/nest/maps/maps.helpers.ts
+index cb086fc..f66310d 100644
+--- a/server/src/nest/maps/maps.helpers.ts
++++ b/server/src/nest/maps/maps.helpers.ts
+@@ -377,6 +377,11 @@ export const CATEGORY_OSM_FILTERS: Record<string, string[]> = {
+   // A village shop or an épicerie stands in for a supermarket when shopping on the way.
+   supermarket: ['shop=supermarket', 'shop=convenience'],
+   bakery: ['shop=bakery'],
++  // RMP: Radix quick searches (parts, tires, hardware, medical); answered by Overpass.
++  car_parts: ['shop=car_parts'],
++  tyres: ['shop=tyres'],
++  hardware: ['shop=hardware', 'shop=doityourself'],
++  medical: ['amenity=hospital', 'amenity=clinic'],
+   // What a drive needs rather than what a city visit does (#1797). Separate from
+   // `activity`/`nature` on purpose: nobody browsing museums wants petrol stations in
+   // the same result set, and the road trip panel asks for these by name.
+diff --git a/shared/src/i18n/en/map.ts b/shared/src/i18n/en/map.ts
+index 4c64a29..2c13dc2 100644
+--- a/shared/src/i18n/en/map.ts
++++ b/shared/src/i18n/en/map.ts
+@@ -15,6 +15,12 @@ const map: TranslationStrings = {
+   'poi.cat.activities': 'Activities',
+   'poi.cat.bakeries': 'Bakeries',
+   'poi.cat.groceries': 'Groceries',
++  'poi.cat.rmpFuel': 'Fuel',
++  'poi.cat.rmpParts': 'Auto parts',
++  'poi.cat.rmpTires': 'Tire shops',
++  'poi.cat.rmpHardware': 'Hardware',
++  'poi.cat.rmpMedical': 'Urgent care / hospital',
++  'poi.cat.rmpFood': 'Food',
+   'poi.pluginCategories': 'Categories from plugins',
+   'map.showAllConnections': 'Show all booking routes',
+   'map.hideAllConnections': 'Hide all booking routes',

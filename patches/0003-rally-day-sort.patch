@@ -1,0 +1,50 @@
+diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
+index 77490a9..e832a53 100644
+--- a/client/src/utils/dayMerge.ts
++++ b/client/src/utils/dayMerge.ts
+@@ -1,4 +1,4 @@
+-import { chronoOrder } from '@trek/shared'
++import { chronoOrder, rallyMinutes } from '@trek/shared'
+ import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
+ // `orderedEndpoints` is the geometry order's single source of truth, in the module
+ // that documents the multi-leg model. Sorting endpoints a second time here is how
+@@ -396,7 +396,7 @@ export function chronoKeyOf(
+     return parseTimeToMinutes(getDisplayTime(it.data, dayId))
+   }
+   const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
+-  return it => (zoned.has(it) ? (zoned.get(it) as number) : clockOf(it))
++  return it => (zoned.has(it) ? (zoned.get(it) as number) : rallyMinutes(clockOf(it))) // RMP: rally day
+ }
+ 
+ /**
+diff --git a/shared/src/day/chrono-order.ts b/shared/src/day/chrono-order.ts
+index 7a0c797..334b7e2 100644
+--- a/shared/src/day/chrono-order.ts
++++ b/shared/src/day/chrono-order.ts
+@@ -17,11 +17,13 @@
+  * `minutesOf` is where the two sides differ as well: what counts as a time, and which
+  * one. It returns null (or undefined) for an item without a time.
+  */
++import { rallyMinutes } from '../rmp/rally'; // RMP
++
+ export function chronoOrder<T>(items: readonly T[], minutesOf: (item: T) => number | null | undefined): T[] {
+   let last = -Infinity;
+   return items
+     .map((item, index) => {
+-      const minutes = minutesOf(item);
++      const minutes = rallyMinutes(minutesOf(item)); // RMP: 00:00-03:59 sort after 23:59
+       if (minutes !== null && minutes !== undefined) last = minutes;
+       return { item, index, at: minutes ?? last };
+     })
+diff --git a/shared/src/index.ts b/shared/src/index.ts
+index 17da811..9c6f3de 100644
+--- a/shared/src/index.ts
++++ b/shared/src/index.ts
+@@ -55,6 +55,7 @@ export * from './docsync/docsync.schema';
+ export * from './day/day.schema';
+ export * from './day/note-colors';
+ export * from './day/chrono-order';
++export * from './rmp/rally'; // RMP
+ export * from './day/stay-bookends';
+ export * from './assignment/assignment.schema';
+ export * from './place/place.schema';
