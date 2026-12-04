@@ -14,11 +14,13 @@ import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
 
+type Eta = { s: number; m: number } | 'none' | null
+
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 /** Driving time/distance a → b from public OSRM. null = unavailable after retries (the
  *  public router refuses bursts now and then); 'none' = no route exists. */
-async function drive(a: Any, b: Any): Promise<{ s: number; m: number } | 'none' | null> {
+async function drive(a: Any, b: Any): Promise<Eta> {
   if (a?.lat == null || b?.lat == null) return null
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
@@ -53,7 +55,7 @@ export default function PrintPlanPage() {
   const [notes, setNotes] = useState<Any[]>([])
   const [err, setErr] = useState<string | null>(null)
   const [weather, setWeather] = useState<Record<string, Any>>({})
-  const [etas, setEtas] = useState<Record<string, { svc?: Any; lodge?: Any }>>({})
+  const [etas, setEtas] = useState<Record<string, { svc?: Eta; lodge?: Eta }>>({})
 
   useEffect(() => {
     tripsApi.bundle(id!).then(setB).catch(e => setErr(String(e?.message || e)))
@@ -82,7 +84,7 @@ export default function PrintPlanPage() {
     if (!model) return
     let stop = false
     ;(async () => {
-      const out: Record<string, { svc?: Any; lodge?: Any }> = {}
+      const out: Record<string, { svc?: Eta; lodge?: Eta }> = {}
       for (const p of model.resources) {
         // From the resource TO service / lodging, as the column headings say.
         out[p.id] = {
@@ -300,7 +302,7 @@ export default function PrintPlanPage() {
   )
 }
 
-function eta(e: Any, k: 'svc' | 'lodge', hasTarget: boolean): string {
+function eta(e: { svc?: Eta; lodge?: Eta } | undefined, k: 'svc' | 'lodge', hasTarget: boolean): string {
   if (!hasTarget) return '—'
   if (!e || !(k in e)) return '…'
   const v = e[k]
