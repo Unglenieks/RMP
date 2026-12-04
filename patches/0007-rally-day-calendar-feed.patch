@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..7346579 100644
+index e991e11..1c63153 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -16,7 +16,7 @@ index e991e11..7346579 100644
  
  /** One trip's calendar in parts, so callers can merge several without re-parsing text. */
  export interface TripCalendar {
-@@ -604,8 +604,10 @@ export class CalendarService {
+@@ -604,10 +604,13 @@ export class CalendarService {
        for (const a of timed) {
          const zone = resolveTimeZone(a.place_lat, a.place_lng);
          let ev = `BEGIN:VEVENT\r\nUID:${uid(a.id, 'assign')}\r\nDTSTAMP:${now}\r\n`;
@@ -27,5 +27,33 @@ index e991e11..7346579 100644
 +        ev += dtLine('DTSTART', a.effective_time, zone, onDate + 'T00:00');
 +        const end = stopEnd(a, onDate);
          if (end) ev += dtLine('DTEND', end.time, zone, end.date + 'T00:00');
-         ev += `SUMMARY:${esc(a.place_name)}\r\n`;
+-        ev += `SUMMARY:${esc(a.place_name)}\r\n`;
++        // RMP: the row's text leads ("Crew arrives at lodging · Team lodging"), so a day of events at the same place stays readable.
++        ev += `SUMMARY:${esc(a.notes ? `${String(a.notes).split('\n')[0].slice(0, 120)} · ${a.place_name}` : a.place_name)}\r\n`;
          let desc = '';
+         if (a.notes) desc += a.notes;
+         if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
+@@ -617,6 +620,23 @@ export class CalendarService {
+         events.push(ev);
+       }
+ 
++      // RMP: a timed day note ("18:00 FCO Leg 1") is an instruction crew want an alert for,
++      // so it becomes its own 15-minute event, after-midnight times on the next calendar day.
++      const noteZone = timed.length > 0 ? resolveTimeZone(timed[0].place_lat, timed[0].place_lng) : null;
++      for (const n of notes) {
++        const t = typeof n.time === 'string' ? n.time.trim() : '';
++        if (!/^\d{1,2}:\d{2}$/.test(t)) continue;
++        const hhmm = t.padStart(5, '0');
++        const onDate = isAfterMidnight(hhmm) ? addDays(day.date, 1) : day.date;
++        let ev = `BEGIN:VEVENT\r\nUID:${uid(n.id, 'note')}\r\nDTSTAMP:${now}\r\n`;
++        ev += dtLine('DTSTART', hhmm, noteZone, onDate + 'T00:00');
++        const stop = plusMinutes(onDate, hhmm, 15);
++        ev += dtLine('DTEND', stop.time, noteZone, stop.date + 'T00:00');
++        ev += `SUMMARY:${esc(String(n.text || '').slice(0, 200))}\r\n`;
++        ev += `END:VEVENT\r\n`;
++        events.push(ev);
++      }
++
+       // Build all-day summary event if there are untimed activities or notes,
+       // unless the subscriber asked for a calendar without them: the summary
+       // sits above every day and can crowd out everything else there (#2602).

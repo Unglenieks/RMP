@@ -10,11 +10,13 @@ const HIDDEN = new Set<string>([
   'help',                 // ? button, help panel, user-menu Help link, /help pages (guides show TREK and hidden features)
   'optimize',             // route Optimize would scramble a timed rally schedule
   'transit',              // public transit planning (Transitous)
+  'transports',           // "add transport" entry points in the day plan (Transports tab is hidden; data/API stay)
   'settings:integrations',// mail-in address, photo providers, AI keys
   'settings:language',    // English only (gate G3)
   'settings:currency',    // USD only
   'admin:github',         // TREK release feed and donation links
   'admin:plugins',        // no plugins in RMP
+  'admin:update',         // TREK's "update available" banner + how-to (would replace RMP with stock TREK)
   'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
 ])
 

@@ -1,0 +1,52 @@
+diff --git a/client/src/pages/admin/useAdmin.ts b/client/src/pages/admin/useAdmin.ts
+index 231973a..35b063a 100644
+--- a/client/src/pages/admin/useAdmin.ts
++++ b/client/src/pages/admin/useAdmin.ts
+@@ -11,6 +11,7 @@ import { managedAdminTabs } from '../../managed'
+ import { mergeSavedUser, type AdminUser, type AdminStats, type OidcConfig, type UpdateInfo } from './adminModel'
+ import type { TransitProvider, TransitKeySource } from '@trek/shared'
+ import { passwordErrorKey } from '../../utils/passwordError'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ /**
+  * Every tab id AdminPage can render a panel for, whatever this install offers.
+@@ -251,7 +252,8 @@ export function useAdmin() {
+     // check and nothing the admin could act on.
+     if (managed) return
+     adminApi.checkVersion().then(data => {
+-      if (data.update_available) setUpdateInfo(data)
++      // RMP: TREK's release check would offer stock TREK images (dropping RMP); RMP upgrades go through tools/upgrade.sh.
++      if (data.update_available && !rmpHidden('admin:update')) setUpdateInfo(data)
+     }).catch(() => {})
+   }, [])
+ 
+diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
+index dc83326..1c123f8 100644
+--- a/client/src/pages/sharedTrip/SharedDayCard.tsx
++++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
+@@ -16,6 +16,7 @@ import { formatTime, splitReservationDateTime } from '../../utils/formatters'
+ import { safeHexColor } from '../../utils/safeColor'
+ import { SharedPlaceDetails, type SharedPlaceLike } from './SharedPlaceDetails'
+ import { spanLabelKey, transportFacts, type SharedTransport } from './sharedTripModel'
++import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ const DAY_HEAD_SELECTED = 'color-mix(in srgb, var(--accent) 12%, transparent)'
+ 
+@@ -144,7 +145,7 @@ export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
+   const color = safeHexColor(category?.color, '#6366f1')
+   const CatIcon = getCategoryIcon(category?.icon)
+   const time = place.place_time
+-    ? `${formatTime(place.place_time, locale, timeFormat)}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}` : ''}`
++    ? `${formatTime(place.place_time, locale, timeFormat)}${isAfterMidnight(place.place_time) ? ' +1' : ''}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}` : ''}`
+     : null
+   return (
+     <div className="flex items-start gap-2.5 rounded-xl px-2 py-2">
+@@ -218,7 +219,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
+         <div className="whitespace-pre-wrap text-content-secondary [overflow-wrap:anywhere]" style={fs(12.5, 'body')}>{note.text}</div>
+         {(time || detail) && (
+           <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
+-            {time && <TimePill>{time}</TimePill>}
++            {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}</TimePill>}
+             {detail && (
+               <div data-testid="shared-note-detail" className="collab-note-md min-w-0 flex-1 basis-40 text-content-muted [overflow-wrap:anywhere]" style={{ ...fs(11.5, 'body'), lineHeight: 1.4 }}>
+                 <SafeMarkdown>{detail}</SafeMarkdown>

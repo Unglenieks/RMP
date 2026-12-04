@@ -14,14 +14,23 @@ import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
 
-async function drive(a: Any, b: Any): Promise<{ s: number; m: number } | null> {
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/** Driving time/distance a → b from public OSRM. null = unavailable after retries (the
+ *  public router refuses bursts now and then); 'none' = no route exists. */
+async function drive(a: Any, b: Any): Promise<{ s: number; m: number } | 'none' | null> {
   if (a?.lat == null || b?.lat == null) return null
-  try {
-    const r = await fetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
-    const j = await r.json()
-    const route = j?.routes?.[0]
-    return route ? { s: route.duration, m: route.distance } : null
-  } catch { return null }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const r = await fetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
+      const j = await r.json()
+      if (j?.code === 'NoRoute') return 'none'
+      const route = j?.routes?.[0]
+      if (route) return { s: route.duration, m: route.distance }
+    } catch { /* retry */ }
+    await sleep(1200 * (attempt + 1))
+  }
+  return null
 }
 
 function Header({ trip, rev, section }: { trip: Any; rev: string; section: string }) {
@@ -75,10 +84,12 @@ export default function PrintPlanPage() {
     ;(async () => {
       const out: Record<string, { svc?: Any; lodge?: Any }> = {}
       for (const p of model.resources) {
+        // From the resource TO service / lodging, as the column headings say.
         out[p.id] = {
-          svc: model.service ? await drive(model.service, p) : null,
-          lodge: model.lodging ? await drive(model.lodging, p) : null,
+          svc: model.service ? await drive(p, model.service) : undefined,
+          lodge: model.lodging ? await drive(p, model.lodging) : undefined,
         }
+        await sleep(300)
         if (stop) return
         setEtas({ ...out })
       }
@@ -137,6 +148,8 @@ export default function PrintPlanPage() {
         <label><input type="checkbox" checked={mine}
           onChange={e => { const p = new URLSearchParams(params); if (e.target.checked) p.set('mine', '1'); else p.delete('mine'); setParams(p, { replace: true }) }} /> Only my rows</label>
         <a href={`/trips/${id}`}>Back to plan</a>
+        {model.resources.length > 0 && Object.keys(etas).length < model.resources.length &&
+          <span className="rmp-sub">Working out drive times ({Object.keys(etas).length}/{model.resources.length})… print after they finish.</span>}
       </div>
 
       {/* Cover */}
@@ -198,8 +211,8 @@ export default function PrintPlanPage() {
                   <td><b>{p.name}</b>{placeNotes(p) && <div className="rmp-sub">{placeNotes(p)}</div>}</td>
                   <td>{p.address}{p.phone && <div>{p.phone}</div>}</td>
                   <td>{placeHours(p)}</td>
-                  <td>{etas[p.id]?.svc ? `${fmtDuration(etas[p.id].svc.s)} · ${(etas[p.id].svc.m / 1609.34).toFixed(1)} mi` : ''}</td>
-                  <td>{etas[p.id]?.lodge ? `${fmtDuration(etas[p.id].lodge.s)} · ${(etas[p.id].lodge.m / 1609.34).toFixed(1)} mi` : ''}</td>
+                  <td>{eta(etas[p.id], 'svc', !!model.service)}</td>
+                  <td>{eta(etas[p.id], 'lodge', !!model.lodging)}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -224,10 +237,15 @@ export default function PrintPlanPage() {
         return (
           <section className="rmp-page" key={d.id}>
             <Header trip={trip} rev={rev} section={fmtDate(d.date, { weekday: 'long' })} />
-            <h2>{d.title || `Day ${d.day_number}`} <span className="rmp-sub">{fmtDate(d.date)}</span></h2>
             {d.notes && <p className="rmp-lede">{d.notes}</p>}
             <table className="rmp-table rmp-schedule">
-              <thead><tr><th>Time</th><th>Location</th><th>Description</th><th>Personnel</th></tr></thead>
+              {/* The day heading lives in the table head so it repeats on every printed sheet of a long day. */}
+              <thead>
+                <tr className="rmp-dayhead"><th colSpan={4}>
+                  {d.title || `Day ${d.day_number}`} <span>{fmtDate(d.date)}{car ? ` · Car ${car}` : ''}{rev ? ` · ${rev}` : ''}</span>
+                </th></tr>
+                <tr><th>Time</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
+              </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
                   <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}</td>
@@ -280,6 +298,15 @@ export default function PrintPlanPage() {
       )}
     </div>
   )
+}
+
+function eta(e: Any, k: 'svc' | 'lodge', hasTarget: boolean): string {
+  if (!hasTarget) return '—'
+  if (!e || !(k in e)) return '…'
+  const v = e[k]
+  if (v === 'none') return 'no route'
+  if (!v) return 'n/a (routing unavailable)'
+  return `${fmtDuration(v.s)} · ${(v.m / 1609.34).toFixed(1)} mi`
 }
 
 function fmtWhen(v?: string | null): string {

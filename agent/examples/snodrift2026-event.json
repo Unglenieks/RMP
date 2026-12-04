@@ -725,7 +725,7 @@
   },
   {
    "title": "Car",
-   "content": "Car: 262 (client Subaru)\nStage miles: 98.4\nTransit miles: 152.6\nTank (gal): 15.9\nMPG: 12"
+   "content": "Stage miles: 98.4\nTransit miles: 152.6\nTank (gal): (per car)\nMPG: (per car)"
   }
  ]
 }

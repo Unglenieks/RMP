@@ -17,6 +17,7 @@ sha=$(git ls-remote https://github.com/liketrek/TREK.git "refs/tags/$new^{}" | c
 cp "$here/upstream" "$here/upstream.bak"
 trap '[ -f "$here/upstream.bak" ] && mv "$here/upstream.bak" "$here/upstream"' EXIT  # restore the pin unless the upgrade succeeded
 printf '%s\n%s\n' "$new" "$sha" > "$here/upstream"
+mkdir -p "$here/build"
 set +e
 "$here/build.sh" "$@" 2>&1 | tee "$here/build/upgrade.log"
 rc=${PIPESTATUS[0]}

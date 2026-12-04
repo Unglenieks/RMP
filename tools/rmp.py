@@ -319,16 +319,51 @@ def validate_plan(plan: dict) -> None:
             errs.append(f"rows[{i}] venue {r['venue']!r} unknown")
         if r.get('date') not in dates:
             errs.append(f"rows[{i}] date {r.get('date')!r} not in days")
-        if r.get('time') and not re.fullmatch(r'\d{2}:\d{2}', r['time']):
-            errs.append(f"rows[{i}] time {r['time']!r} is not HH:MM")
+        for k in ('time', 'end'):
+            if r.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', r[k]):
+                errs.append(f"rows[{i}] {k} {r[k]!r} is not a 24 h HH:MM time")
         for w in ([r['who']] if isinstance(r.get('who'), str) else r.get('who') or []):
             if w not in pkeys:
                 errs.append(f"rows[{i}] who {w!r} unknown")
+    for i, bk in enumerate(plan.get('bookings', [])):
+        for w in ([bk['who']] if isinstance(bk.get('who'), str) else bk.get('who') or []):
+            if w not in pkeys:
+                errs.append(f"bookings[{i}] who {w!r} unknown")
+        if bk.get('venue') and bk['venue'] not in vkeys:
+            errs.append(f"bookings[{i}] venue {bk['venue']!r} unknown")
+        for k in ('check_in_date', 'check_out_date'):
+            if bk.get(k) and bk[k] not in dates:
+                errs.append(f"bookings[{i}] {k} {bk[k]!r} not in days")
+        for k in ('check_in', 'check_out'):
+            if bk.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', bk[k]):
+                errs.append(f"bookings[{i}] {k} {bk[k]!r} is not a 24 h HH:MM time")
     for i, v in enumerate(plan.get('venues', [])):
         if not isinstance(v.get('lat'), (int, float)) or not isinstance(v.get('lng'), (int, float)):
             errs.append(f"venues[{i}] {v.get('name')!r} needs lat/lng")
     if errs:
         sys.exit('rmp: plan JSON has problems:\n  ' + '\n  '.join(errs))
+
+
+VEHICLE_KEYS = ('tank', 'mpg', 'fuel economy', 'tires', 'tyres', 'vin', 'plate')
+
+
+def car_note_for(content: str, car: str) -> str:
+    """The Car note of a new car plan: event distances stay; this car's number is set, and
+    vehicle-specific values (tank, MPG, …) are marked for confirmation so the printout never
+    shows another car's fuel estimate."""
+    out, seen_car = [], False
+    for line in content.splitlines():
+        m = re.match(r'^(\s*[-*]?\s*)([^:]{1,40}):\s*(.*)$', line)
+        key = m.group(2).strip().lower() if m else ''
+        if key == 'car':
+            out.append(f'{m.group(1)}Car: {car}'); seen_car = True
+        elif any(key.startswith(k) for k in VEHICLE_KEYS):
+            out.append(f'{m.group(1)}{m.group(2).strip()}: (confirm for car {car})')
+        else:
+            out.append(line)
+    if not seen_car:
+        out.insert(0, f'Car: {car}')
+    return '\n'.join(out)
 
 
 # ── branch ──────────────────────────────────────────────────────────────────────
@@ -378,7 +413,10 @@ def cmd_branch(api: Api, args) -> None:
         if t_src.get('assigned_user_id') in idmap and t_src['name'] == t_new['name']:
             api.call('PUT', f"/trips/{nid}/todo/{t_new['id']}", {'assigned_user_id': idmap[t_src['assigned_user_id']]})
     for n in snotes:
-        api.call('POST', f'/trips/{nid}/collab/notes', {'title': n['title'], 'content': n.get('content') or ''})
+        content = n.get('content') or ''
+        if re.match(r'^\s*car\b', n.get('title') or '', re.I):
+            content = car_note_for(content, args.car)
+        api.call('POST', f'/trips/{nid}/collab/notes', {'title': n['title'], 'content': content})
     desc = (src.get('description') or '').strip()
     api.call('PUT', f'/trips/{nid}', {'description': (desc + '\n\n' if desc else '') + f'Car {args.car} plan, branched from trip #{sid} ({src["title"]}).'})
     print(json.dumps({'trip_id': nid, 'title': title, 'base_trip': sid, 'people': len(idmap),
@@ -389,15 +427,41 @@ def cmd_branch(api: Api, args) -> None:
 DEFAULT_RULES = HERE / 'fill-rules.json'
 
 
+class RoutingError(Exception):
+    pass
+
+
+_DRIVE_CACHE: dict[tuple, tuple[float, float] | None] = {}
+
+
 def drive(a: dict, b: dict) -> tuple[float, float] | None:
+    key = (round(a['lat'], 5), round(a['lng'], 5), round(b['lat'], 5), round(b['lng'], 5))
+    if key not in _DRIVE_CACHE:
+        _DRIVE_CACHE[key] = _drive(a, b)
+        time.sleep(0.4)  # be gentle with the public router; it refuses bursts
+    return _DRIVE_CACHE[key]
+
+
+def _drive(a: dict, b: dict) -> tuple[float, float] | None:
+    """Driving (seconds, metres) from a to b via public OSRM. None = no route exists.
+    Raises RoutingError when the service can't be reached after retries, so callers never
+    mistake an outage for "no leg needed"."""
     url = f"{OSRM}/{a['lng']},{a['lat']};{b['lng']},{b['lat']}?overview=false"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=20) as r:
-            j = json.loads(r.read())
-        route = (j.get('routes') or [None])[0]
-        return (route['duration'], route['distance']) if route else None
-    except Exception:
-        return None
+    last = None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=20) as r:
+                j = json.loads(r.read())
+            if j.get('code') == 'NoRoute':
+                return None
+            route = (j.get('routes') or [None])[0]
+            if j.get('code') != 'Ok' or not route:
+                raise RoutingError(j.get('code') or 'no routes')
+            return route['duration'], route['distance']
+        except (urllib.error.URLError, TimeoutError, ValueError, RoutingError, OSError) as e:
+            last = e
+            time.sleep(1.5 * (attempt + 1))
+    raise RoutingError(f"{a.get('name')} -> {b.get('name')}: {last}")
 
 
 def cmd_fill(api: Api, args) -> None:
@@ -407,14 +471,7 @@ def cmd_fill(api: Api, args) -> None:
     b = api.call('GET', f'/trips/{tid}/bundle')
     places = {p['id']: p for p in b['places']}
     days = sorted(b['days'], key=lambda d: d['day_number'])
-    removed = 0
-    for d in days:  # idempotent: drop every row this command added before
-        for n in d.get('notes_items', []):
-            if str(n.get('text', '')).startswith(AUTO):
-                api.call('DELETE', f"/trips/{tid}/days/{d['id']}/notes/{n['id']}")
-                removed += 1
-    b = api.call('GET', f'/trips/{tid}/bundle')
-    days = sorted(b['days'], key=lambda d: d['day_number'])
+    old_auto = [(d['id'], n['id']) for d in days for n in d.get('notes_items', []) if str(n.get('text', '')).startswith(AUTO)]
     plan: dict[int, list[tuple[int, str]]] = {d['id']: [] for d in days}
 
     def rows(d):
@@ -424,6 +481,8 @@ def cmd_fill(api: Api, args) -> None:
             out.append({'t': mins(a.get('assignment_time') or p.get('place_time')), 'text': a.get('notes') or '', 'place': p, 'kind': 'stop',
                         'who': {x['user_id'] for x in a.get('participants') or []}})
         for n in d.get('notes_items', []):
+            if str(n.get('text', '')).startswith(AUTO):
+                continue  # our own earlier rows: replaced below, never used as input
             out.append({'t': mins(n.get('time')), 'text': n.get('text') or '', 'place': None, 'kind': 'note'})
         return sorted([r for r in out if r['t'] is not None], key=lambda r: rally(r['t']))
 
@@ -431,6 +490,7 @@ def cmd_fill(api: Api, args) -> None:
         return any(re.search(pattern, r['text'], re.I) for r in rs)
 
     wake_at: dict[int, int] = {}
+    failures: list[str] = []
     for d in days:
         rs = rows(d)
         if not rs:
@@ -455,11 +515,16 @@ def cmd_fill(api: Api, args) -> None:
             for x, y in zip(stops, stops[1:]):
                 if x['place'].get('id') == y['place'].get('id'):
                     continue
-                if x['who'] and y['who'] and not (x['who'] & y['who']):
-                    continue  # different people at each stop (crew vs drivers): nobody drives this leg
-                if skip_from.search(x['text']):
-                    continue  # the plan already states this departure
-                leg = drive(x['place'], y['place'])
+                if not x['who'] or not y['who'] or not (x['who'] & y['who']):
+                    continue  # unknown or different people at each end: nobody we know drives this leg
+                between = [r for r in rs if rally(x['t']) <= rally(r['t']) <= rally(y['t']) and r is not y]
+                if any(skip_from.search(r['text']) for r in between):
+                    continue  # the plan already states a departure for this leg
+                try:
+                    leg = drive(x['place'], y['place'])
+                except RoutingError as e:
+                    failures.append(str(e))
+                    continue
                 if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
                     continue
                 leave = rally(y['t']) - round(leg[0] / 60) - rules['drive_legs']['buffer_minutes']
@@ -489,12 +554,20 @@ def cmd_fill(api: Api, args) -> None:
                 plan[acc['start_day_id']].append((mins(acc['check_in']), rules['bookings']['check_in'].format(name=name)))
             if acc.get('check_out') and acc['end_day_id'] in plan:
                 plan[acc['end_day_id']].append((mins(acc['check_out']), rules['bookings']['check_out'].format(name=name)))
+    if failures and not args.allow_partial:
+        sys.exit('rmp fill: routing failed for ' + '; '.join(failures) +
+                 '\nNothing was changed (the existing ⚙ rows stay). Retry later, or pass --allow-partial.')
+    # Only now touch the plan: drop the previous ⚙ rows, then add the new set.
+    removed = 0
+    for did, nid in old_auto:
+        api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
+        removed += 1
     added = 0
     for did, items in plan.items():
         for t, text in items:
             api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': f'{AUTO} {text}'[:500], 'time': hhmm(t)})
             added += 1
-    print(json.dumps({'trip_id': tid, 'removed': removed, 'added': added, 'days': len(days)}))
+    print(json.dumps({'trip_id': tid, 'removed': removed, 'added': added, 'days': len(days), 'routing_failures': len(failures)}))
 
 
 # ── set-password ────────────────────────────────────────────────────────────────
@@ -540,6 +613,7 @@ def main() -> None:
     s = sub.add_parser('import'); s.add_argument('plan'); s.add_argument('--replace', action='store_true')
     s = sub.add_parser('branch'); s.add_argument('trip'); s.add_argument('--car', required=True); s.add_argument('--title')
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
+    s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
     s = sub.add_parser('share'); s.add_argument('trip')
     s = sub.add_parser('set-password'); s.add_argument('--new-file', required=True)
     s = sub.add_parser('check'); s.add_argument('trip')

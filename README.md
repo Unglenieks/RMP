@@ -64,4 +64,4 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 
 ## Deploying
 
-`deploy/` holds the compose file, `env.example`, and the backup/restore scripts and timer. The runbook (first boot, upgrades, restore test) is in Fleet `services/rmp/README.md`.
+`deploy/` holds the compose file, `env.example`, the backup/restore scripts and timer, and `rmp-firewall.sh`/`.service` (only NPM may reach port 3000, because `TRUST_PROXY=1` trusts forwarded addresses). The runbook (first boot, upgrades, restore test) is in Fleet `services/rmp/README.md`.

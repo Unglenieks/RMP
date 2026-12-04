@@ -1,0 +1,13 @@
+[Unit]
+Description=RMP: allow only NPM to reach the app port (DOCKER-USER)
+After=docker.service
+PartOf=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/rmp/deploy/rmp-firewall.sh
+
+[Install]
+WantedBy=multi-user.target docker.service

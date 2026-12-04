@@ -10,7 +10,7 @@
 .rmp-runhead img { height:16px; }
 .rmp-runhead-right { margin-left:auto; font-weight:700; color:#0b1220; }
 .rmp-cover { text-align:center; padding-top:1.1in; }
-.rmp-cover-logo { width:4.4in; }
+.rmp-cover-logo { width:4.4in; display:block; margin:0 auto; }
 .rmp-car { font-size:26px; font-weight:800; margin:4px 0; }
 .rmp-dates { font-size:18px; font-weight:600; }
 .rmp-rev { color:#4a5568; font-size:13px; margin-top:28px; }
@@ -21,6 +21,9 @@
 .rmp-kv td:first-child { width:40%; font-weight:600; }
 .rmp-time { font-variant-numeric: tabular-nums; font-weight:700; white-space:nowrap; }
 .rmp-schedule td:nth-child(1) { width:0.95in; }
+.rmp-schedule td { padding:3px 6px; }
+.rmp-print .rmp-dayhead th { background:#fff; color:#0b1220; font-size:18px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; padding:6px 0 5px; border-bottom:3px solid #0b1220; }
+.rmp-print .rmp-dayhead th span { font-size:11px; font-weight:400; color:#4a5568; text-transform:none; letter-spacing:0; margin-left:6px; }
 .rmp-schedule td:nth-child(2) { width:1.9in; }
 .rmp-schedule td:nth-child(4) { width:1.3in; }
 .rmp-auto td { color:#5a6578; font-style:italic; }
@@ -41,4 +44,6 @@
 }
 /* The app shell pins html/body/#root to the viewport with overflow hidden; release every ancestor of the print page. */
 :has(.rmp-print) { height:auto !important; min-height:0 !important; max-height:none !important; overflow:visible !important; position:static !important; }
-html:has(.rmp-print), body:has(.rmp-print) { background:#fff !important; }
+/* Paper is white: the app's dark scheme must not reach the page or the @page margin area. */
+html:has(.rmp-print), body:has(.rmp-print), #root:has(.rmp-print) { background:#fff !important; color-scheme: light; }
+@media print { :root, html, body { background:#fff !important; color-scheme: light; } }

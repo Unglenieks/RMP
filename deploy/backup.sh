@@ -18,6 +18,6 @@ newest=$(ls -1t "$data"/backups/*.zip 2>/dev/null | head -1 || true)
 [ -n "$newest" ] && cp -p "$newest" "$out/"
 # uploads (small: notice-board PDFs, booking files)
 tar -C "$(docker volume inspect rmp-uploads --format '{{.Mountpoint}}')" -czf "$out/uploads.tgz" .
-sha256sum "$out"/* > "$out/SHA256SUMS"
+(cd "$out" && sha256sum -- * > SHA256SUMS)   # relative names: verifies whichever copy is restored
 find "$DEST" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} +
 echo "rmp-backup: $out"

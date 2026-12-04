@@ -15,6 +15,7 @@ for i in $(seq 1 90); do curl -sf http://127.0.0.1:$port/api/health/ready >/dev/
 curl -sf http://127.0.0.1:$port/api/health/ready >/dev/null || { docker logs $name | tail -40; exit 1; }
 fail() { echo "SMOKE FAIL: $*" >&2; exit 1; }
 export RMP_URL=http://127.0.0.1:$port RMP_EMAIL=smoke@rmp.local RMP_PASSWORD_FILE="$tmp/pw1" RMP_SESSION_DIR="$tmp/s"
+export RMP_HERE="$here"
 rmp() { python3 "$here/tools/rmp.py" "$@"; }
 rmp set-password --new-file "$tmp/pw2" >/dev/null
 rm -rf "$tmp/s"
@@ -43,8 +44,21 @@ tok=${url##*/}; curl -sf http://127.0.0.1:$port/api/shared/$tok >/dev/null || fa
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}") || fail "calendar feed"
 grep -q 'PRODID:-//RMP//' <<<"$ics" || fail "calendar PRODID"
 grep -q 'DTSTART;TZID=America/Detroit:20260207T004500' <<<"$ics" || fail "after-midnight row not on the next calendar day"
+grep -q 'SUMMARY:FCO Leg 1' <<<"$ics" || fail "timed day note is not its own calendar event"
+# hidden features keep their API: Transports is only a hidden tab, its reservations API must still answer
+python3 - "$c1" <<'PY' || fail "reservations API (hidden Transports tab) does not answer"
+import os, sys, pathlib
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); r = a.call('GET', f'/trips/{sys.argv[1]}/reservations'); assert 'reservations' in r, r
+PY
+# a branched car never inherits another car's vehicle values
+python3 - "$c2" <<'PY' || fail "car note of a branch carries another car's values"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); notes = rmp.unwrap(a.call('GET', f'/trips/{sys.argv[1]}/collab/notes'), 'notes')
+car = next(n for n in notes if n['title'] == 'Car'); assert 'Car: 985' in car['content'] and '15.9' not in car['content'], car['content']
+PY
 # print route is served (client-rendered page)
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/trips/$c1/print)" = 200 ] || fail "print route"
-# hidden features keep their data/API: budget + transports endpoints still answer for an admin
 rmp check "$c2" >/dev/null
 echo "SMOKE OK: event $ev, cars $c1 $c2"
