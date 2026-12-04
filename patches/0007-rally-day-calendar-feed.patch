@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..a8279bb 100644
+index e991e11..0cdc201 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -46,7 +46,7 @@ index e991e11..a8279bb 100644
 +        const clock = /^(\d{1,2}):(\d{2})\b\s*(.*)$/s.exec(raw);
 +        if (!clock || Number(clock[1]) > 23 || Number(clock[2]) > 59) continue;
 +        const hhmm = `${clock[1].padStart(2, '0')}:${clock[2]}`;
-+        const detail = clock[3].trim();
++        const detail = clock[3].trim().replace(/^[·•\-–—:,]\s*/, '');
 +        const onDate = isAfterMidnight(hhmm) ? addDays(day.date, 1) : day.date;
 +        let ev = `BEGIN:VEVENT\r\nUID:${uid(n.id, 'note')}\r\nDTSTAMP:${now}\r\n`;
 +        ev += dtLine('DTSTART', hhmm, noteZone, onDate + 'T00:00');
