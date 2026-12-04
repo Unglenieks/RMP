@@ -4,6 +4,7 @@
 # to /var/backups/rmp/<stamp> on the VM disk. Oceanus vzdump job backup-services (21:30, NAS Archive)
 # then carries it off the VM every night. Keeps 14 days locally.
 set -euo pipefail
+umask 077
 DEST=${DEST:-/var/backups/rmp}
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 data=$(docker volume inspect rmp-data --format '{{.Mountpoint}}')

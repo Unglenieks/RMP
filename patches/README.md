@@ -14,6 +14,7 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | `0006-about-source-link` | About shows the RMP description, the RMP source link (AGPL §13) and the upstream link instead of TREK's donation and issue links | `AboutTab.tsx`, `MSettingsAbout.tsx` |
 | `0007-rally-day-calendar-feed` | Calendar feed puts stops timed 00:00–03:59 on the next calendar day; feed PRODID says RMP | `server/src/nest/calendar/calendar.service.ts` |
 | `0008-rally-day-plus-one` | Day list (desktop stops and notes, phone timeline) shows `+1` after times 00:00–03:59, as the printout does | `DayPlanPlaceSubline.tsx`, `DayPlanSidebar.tsx`, `MPlanTimelineRows.tsx` |
+| `0009-login-english-only` | Hides the login page's language menu (English only, gate G3) | `client/src/pages/LoginPage.tsx` |
 
 ## Editing a patch
 

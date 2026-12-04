@@ -75,7 +75,7 @@ for rel in [
 replace('shared/src/i18n/en/login.ts', [
     ("'login.tagline': 'Your Trips.\\nYour Plan.'", "'login.tagline': 'Every move.\\nPlanned.'"),
     ("'Plan trips collaboratively with interactive maps, budgets, and real-time sync.'",
-     "'Movement plans for Radix Racing Collective: venues, schedules, bookings and checklists, shared live with the crew.'"),
+     "'Radix Racing Collective movement plans, shared live with the crew.'"),
 ])
 replace('server/src/nest/notifications/mailer/email-html.ts', [
     ('Travel Resource &amp; Exploration Kit', LONG),

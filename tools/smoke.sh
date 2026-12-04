@@ -7,7 +7,7 @@ img=${1:?usage: smoke.sh IMAGE [PORT]}; port=${2:-18794}
 here=$(cd "$(dirname "$0")/.." && pwd)
 name=rmp-smoke-$$; tmp=$(mktemp -d); trap 'docker rm -f $name >/dev/null 2>&1; docker volume rm -f $name-data $name-up >/dev/null 2>&1; rm -rf "$tmp"' EXIT
 umask 077
-python3 -c 'import secrets;print(secrets.token_urlsafe(18))' > "$tmp/pw1"; python3 -c 'import secrets;print(secrets.token_urlsafe(18))' > "$tmp/pw2"
+for f in pw1 pw2; do python3 -c 'import secrets;print(secrets.token_urlsafe(18)+"Aa1!")' > "$tmp/$f"; done  # policy: upper, lower, digit, special
 docker run -d --name $name -p 127.0.0.1:$port:3000 -e NODE_ENV=production -e COOKIE_SECURE=false -e TZ=America/Detroit \
   -e ENCRYPTION_KEY=$(openssl rand -hex 32) -e ADMIN_EMAIL=smoke@rmp.local -e ADMIN_PASSWORD="$(cat "$tmp/pw1")" -e DEFAULT_LANGUAGE=en \
   -v $name-data:/app/data -v $name-up:/app/uploads "$img" >/dev/null

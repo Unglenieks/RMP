@@ -148,7 +148,8 @@ RADIX_CATEGORIES = [  # name, colour, lucide icon (Admin → Personalization)
 USER_DEFAULTS = {
     'dark_mode': 'dark', 'temperature_unit': 'fahrenheit', 'distance_unit': 'imperial', 'time_format': '24h',
     'week_start': 'sunday', 'date_format': 'MM/DD/YYYY', 'default_currency': 'USD',
-    'map_tile_url': 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    'map_tile_url': 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',  # raster (Leaflet) maps
+    'maplibre_style': 'https://tiles.openfreemap.org/styles/dark',                     # vector maps (default provider)
 }
 ADDONS_OFF = ['budget', 'journey', 'vacay', 'atlas', 'collections', 'tours', 'roadtrip', 'naver_list_import',
               'llm_parsing', 'ai_assistant', 'airtrail', 'dawarich', 'immich', 'synologyphotos',
