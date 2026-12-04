@@ -12,6 +12,7 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | `0004-radix-explore-searches` | Explore pills come from `rmp/explore.ts` (fuel, parts, tires, grocery, hardware, medical, food); server gets the OSM filters for the new keys; English labels | `poiCategories.ts`, `maps.helpers.ts`, `en/map.ts` |
 | `0005-print-plan-hooks` | "Print plan" pill in the trip header, a Print action in the phone More sheet, and TREK's PDF export now opens the RMP printout | `Navbar.tsx`, `MMehrSheet.tsx`, `useTripExport.ts` |
 | `0006-about-source-link` | About shows the RMP description, the RMP source link (AGPL §13) and the upstream link instead of TREK's donation and issue links | `AboutTab.tsx`, `MSettingsAbout.tsx` |
+| `0008-rally-day-plus-one` | Day list (desktop stops and notes, phone timeline) shows `+1` after times 00:00–03:59, as the printout does | `DayPlanPlaceSubline.tsx`, `DayPlanSidebar.tsx`, `MPlanTimelineRows.tsx` |
 | `0007-rally-day-calendar-feed` | Calendar feed puts stops timed 00:00–03:59 on the next calendar day; feed PRODID says RMP | `server/src/nest/calendar/calendar.service.ts` |
 
 ## Editing a patch
