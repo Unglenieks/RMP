@@ -131,10 +131,11 @@ export function keyValues(content: string): Record<string, string> {
   return out
 }
 
+/** A value that starts with a number ("98.4", "15.9 gal"); text such as "(confirm for car 262)" is not a number. */
 export function num(v?: string): number | null {
   if (v == null) return null
-  const m = /-?\d+(?:\.\d+)?/.exec(String(v).replace(/,/g, ''))
-  return m ? Number(m[0]) : null
+  const m = /^\s*(-?\d+(?:\.\d+)?)/.exec(String(v).replace(/,/g, ''))
+  return m ? Number(m[1]) : null
 }
 
 export function cToF(c?: number | null): number | null {

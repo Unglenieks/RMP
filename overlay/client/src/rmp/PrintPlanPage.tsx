@@ -190,8 +190,9 @@ export default function PrintPlanPage() {
               {stageMi != null && <tr><td>Stage miles</td><td>{stageMi}</td></tr>}
               {transitMi != null && <tr><td>Transit miles</td><td>{transitMi}</td></tr>}
               {totalMi != null && <tr><td>Total competitive + transit</td><td><b>{totalMi.toFixed(1)} mi</b></td></tr>}
-              {tank != null && <tr><td>Tank</td><td>{tank} gal</td></tr>}
-              {mpg != null && <tr><td>Fuel economy</td><td>{mpg} mpg</td></tr>}
+              {(tank != null || kv['tank (gal)'] || kv['tank']) && <tr><td>Tank</td><td>{tank != null ? `${tank} gal` : (kv['tank (gal)'] ?? kv['tank'])}</td></tr>}
+              {(mpg != null || kv['mpg']) && <tr><td>Fuel economy</td><td>{mpg != null ? `${mpg} mpg` : kv['mpg']}</td></tr>}
+              {fuelGal == null && totalMi != null && <tr><td>Estimated fuel</td><td className="rmp-sub">needs this car's MPG (and tank) in the Car note</td></tr>}
               {fuelGal != null && <tr><td>Estimated fuel</td><td><b>{fuelGal.toFixed(1)} gal</b>{tank ? ` (${(fuelGal / tank).toFixed(1)} tanks)` : ''}</td></tr>}
               {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)'].includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
             </tbody></table>
