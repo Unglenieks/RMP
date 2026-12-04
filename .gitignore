@@ -1,0 +1,6 @@
+build/
+private/
+*.pyc
+__pycache__/
+.env
+deploy/.env
