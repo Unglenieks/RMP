@@ -33,7 +33,7 @@ c1=$(rmp branch "$ev" --car 262 | python3 -c 'import json,sys;d=json.load(sys.st
 c2=$(rmp branch "$ev" --car 985 | python3 -c 'import json,sys;print(json.load(sys.stdin)["trip_id"])')
 a=$(rmp fill "$c1"); b=$(rmp fill "$c1")
 python3 - "$a" "$b" <<'PY' || fail "fill is not idempotent"
-import json,sys; a,b=(json.loads(x) for x in sys.argv[1:3]); assert a['added']==b['added']==b['removed'] and a['added']>0, (a,b)
+import json,sys; a,b=(json.loads(x) for x in sys.argv[1:3]); assert a['added']>0 and b['kept']==a['added'] and b['added']==b['removed']==0, (a,b)
 PY
 # overnight order: in Friday's day list the 00:45 stop must come after every evening stop (server order_index)
 python3 "$here/tools/check_overnight.py" "$c1" || fail "overnight order"
@@ -45,6 +45,16 @@ ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}") || fail "cale
 grep -q 'PRODID:-//RMP//' <<<"$ics" || fail "calendar PRODID"
 grep -q 'DTSTART;TZID=America/Detroit:20260207T004500' <<<"$ics" || fail "after-midnight row not on the next calendar day"
 grep -q 'SUMMARY:FCO Leg 1' <<<"$ics" || fail "timed day note is not its own calendar event"
+# a note time with detail ("00:25 Meet by trailer") is an event on the next calendar day
+python3 - "$c1" <<'PY' || fail "could not add a detailed timed note"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); b = a.call('GET', f'/trips/{sys.argv[1]}/bundle')
+fri = next(d for d in b['days'] if d['date'] == '2026-02-06')
+a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: trailer check', 'time': '00:25 Meet by trailer'})
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -q 'SUMMARY:Smoke: trailer check' <<<"$ics" && grep -q 'DTSTART;TZID=America/Detroit:20260207T002500' <<<"$ics" || fail "timed note with detail missing from the calendar or on the wrong day"
 # hidden features keep their API: Transports is only a hidden tab, its reservations API must still answer
 python3 - "$c1" <<'PY' || fail "reservations API (hidden Transports tab) does not answer"
 import os, sys, pathlib

@@ -471,7 +471,8 @@ def cmd_fill(api: Api, args) -> None:
     b = api.call('GET', f'/trips/{tid}/bundle')
     places = {p['id']: p for p in b['places']}
     days = sorted(b['days'], key=lambda d: d['day_number'])
-    old_auto = [(d['id'], n['id']) for d in days for n in d.get('notes_items', []) if str(n.get('text', '')).startswith(AUTO)]
+    old_auto = {(d['id'], (n.get('time') or '')[:5], str(n.get('text', ''))): n['id']
+                for d in days for n in d.get('notes_items', []) if str(n.get('text', '')).startswith(AUTO)}
     plan: dict[int, list[tuple[int, str]]] = {d['id']: [] for d in days}
 
     def rows(d):
@@ -557,17 +558,20 @@ def cmd_fill(api: Api, args) -> None:
     if failures and not args.allow_partial:
         sys.exit('rmp fill: routing failed for ' + '; '.join(failures) +
                  '\nNothing was changed (the existing ⚙ rows stay). Retry later, or pass --allow-partial.')
-    # Only now touch the plan: drop the previous ⚙ rows, then add the new set.
-    removed = 0
-    for did, nid in old_auto:
-        api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
-        removed += 1
-    added = 0
-    for did, items in plan.items():
-        for t, text in items:
-            api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': f'{AUTO} {text}'[:500], 'time': hhmm(t)})
-            added += 1
-    print(json.dumps({'trip_id': tid, 'removed': removed, 'added': added, 'days': len(days), 'routing_failures': len(failures)}))
+    # Only now touch the plan, and only where it differs: unchanged ⚙ rows keep their id
+    # (calendar subscribers keep their event and any reminder on it).
+    wanted = {(did, hhmm(t), f'{AUTO} {text}'[:500]) for did, items in plan.items() for t, text in items}
+    removed = kept = added = 0
+    for key, nid in old_auto.items():
+        if key in wanted:
+            kept += 1
+        else:
+            api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
+            removed += 1
+    for did, t, text in sorted(wanted - set(old_auto)):
+        api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t})
+        added += 1
+    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'days': len(days), 'routing_failures': len(failures)}))
 
 
 # ── set-password ────────────────────────────────────────────────────────────────
