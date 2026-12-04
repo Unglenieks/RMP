@@ -85,7 +85,19 @@ export function splitWho(text: string): { what: string; who: string } {
 
 export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean }
 
-export function dayRows(day: Any, placeById: Map<number, Any>): Row[] {
+/** Display names for participant/traveler lists: guests' own usernames are internal ids,
+ *  so names come from the trip's member list. Everyone on the trip prints as "All Team". */
+export function nameResolver(members: Any[]): (list?: Any[]) => string {
+  const nameById = new Map<number, string>(members.map(m => [m.id, m.username]))
+  const guests = members.filter(m => m.is_guest).map(m => m.id)
+  return (list: Any[] = []) => {
+    const ids = list.map(p => p.user_id ?? p.id)
+    if (guests.length > 1 && guests.every(g => ids.includes(g))) return 'All Team'
+    return ids.map(id => nameById.get(id) || '').filter(Boolean).join(', ')
+  }
+}
+
+export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', ')): Row[] {
   const rows: Row[] = [
     ...(day.assignments || []).map((a: Any): Row => {
       const place = a.place || placeById.get(a.place_id) || {}
@@ -95,7 +107,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>): Row[] {
         end: a.assignment_end_time || null,
         where: place.name || '',
         what: what.replace(/^⚙\s*/, ''),
-        who: (a.participants || []).map((p: Any) => p.username).join(', '),
+        who: names(a.participants),
         whoIds: (a.participants || []).map((p: Any) => p.user_id),
         order: a.order_index ?? 0,
         auto: what.startsWith('⚙'),

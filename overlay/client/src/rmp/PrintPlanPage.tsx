@@ -8,7 +8,7 @@ import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
 import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
-  isNextDay, keyValues, num, placeHours, placeNotes, placeType,
+  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType,
 } from './printModel'
 import './print.css'
 
@@ -55,7 +55,7 @@ export default function PrintPlanPage() {
     if (!b) return null
     const places: Any[] = b.places || []
     const placeById = new Map<number, Any>(places.map(p => [p.id, p]))
-    const typed = places.map(p => ({ ...p, rmpType: placeType(p) }))
+    const typed: Any[] = places.map((p: Any) => ({ ...p, rmpType: placeType(p) }))
     const resources = typed.filter(p => p.rmpType && RESOURCE_TYPES.includes(p.rmpType))
     const venues = typed.filter(p => !resources.includes(p))
       .sort((x, y) => (VENUE_TYPES.indexOf(x.rmpType) + 1 || 99) - (VENUE_TYPES.indexOf(y.rmpType) + 1 || 99))
@@ -123,7 +123,7 @@ export default function PrintPlanPage() {
   const keepRow = (r: { whoIds: number[]; who: string }) =>
     !mine || r.whoIds.includes(myId as number) || !r.who || /all team/i.test(r.who) || (myName && r.who.includes(myName))
   const dayDate = (dayId?: number | null) => (dayId != null ? model.dayById.get(dayId)?.date : null)
-  const who = (list: Any[] = []) => list.map(p => p.username).join(', ')
+  const who = nameResolver(members)
   const W = (s: Any) => s?.temp_max != null
     ? `${cToF(s.temp_max)}° / ${cToF(s.temp_min)}°F`
     : s?.temp != null ? `${cToF(s.temp)}°F` : ''
@@ -166,7 +166,7 @@ export default function PrintPlanPage() {
               const k = l.indexOf(':')
               return <tr key={i}>{k > 0 ? <><td><b>{l.slice(0, k).replace(/^[-*]\s*/, '')}</b></td><td>{l.slice(k + 1).trim()}</td></> : <td colSpan={2}>{l}</td>}</tr>
             })}</tbody></table>
-          : <p className="rmp-sub">No collab note titled “Contacts” yet. Team: {members.map(m => m.username).filter(n => n && n !== 'admin').join(' · ')}</p>}
+          : <p className="rmp-sub">No collab note titled “Contacts” yet. Team: {members.filter(m => m.is_guest).map(m => m.username).join(' · ')}</p>}
 
         <h2>Car, route &amp; fuel</h2>
         {carNote
@@ -220,7 +220,7 @@ export default function PrintPlanPage() {
 
       {/* One schedule page per day */}
       {model.days.map(d => {
-        const rows = dayRows(d, model.placeById).filter(keepRow)
+        const rows = dayRows(d, model.placeById, who).filter(keepRow)
         return (
           <section className="rmp-page" key={d.id}>
             <Header trip={trip} rev={rev} section={fmtDate(d.date, { weekday: 'long' })} />
@@ -249,9 +249,9 @@ export default function PrintPlanPage() {
           <tbody>{reservations.map(r => {
             const acc = r.accommodation_id != null
             const inDate = acc ? `${fmtDate(dayDate(r.accommodation_start_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_in || ''}`
-              : String(r.reservation_time || '').replace('T', ' ')
+              : fmtWhen(r.reservation_time)
             const outDate = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
-              : String(r.reservation_end_time || '').replace('T', ' ')
+              : fmtWhen(r.reservation_end_time)
             return (
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{r.type}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
@@ -280,6 +280,12 @@ export default function PrintPlanPage() {
       )}
     </div>
   )
+}
+
+function fmtWhen(v?: string | null): string {
+  if (!v) return ''
+  const [d, t] = String(v).split('T')
+  return `${fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}${t ? ' ' + t.slice(0, 5) : ''}`
 }
 
 function groupBy(items: Any[]): [string, Any[]][] {

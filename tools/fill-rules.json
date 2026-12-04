@@ -1,0 +1,43 @@
+{
+  "_doc": "Rules for `rmp fill`. Every row it adds starts with ⚙ and is replaced on the next run. Times are HH:MM; minutes are integers.",
+  "wake": {
+    "match": "\\bwake\\b",
+    "minutes_before_first": 60,
+    "text": "Wake up"
+  },
+  "meals": [
+    {
+      "match": "breakfast",
+      "after_wake": 30,
+      "text": "Breakfast"
+    },
+    {
+      "match": "lunch",
+      "time": "12:00",
+      "text": "Lunch"
+    },
+    {
+      "match": "dinner|supper",
+      "time": "18:30",
+      "text": "Dinner"
+    }
+  ],
+  "drive_legs": {
+    "enabled": true,
+    "min_minutes": 5,
+    "buffer_minutes": 10,
+    "text": "Leave for {to} ({minutes} min, {miles} mi)",
+    "skip_after_match": "\\bdepart|\\bleave|\\bleaves\\b"
+  },
+  "bed": {
+    "match": "\\bbed(time)?\\b",
+    "hours_before_next_wake": 8,
+    "after_last_minutes": 30,
+    "text": "Bed (8 h before next wake)"
+  },
+  "bookings": {
+    "enabled": true,
+    "check_in": "Check in: {name}",
+    "check_out": "Check out: {name}"
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Unglenieks/RMP/agent/plan.schema.json",
+  "title": "RMP event plan",
+  "description": "What an agent extracts from an event's notice board (supplementary regulations, bulletins, itinerary) for `rmp import`. A person reviews it before import. Times are local 24 h HH:MM; a time before 04:00 belongs to the night of its date (it prints as +1).",
+  "type": "object",
+  "required": ["event", "days", "venues", "rows"],
+  "additionalProperties": false,
+  "$defs": {
+    "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "time": { "type": "string", "pattern": "^\\d{2}:\\d{2}$" },
+    "source": { "type": "string", "description": "Where this came from, e.g. \"Supp 2 p.3\" or \"Bulletin 1\". Reviewers check against it." },
+    "who": {
+      "description": "A group name from `groups`, a person key, or a list of either.",
+      "oneOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+    }
+  },
+  "properties": {
+    "event": {
+      "type": "object", "required": ["title", "start_date", "end_date"], "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "description": "\"<Event> <year> · Event plan\"; car plans are branched from it." },
+        "start_date": { "$ref": "#/$defs/date" }, "end_date": { "$ref": "#/$defs/date" },
+        "description": { "type": "string" }, "source": { "$ref": "#/$defs/source" }
+      }
+    },
+    "days": {
+      "type": "array",
+      "items": { "type": "object", "required": ["date"], "additionalProperties": false,
+        "properties": { "date": { "$ref": "#/$defs/date" }, "title": { "type": "string" }, "notes": { "type": "string" } } }
+    },
+    "venues": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["key", "name", "lat", "lng"], "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string" }, "name": { "type": "string" },
+          "type": { "enum": ["Rally HQ", "Service park", "Parc exposé/fermé", "Tech", "Lodging", "Stage/recce", "Fuel", "Parts", "Tires", "Grocery", "Hardware", "Medical", "Food"] },
+          "lat": { "type": "number" }, "lng": { "type": "number" },
+          "address": { "type": "string" }, "phone": { "type": "string", "description": "Public business numbers only; personal numbers go on paper." },
+          "hours": { "type": "string" }, "website": { "type": "string" }, "notes": { "type": "string" },
+          "source": { "$ref": "#/$defs/source" }
+        }
+      }
+    },
+    "people": {
+      "type": "array", "description": "Roles, not private details. Become trip guests (no login).",
+      "items": { "type": "object", "required": ["key", "name"], "additionalProperties": false,
+        "properties": { "key": { "type": "string" }, "name": { "type": "string", "maxLength": 50 }, "role": { "type": "string" } } }
+    },
+    "groups": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } },
+      "description": "Named sets of people keys, e.g. \"All Team\", \"RRC\", \"Drivers\"." },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["date", "text"], "additionalProperties": false,
+        "properties": {
+          "date": { "$ref": "#/$defs/date" }, "time": { "$ref": "#/$defs/time" }, "end": { "$ref": "#/$defs/time" },
+          "venue": { "type": ["string", "null"], "description": "Venue key; null makes a timed day note (Breakfast, FCO Leg 1)." },
+          "text": { "type": "string" }, "who": { "$ref": "#/$defs/who" }, "source": { "$ref": "#/$defs/source" }
+        }
+      }
+    },
+    "bookings": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["title", "check_in_date", "check_out_date"], "additionalProperties": false,
+        "properties": {
+          "type": { "enum": ["lodging", "hotel", "event", "other"], "description": "lodging = a stay at a venue (Airbnb/VRBO/house); hotel = a stay without a venue row." },
+          "venue": { "type": "string" }, "title": { "type": "string" }, "location": { "type": "string" },
+          "check_in_date": { "$ref": "#/$defs/date" }, "check_out_date": { "$ref": "#/$defs/date" },
+          "check_in": { "$ref": "#/$defs/time" }, "check_out": { "$ref": "#/$defs/time" },
+          "confirmation": { "type": "string" }, "status": { "enum": ["pending", "confirmed", "cancelled"] },
+          "notes": { "type": "string" }, "who": { "$ref": "#/$defs/who" }
+        }
+      }
+    },
+    "checklists": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } },
+      "description": "Category → items, e.g. Pre-tech, Every service, Post event." },
+    "packing": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } },
+      "description": "Category → items for the trailer load-out." },
+    "notes": {
+      "type": "array", "description": "Collab notes. The printout reads \"Contacts\" (Role: details per line) and \"Car\" (Stage miles, Transit miles, Tank (gal), MPG).",
+      "items": { "type": "object", "required": ["title"], "additionalProperties": false,
+        "properties": { "title": { "type": "string" }, "content": { "type": "string" } } }
+    }
+  }
+}

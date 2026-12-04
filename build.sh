@@ -53,5 +53,5 @@ fi
 
 img=${img_tag:-rmp:${tag#v}-$rmp_rev}
 rm -rf "$src/node_modules" "$src"/*/node_modules "$src/shared/dist"
-DOCKER_BUILDKIT=1 docker build --build-arg APP_VERSION="${tag#v}" -t "$img" "$src"
+DOCKER_BUILDKIT=1 docker build --build-arg APP_VERSION="${tag#v}+rmp.${rmp_rev}" -t "$img" "$src"
 echo "built $img"
