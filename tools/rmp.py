@@ -471,8 +471,17 @@ def cmd_fill(api: Api, args) -> None:
     b = api.call('GET', f'/trips/{tid}/bundle')
     places = {p['id']: p for p in b['places']}
     days = sorted(b['days'], key=lambda d: d['day_number'])
-    old_auto = {(d['id'], (n.get('time') or '')[:5], str(n.get('text', ''))): n['id']
-                for d in days for n in d.get('notes_items', []) if str(n.get('text', '')).startswith(AUTO)}
+    old_auto: dict[tuple, int] = {}   # one kept id per (day, time, text)
+    dup_auto: list[tuple[int, int]] = []  # extra identical ⚙ rows (older runs, hand copies): always removed
+    for d in days:
+        for n in sorted(d.get('notes_items', []), key=lambda n: n['id']):
+            if not str(n.get('text', '')).startswith(AUTO):
+                continue
+            key = (d['id'], (n.get('time') or '')[:5], str(n.get('text', '')))
+            if key in old_auto:
+                dup_auto.append((d['id'], n['id']))
+            else:
+                old_auto[key] = n['id']
     plan: dict[int, list[tuple[int, str]]] = {d['id']: [] for d in days}
 
     def rows(d):
@@ -568,6 +577,9 @@ def cmd_fill(api: Api, args) -> None:
         else:
             api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
             removed += 1
+    for did, nid in dup_auto:
+        api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
+        removed += 1
     for did, t, text in sorted(wanted - set(old_auto)):
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t})
         added += 1

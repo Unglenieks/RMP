@@ -21,3 +21,12 @@ export function isAfterMidnight(time: string | null | undefined): boolean {
   const minutes = Number(m[1]) * 60 + Number(m[2]);
   return minutes < RMP_DAY_CUTOFF_MINUTES;
 }
+
+/** The leading clock of a note time that may carry detail ("00:25 Meet by trailer" → "00:25"),
+ *  range-checked; null when there is no valid clock. Shared by the day order and the calendar. */
+export function leadingClock(time: string | null | undefined): string | null {
+  if (!time) return null;
+  const m = /^\s*(\d{1,2}):(\d{2})\b/.exec(time);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return `${m[1].padStart(2, '0')}:${m[2]}`;
+}
