@@ -16,6 +16,7 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | `0008-rally-day-plus-one` | Day list (desktop stops and notes, phone timeline) shows `+1` after times 00:00–03:59, as the printout does | `DayPlanPlaceSubline.tsx`, `DayPlanSidebar.tsx`, `MPlanTimelineRows.tsx` |
 | `0009-login-english-only` | Hides the login page's language menu (English only, gate G3) | `client/src/pages/LoginPage.tsx` |
 | `0010-hide-transport-and-share-language` | Hides the remaining "add transport" entry points in the day plan (desktop day menu, phone plan actions) and the public share page's language menu | `TripPlannerPage.tsx`, `MPlanTimeline.tsx`, `SharedChrome.tsx` |
+| `0011-hide-update-notice-share-plus-one` | Hides TREK's "update available" notice and how-to (they would replace RMP with stock TREK); share page shows `+1` after midnight | `client/src/pages/admin/useAdmin.ts`, `client/src/pages/sharedTrip/SharedDayCard.tsx` |
 
 ## Editing a patch
 

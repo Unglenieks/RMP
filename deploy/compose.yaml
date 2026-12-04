@@ -8,7 +8,9 @@ services:
     container_name: rmp
     restart: unless-stopped
     ports:
-      - "3000:3000"            # NPM (10.33.0.51) proxies https://rmp.home.unglenieks.com here
+      # IPv4 only: a bare "3000:3000" also publishes [::]:3000 through docker-proxy, which bypasses the
+      # DOCKER-USER rule in rmp-firewall.sh. NPM (10.33.0.51) proxies https://rmp.home.unglenieks.com here.
+      - "0.0.0.0:3000:3000"
     env_file: .env
     environment:
       NODE_ENV: production
