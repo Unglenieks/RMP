@@ -1,0 +1,8 @@
+[Unit]
+Description=RMP nightly off-VM backup
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/rmp/deploy/backup.sh

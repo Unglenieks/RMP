@@ -1,0 +1,44 @@
+# Agent runbook: notice board → event plan → car plans
+
+Target: an event plan in RMP within about 30 minutes of agent time, including review.
+
+## 1. Collect the notice board (read only)
+
+- Event documents live in the RRC tree on Lighthouse (RadixRacing `docs/files.md`): supplementary regulations ("supps"), bulletins, itinerary, stage maps, the previous year's movement plan in `Movement Plans/`.
+- New downloads go to `_Inbox/` or a dated `_Imports/` folder, never into Daniel's working folders.
+- Last year's RRC movement plan for the same event is the best template for crew-side rows (wake, meals, load-up, travel).
+
+## 2. Write `plan.json` (see `plan.schema.json`, example `examples/snodrift2026-event.json`)
+
+- `event.title`: `"<Event> <year> · Event plan"`. Car plans are branched from it later.
+- `venues`: every place a row happens, with `type` from the schema enum, an address and **lat/lng** (geocode the address and check it on a map; supps often give coordinates or a plus code). Add local resources near service and lodging (Fuel, Parts, Tires, Grocery, Medical, Food) with hours and **public** phone numbers.
+- `people`: roles, not private details (`Crew Chief`, `Crew 2`, `Driver (client)`). `groups` name sets such as `All Team`, `RRC`, `Drivers`.
+- `rows`: one per line of the official itinerary (registration, recce, tech, parc, FCO/FCI, service in/out, awards), plus crew rows you can read from the documents. Times are 24 h `HH:MM`; anything after midnight stays on the evening's date with its real clock time (`00:45`). `venue: null` for things without a place (Breakfast, FCO Leg 1). Put the document reference in `source` (`"Supps p.4"`).
+- `bookings`: known lodging only. Confirmation numbers and door codes come from the booking, never invented.
+- `checklists`: start from the previous event's lists.
+- `notes`: `Car` in the **event** plan holds event distances only (stage and transit miles); `rmp branch` sets the car number and marks tank/MPG "(confirm for car N)" so each car plan gets its own values. `Contacts` (`Role: where to find it`, no personal phone numbers in files that go to Git) and `Car` (stage miles, transit miles from the itinerary; tank and MPG from the client's car sheet).
+- Leave out what you cannot source. Do not invent times.
+
+`python3 tools/rmp.py validate plan.json` must pass.
+
+## 3. Review (required)
+
+A person (Daniel, Liz or the crew chief) reads the JSON or a diff against last year's plan, with the `source` fields, before import. Store the reviewed JSON in the RRC tree under `_Agent/rmp/<event>/` (not in Git when it holds real names or bookings).
+
+## 4. Import, branch, fill, share
+
+```sh
+rmp.py import plan.json
+rmp.py branch "<Event> <year> · Event plan" --car 262      # once per car
+rmp.py fill "<Event> <year> · Car 262"                      # ⚙ rows; re-run after edits
+rmp.py share "<Event> <year> · Car 262"                     # link + calendar feed for the crew
+```
+
+`fill` replaces only rows that still start with ⚙ and changes nothing if any drive-time lookup fails (retry later or `--allow-partial`). A crew member who edits an assumption row and wants to keep it removes the ⚙; a later `fill` then leaves it alone. Drive legs are added only between stops whose people are named and overlap, and not where the plan already states a departure.
+
+Then open the car plan, set crew names on the guests (Trip settings → people), adjust car-specific rows, and print a draft (`Print plan`, revision `REV 01-01`).
+
+## Login and limits
+
+- Account: Vaultwarden **Fleet: RMP admin (agent)** (`fleet-secret get 'Fleet: RMP admin (agent)'`). The CLI caches one session per host under `~/.cache/rmp/sessions` (0600); TREK allows 10 logins per 15 minutes.
+- For small edits an MCP client can be added in Admin → MCP (client credentials, scoped); the REST CLI stays the bulk path.

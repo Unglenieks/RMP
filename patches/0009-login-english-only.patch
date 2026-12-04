@@ -1,0 +1,21 @@
+diff --git a/client/src/pages/LoginPage.tsx b/client/src/pages/LoginPage.tsx
+index 8de7bad..41f3338 100644
+--- a/client/src/pages/LoginPage.tsx
++++ b/client/src/pages/LoginPage.tsx
+@@ -14,6 +14,7 @@ import {
+ import React from 'react';
+ import ToggleSwitch from '../components/Settings/ToggleSwitch';
+ import { SUPPORTED_LANGUAGES, useTranslation } from '../i18n';
++import { RMP_ENGLISH_ONLY } from '../rmp/hidden'; // RMP
+ import { IDP_LOGIN_URL, useLogin } from './login/useLogin';
+ import LoginWorld from './login/LoginWorld';
+ import AppLogin from './login/AppLogin';
+@@ -237,7 +238,7 @@ export default function LoginPage(): React.ReactElement {
+ 
+   return (
+     <div style={{ minHeight: '100vh', display: 'flex', fontFamily: 'var(--font-system)', position: 'relative' }}>
+-      <div className={LANGUAGE_CORNER_CLASS}>
++      <div className={LANGUAGE_CORNER_CLASS} style={RMP_ENGLISH_ONLY ? { display: 'none' } : undefined /* RMP: English only */}>
+         <button type="button"
+           onClick={(e) => {
+             e.stopPropagation();

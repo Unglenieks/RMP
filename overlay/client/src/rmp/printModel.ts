@@ -1,0 +1,161 @@
+// RMP print module: pure helpers (no React), so they can be unit-checked and reused.
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock } from '@trek/shared'
+
+export type Any = Record<string, any>
+
+/** Venue types that go in the Venues table; everything in RESOURCE_TYPES is a local resource. */
+export const VENUE_TYPES = ['Rally HQ', 'Service park', 'Parc exposé/fermé', 'Tech', 'Lodging', 'Stage/recce']
+export const RESOURCE_TYPES = ['Fuel', 'Parts', 'Tires', 'Grocery', 'Hardware', 'Medical', 'Food']
+
+/** A note marks its personnel as a trailing "[Crew]"; the app shows it as written. */
+const WHO = /\s*\[([^\]]+)\]\s*$/
+
+/** Minutes of a row time: a stop's "HH:MM" / ISO time or a note's leading clock (the same
+ *  range-checked rule as the day order and the calendar). */
+export function minutesOf(t?: string | null): number | null {
+  if (!t) return null
+  const iso = /T(\d{2}):(\d{2})/.exec(t)
+  const c = iso ? `${iso[1]}:${iso[2]}` : leadingClock(t)
+  if (!c) return null
+  return Number(c.slice(0, 2)) * 60 + Number(c.slice(3, 5))
+}
+
+/** What follows a note's clock ("00:25 Meet by trailer" → "Meet by trailer"). */
+export function timeDetail(t?: string | null): string {
+  const m = /^\s*\d{1,2}:\d{2}\b\s*[·•\-–—:,]?\s*(.*)$/s.exec(t || '')
+  return m ? m[1].trim() : ''
+}
+
+/** Rally-day order: times before the cut-off (04:00) come after 23:59. Untimed rows last. */
+export function rallyKey(t?: string | null): number {
+  const m = minutesOf(t)
+  if (m === null) return 99 * 60
+  return m < RMP_DAY_CUTOFF_MINUTES ? m + 24 * 60 : m
+}
+
+export function hhmm(t?: string | null): string {
+  const m = minutesOf(t)
+  if (m === null) return ''
+  return String(Math.floor(m / 60)).padStart(2, '0') + String(m % 60).padStart(2, '0')
+}
+
+export function isNextDay(t?: string | null): boolean {
+  const m = minutesOf(t)
+  return m !== null && m < RMP_DAY_CUTOFF_MINUTES
+}
+
+export function fmtDate(d?: string | null, opts: Intl.DateTimeFormatOptions = { weekday: 'long', month: 'short', day: 'numeric' }): string {
+  if (!d) return ''
+  const dt = new Date(String(d).slice(0, 10) + 'T12:00:00')
+  return Number.isNaN(dt.getTime()) ? String(d) : dt.toLocaleDateString('en-US', opts)
+}
+
+/** The car number from a title like "Sno*Drift 2027 · Car 262". */
+export function carNumber(title?: string): string | null {
+  const m = /\bCar\s+#?(\w+)/i.exec(title || '')
+  return m ? m[1] : null
+}
+
+/** A place's type: its category, else a type named at the start of its notes ("Grocery · …"). */
+export function placeType(p: Any): string | null {
+  const cat = p.category_name || p.category?.name
+  if (cat) return cat
+  const first = String(p.notes || '').split(/[·,\n]/)[0].trim()
+  return RESOURCE_TYPES.find(r => r.toLowerCase() === first.toLowerCase()) || null
+}
+
+export function placeHours(p: Any): string {
+  const oh = p.opening_hours
+  if (oh) {
+    if (typeof oh === 'string') {
+      try {
+        const j = JSON.parse(oh)
+        if (Array.isArray(j?.weekday_text)) return j.weekday_text.join('; ')
+        if (Array.isArray(j)) return j.join('; ')
+      } catch { return oh }
+    } else if (Array.isArray(oh?.weekday_text)) return oh.weekday_text.join('; ')
+  }
+  const m = /Hours:\s*([^·\n]+)/i.exec(String(p.notes || ''))
+  return m ? m[1].trim() : ''
+}
+
+/** Notes without the "Hours:" and leading type words that have their own columns. */
+export function placeNotes(p: Any): string {
+  let s = String(p.notes || p.description || '')
+  s = s.replace(/·?\s*Hours:\s*[^·\n]+/i, '')
+  const t = placeType(p)
+  if (t) s = s.replace(new RegExp('^\\s*' + t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\s*(·|$)', 'i'), '')
+  return s.replace(/^\s*·\s*/, '').trim()
+}
+
+export function splitWho(text: string): { what: string; who: string } {
+  const m = WHO.exec(text || '')
+  return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
+}
+
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean }
+
+/** Display names for participant/traveler lists: guests' own usernames are internal ids,
+ *  so names come from the trip's member list. Everyone on the trip prints as "All Team". */
+export function nameResolver(members: Any[]): (list?: Any[]) => string {
+  const nameById = new Map<number, string>(members.map(m => [m.id, m.username]))
+  const guests = members.filter(m => m.is_guest).map(m => m.id)
+  return (list: Any[] = []) => {
+    const ids = list.map(p => p.user_id ?? p.id)
+    if (guests.length > 1 && guests.every(g => ids.includes(g))) return 'All Team'
+    return ids.map(id => nameById.get(id) || '').filter(Boolean).join(', ')
+  }
+}
+
+export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', ')): Row[] {
+  const rows: Row[] = [
+    ...(day.assignments || []).map((a: Any): Row => {
+      const place = a.place || placeById.get(a.place_id) || {}
+      const what = String(a.notes || '')
+      return {
+        time: a.assignment_time || place.place_time || null,
+        end: a.assignment_end_time || null,
+        where: place.name || '',
+        what: what.replace(/^⚙\s*/, ''),
+        who: names(a.participants),
+        whoIds: (a.participants || []).map((p: Any) => p.user_id),
+        order: a.order_index ?? 0,
+        auto: what.startsWith('⚙'),
+      }
+    }),
+    ...(day.notes_items || []).map((n: Any): Row => {
+      const { what, who } = splitWho(String(n.text || ''))
+      const detail = minutesOf(n.time) !== null ? timeDetail(n.time) : String(n.time || '').trim()
+      const text = what.replace(/^⚙\s*/, '') + (detail ? ` (${detail})` : '')
+      return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙') }
+    }),
+  ]
+  return rows.sort((x, y) => rallyKey(x.time) - rallyKey(y.time) || x.order - y.order)
+}
+
+/** "Key: value" lines of a note (the Car note), keys lower-cased. */
+export function keyValues(content: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const line of String(content || '').split('\n')) {
+    const m = /^\s*[-*]?\s*([^:]{1,40}):\s*(.+?)\s*$/.exec(line)
+    if (m) out[m[1].trim().toLowerCase()] = m[2]
+  }
+  return out
+}
+
+/** A value that starts with a number ("98.4", "15.9 gal"); text such as "(confirm for car 262)" is not a number. */
+export function num(v?: string): number | null {
+  if (v == null) return null
+  const m = /^\s*(-?\d+(?:\.\d+)?)/.exec(String(v).replace(/,/g, ''))
+  return m ? Number(m[1]) : null
+}
+
+export function cToF(c?: number | null): number | null {
+  return c == null ? null : Math.round(c * 9 / 5 + 32)
+}
+
+export function fmtDuration(seconds?: number | null): string {
+  if (seconds == null) return ''
+  const m = Math.round(seconds / 60)
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`
+}

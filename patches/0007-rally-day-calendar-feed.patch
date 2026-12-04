@@ -1,0 +1,63 @@
+diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
+index e991e11..0cdc201 100644
+--- a/server/src/nest/calendar/calendar.service.ts
++++ b/server/src/nest/calendar/calendar.service.ts
+@@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
+ import { buildVTimezone, isValidTimeZone } from './calendar-timezones.helpers';
+ import { InjectRepository } from '@mikro-orm/nestjs';
+ import { Injectable } from '@nestjs/common';
+-import { isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
+ 
+ /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
+ export const CALENDAR_HEADER =
+-  'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//TREK//Travel Planner//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n';
++  'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//RMP//Radix Movement Plan//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n';
+ 
+ /** One trip's calendar in parts, so callers can merge several without re-parsing text. */
+ export interface TripCalendar {
+@@ -604,10 +604,13 @@ export class CalendarService {
+       for (const a of timed) {
+         const zone = resolveTimeZone(a.place_lat, a.place_lng);
+         let ev = `BEGIN:VEVENT\r\nUID:${uid(a.id, 'assign')}\r\nDTSTAMP:${now}\r\n`;
+-        ev += dtLine('DTSTART', a.effective_time, zone, day.date + 'T00:00');
+-        const end = stopEnd(a, day.date);
++        // RMP: a rally day runs past midnight; 00:00-03:59 happens on the next calendar day.
++        const onDate = isAfterMidnight(a.effective_time) ? addDays(day.date, 1) : day.date;
++        ev += dtLine('DTSTART', a.effective_time, zone, onDate + 'T00:00');
++        const end = stopEnd(a, onDate);
+         if (end) ev += dtLine('DTEND', end.time, zone, end.date + 'T00:00');
+-        ev += `SUMMARY:${esc(a.place_name)}\r\n`;
++        // RMP: the row's text leads ("Crew arrives at lodging · Team lodging"), so a day of events at the same place stays readable.
++        ev += `SUMMARY:${esc(a.notes ? `${String(a.notes).split('\n')[0].slice(0, 120)} · ${a.place_name}` : a.place_name)}\r\n`;
+         let desc = '';
+         if (a.notes) desc += a.notes;
+         if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
+@@ -617,6 +620,27 @@ export class CalendarService {
+         events.push(ev);
+       }
+ 
++      // RMP: a timed day note ("18:00 FCO Leg 1") is an instruction crew want an alert for,
++      // so it becomes its own 15-minute event, after-midnight times on the next calendar day.
++      const noteZone = timed.length > 0 ? resolveTimeZone(timed[0].place_lat, timed[0].place_lng) : null;
++      for (const n of notes) {
++        // The note's time field may carry detail after the clock ("00:25 Meet by trailer"), as the planner allows.
++        const raw = typeof n.time === 'string' ? n.time.trim() : '';
++        const clock = /^(\d{1,2}):(\d{2})\b\s*(.*)$/s.exec(raw);
++        if (!clock || Number(clock[1]) > 23 || Number(clock[2]) > 59) continue;
++        const hhmm = `${clock[1].padStart(2, '0')}:${clock[2]}`;
++        const detail = clock[3].trim().replace(/^[·•\-–—:,]\s*/, '');
++        const onDate = isAfterMidnight(hhmm) ? addDays(day.date, 1) : day.date;
++        let ev = `BEGIN:VEVENT\r\nUID:${uid(n.id, 'note')}\r\nDTSTAMP:${now}\r\n`;
++        ev += dtLine('DTSTART', hhmm, noteZone, onDate + 'T00:00');
++        const stop = plusMinutes(onDate, hhmm, 15);
++        ev += dtLine('DTEND', stop.time, noteZone, stop.date + 'T00:00');
++        ev += `SUMMARY:${esc(String(n.text || '').slice(0, 200))}\r\n`;
++        if (detail) ev += `DESCRIPTION:${esc(detail)}\r\n`;
++        ev += `END:VEVENT\r\n`;
++        events.push(ev);
++      }
++
+       // Build all-day summary event if there are untimed activities or notes,
+       // unless the subscriber asked for a calendar without them: the summary
+       // sits above every day and can crowd out everything else there (#2602).

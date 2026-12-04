@@ -1,0 +1,482 @@
+diff --git a/client/src/components/Help/HelpPanel.tsx b/client/src/components/Help/HelpPanel.tsx
+index 03d9487..58fadd7 100644
+--- a/client/src/components/Help/HelpPanel.tsx
++++ b/client/src/components/Help/HelpPanel.tsx
+@@ -11,6 +11,7 @@ import HelpGuideView from './HelpGuideView'
+ import HelpSearchResults from './HelpSearchResults'
+ import HelpLightbox from './HelpLightbox'
+ import './help.css'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ /** How long the closing animation runs before the dialog leaves the DOM. */
+ const CLOSE_MS = 160
+@@ -21,6 +22,11 @@ const CLOSE_MS = 160
+  * by useHelpShortcut; the `?` in the navbar is the only way in.
+  */
+ export default function HelpPanel(): React.ReactElement | null {
++  if (rmpHidden('help')) return null // RMP
++  return <HelpPanelInner />
++}
++
++function HelpPanelInner(): React.ReactElement | null {
+   const { t } = useTranslation()
+   const open = useHelpStore(s => s.open)
+   const contextId = useHelpStore(s => s.contextId)
+diff --git a/client/src/components/Layout/Navbar.tsx b/client/src/components/Layout/Navbar.tsx
+index 218ae6d..5fa3e51 100644
+--- a/client/src/components/Layout/Navbar.tsx
++++ b/client/src/components/Layout/Navbar.tsx
+@@ -18,6 +18,7 @@ import { openMailInbox } from '../MailIngest/mailInboxOpener'
+ import { useMailInboxShell } from '../MailIngest/useMailInboxShell'
+ import MailInboxDialog from '../MailIngest/MailInboxDialog'
+ import UserMenuFooter from './UserMenuFooter'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ const ADDON_ICONS: Record<string, LucideIcon> = { CalendarDays, Briefcase, Globe, Compass, Bookmark }
+ 
+@@ -271,7 +272,7 @@ export default function Navbar({ tripTitle, tripId, onBack, showBack, onSettings
+       {user && <AssistantLauncher variant="navbar" />}
+ 
+       {/* Contextual help for the current screen — same footprint as the theme toggle beside it */}
+-      {user && <HelpButton />}
++      {user && !rmpHidden('help') && <HelpButton />}
+ 
+       {/* Dark mode toggle (light ↔ dark, overrides auto) — hidden on mobile */}
+       <button type="button" onClick={toggleDarkMode} title={dark ? t('nav.lightMode') : t('nav.darkMode')}
+@@ -342,7 +343,7 @@ export default function Navbar({ tripTitle, tripId, onBack, showBack, onSettings
+                   </button>
+                   )}
+ 
+-                  {!managed && (
++                  {!managed && !rmpHidden('help') && (
+                   <Link to="/help" onClick={() => setUserMenuOpen(false)}
+                     className="flex items-center gap-2 px-4 py-2 text-sm transition-colors text-content-secondary"
+                     onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-hover)'}
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index 12ccc36..dbb11f1 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -91,6 +91,7 @@ import { TourDayRowAvatar } from '../Tours/TourDayRowFacts'
+ import { DayPlanPlaceSubline } from './DayPlanPlaceSubline'
+ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OVERLAY_HOVER, LOCKED_ROW, ROUTE_TOOL, ROW_ROUND } from './dayPlanSurfaces'
+ import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ export interface DayPlanSidebarProps {
+   tripId: number
+@@ -2567,9 +2568,11 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                         </div>
+                         <span className="flex-1" />
+                         {/* Icon-only (#1981): the label stays as the accessible name and the tooltip. */}
++                        {!rmpHidden('optimize') && (
+                         <BarButton label={t('dayplan.optimize')} onClick={() => handleOptimize(day.id)} placement="top" className={ROUTE_TOOL}>
+                           <RotateCcw size={14} strokeWidth={2} />
+                         </BarButton>
++                        )}
+                         {/* Open the day's stops as a route in Google Maps (planned order). #1255 */}
+                         {exportStops.length > 0 && (
+                           <BarButton label={t('planner.openGoogleMaps')} placement="top" className={ROUTE_TOOL} onClick={() => {
+diff --git a/client/src/components/Settings/DisplaySettingsTab.tsx b/client/src/components/Settings/DisplaySettingsTab.tsx
+index 84a56bc..1b46a18 100644
+--- a/client/src/components/Settings/DisplaySettingsTab.tsx
++++ b/client/src/components/Settings/DisplaySettingsTab.tsx
+@@ -18,6 +18,7 @@ import { weekStartOptions } from '../../utils/calendarWeek'
+ import { dateFormatOptions } from '../../utils/dateFormat'
+ import DemoLock from '../Demo/DemoLock'
+ import { useDemoAccountLock } from '../Demo/useDemoLock'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ /** A select on the right of a row: wide enough for a currency or a weekday, never wider than the row. */
+ const SELECT_BOX = 'w-[260px] max-w-full'
+@@ -90,6 +91,7 @@ export default function DisplaySettingsTab(): React.ReactElement {
+ 
+       <Section title={t('settings.general.languageRegion')} icon={Languages}>
+         <SettingRows>
++          {!rmpHidden('settings:currency') && (<>
+           {/* Display currency. Unset ('') means "no personal preference": Costs then shows
+               each trip in its own currency, instead of forcing every trip through one. */}
+           <SettingRow
+@@ -111,9 +113,11 @@ export default function DisplaySettingsTab(): React.ReactElement {
+               </div>
+             }
+           />
++          </>)}
+ 
+           {/* Language: a select like every other choice in this card. The shared
+               demo account always runs in English. */}
++          {!rmpHidden('settings:language') && (
+           <DemoLock locked={demoLocked} reason={t('demo.lock.language')} size="row">
+           <SettingRow
+             label={t('settings.language')}
+@@ -130,6 +134,7 @@ export default function DisplaySettingsTab(): React.ReactElement {
+             }
+           />
+           </DemoLock>
++          )}
+ 
+           {/* Place names (#1799): searches can answer in another language than the app. */}
+           <SettingRow
+diff --git a/client/src/i18n/detectBrowserLanguage.ts b/client/src/i18n/detectBrowserLanguage.ts
+index f494d85..ac75ef6 100644
+--- a/client/src/i18n/detectBrowserLanguage.ts
++++ b/client/src/i18n/detectBrowserLanguage.ts
+@@ -1,4 +1,5 @@
+ import { SUPPORTED_LANGUAGES } from '@trek/shared';
++import { RMP_ENGLISH_ONLY } from '../rmp/hidden'; // RMP
+ 
+ // Its own module so the settings store can run it at startup without importing
+ // the translation context, which imports the store.
+@@ -6,6 +7,7 @@ import { SUPPORTED_LANGUAGES } from '@trek/shared';
+ // Detects the user's preferred language from browser/OS settings.
+ // Returns null if no supported language matches.
+ export function detectBrowserLanguage(): string | null {
++  if (RMP_ENGLISH_ONLY) return 'en'; // RMP: English only (gate G3)
+   if (typeof navigator === 'undefined') return null;
+   const browserLangs = navigator.languages?.length
+     ? navigator.languages
+diff --git a/client/src/mobile/screens/admin/MAdmin.tsx b/client/src/mobile/screens/admin/MAdmin.tsx
+index 0c9ad21..665c9f6 100644
+--- a/client/src/mobile/screens/admin/MAdmin.tsx
++++ b/client/src/mobile/screens/admin/MAdmin.tsx
+@@ -47,6 +47,7 @@ import { MAdminButton } from './MAdminUi'
+ import { managedAdminTabs } from '../../../managed'
+ import { useIsSplit } from '../../../hooks/sizeClass'
+ import MSectionNav, { MSectionList, SECTION_SCREEN, type MSection } from '../../components/MSectionNav'
++import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ // Stat card of the 2×2 grid (design §6.3): 34px icon tile, 19px/800 number,
+ // small tracking label. Count-up animation matches the desktop stat cards.
+@@ -103,10 +104,10 @@ export default function MAdmin() {
+     ...(mcpEnabled ? [{ id: 'mcp-tokens', label: t('admin.tabs.mcpTokens'), icon: KeyRound, group: gConfig }] : []),
+     // A hosted instance offers no plugins, storage backends, backup schedule or
+     // releases: they belong to whoever operates the install.
+-    ...(managed ? [] : [{ id: 'plugins', label: t('admin.tabs.plugins'), icon: Blocks, group: gConfig }]),
++    ...(managed || rmpHidden('admin:plugins') ? [] : [{ id: 'plugins', label: t('admin.tabs.plugins'), icon: Blocks, group: gConfig }]),
+     ...(managed ? [] : [{ id: 'storage', label: t('admin.tabs.storage'), icon: HardDrive, group: gMaintenance }]),
+     ...(managed ? [] : [{ id: 'backup', label: t('admin.tabs.backup'), icon: Database, group: gMaintenance }]),
+-    ...(managed ? [] : [{ id: 'github', label: t('admin.tabs.github'), icon: GitBranch, group: gMaintenance }]),
++    ...(managed || rmpHidden('admin:github') ? [] : [{ id: 'github', label: t('admin.tabs.github'), icon: GitBranch, group: gMaintenance }]),
+     { id: 'audit', label: t('admin.tabs.audit'), icon: ScrollText, group: gMaintenance },
+     ...(devMode ? [{ id: 'dev-notifications', label: 'Dev: Notifications', icon: Bug, group: gMaintenance }] : []),
+     // The install's own tabs (managed/index.tsx), after the built-in ones as on the desktop.
+diff --git a/client/src/mobile/screens/settings/MSettings.tsx b/client/src/mobile/screens/settings/MSettings.tsx
+index 8fc27f4..211910f 100644
+--- a/client/src/mobile/screens/settings/MSettings.tsx
++++ b/client/src/mobile/screens/settings/MSettings.tsx
+@@ -32,6 +32,7 @@ import MClientCertCard from './MClientCertCard'
+ import { isNativeApp } from '../../../native/platform'
+ import { useIsSplit } from '../../../hooks/sizeClass'
+ import MSectionNav, { MSectionList, SECTION_SCREEN, type MSection } from '../../components/MSectionNav'
++import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ /**
+  * Mobile settings screen: back + section-switcher pill on top, the section
+@@ -74,7 +75,7 @@ export default function MSettings() {
+     // people reach the software over a network. Under the product's name, not
+     // under either group.
+     ...(appVersion && !managed ? [{ id: 'about', label: t('settings.tabs.about'), icon: Info, group: 'RMP' }] : []),
+-  ]
++  ].filter(tab => !rmpHidden(`settings:${tab.id}`)) // RMP
+ 
+   const active = tabs.find((tab) => tab.id === activeTab) || tabs[0]
+ 
+diff --git a/client/src/mobile/screens/settings/MSettingsGeneral.tsx b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+index 92acd93..0370d6f 100644
+--- a/client/src/mobile/screens/settings/MSettingsGeneral.tsx
++++ b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+@@ -16,6 +16,7 @@ import MHintLabel from '../../components/MHintLabel'
+ import { preferredNavAppOptions } from '../../../components/Planner/placeNavigation'
+ import DemoLock from '../../../components/Demo/DemoLock'
+ import { useDemoAccountLock } from '../../../components/Demo/useDemoLock'
++import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ /**
+  * "General" settings section — the demo's Language & region and Travel & map
+@@ -125,14 +126,18 @@ export default function MSettingsGeneral() {
+       </MSetCard>
+ 
+       <MSetCard title={t('settings.general.languageRegion')} icon={Languages} className="mt-3">
++        {!rmpHidden('settings:currency') && (<>
+         <MSetEyebrow className="mb-[5px]">{t('settings.currency')}</MSetEyebrow>
+         <MSetSelectRow label={currencyLabel} trailing={chevron} onClick={() => setCurrencyOpen(true)} />
++        </>)}
+ 
+         {/* The shared demo account always runs in English. */}
++        {!rmpHidden('settings:language') && (
+         <DemoLock locked={demoLocked} reason={t('demo.lock.language')} size="row">
+           <MSetEyebrow className="mb-[5px] mt-[14px]">{t('settings.language')}</MSetEyebrow>
+           <MSetSelectRow label={language.label} trailing={chevron} onClick={() => setLangOpen(true)} />
+         </DemoLock>
++        )}
+ 
+         <MPlaceLanguage value={settings.place_language || ''} onSave={(v) => save('place_language', v)} trailing={chevron} />
+ 
+diff --git a/client/src/mobile/screens/trip/MTripShell.tsx b/client/src/mobile/screens/trip/MTripShell.tsx
+index a72ba29..e310be8 100644
+--- a/client/src/mobile/screens/trip/MTripShell.tsx
++++ b/client/src/mobile/screens/trip/MTripShell.tsx
+@@ -37,6 +37,7 @@ import { tripCreateIntent } from '../../../components/Layout/useCreateAction'
+ import MDockScrim from '../../components/MDockScrim'
+ import { setTabHeadSlot } from './tabHeadSlot'
+ import { useTripTabSwitch } from './useTripTabSwitch'
++import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ /**
+  * Mobile trip screen frame. Owns the chrome the design shares across every
+@@ -239,7 +240,7 @@ export default function MTripShell({
+   const [browseFromEdit, setBrowseFromEdit] = useState(false)
+   const [sheet, setSheet] = useState<MTripSheetState | null>(null)
+   const [listsTab, setListsTab] = useListsSubTab(tripId, { onlyKnownTabs: true })
+-  const [collabTab, setCollabTab] = useState<MTripCollabTab>('chat')
++  const [collabTab, setCollabTab] = useState<MTripCollabTab>(rmpHidden('collab:chat') ? 'notes' : 'chat') // RMP
+   const [transportsCompact, setTransportsCompact] = useState(false)
+   const [bookingsCompact, setBookingsCompact] = useState(false)
+   const [addExpenseSignal, setAddExpenseSignal] = useState(0)
+diff --git a/client/src/mobile/screens/trip/MTripShellParts.tsx b/client/src/mobile/screens/trip/MTripShellParts.tsx
+index 83d0980..a901d22 100644
+--- a/client/src/mobile/screens/trip/MTripShellParts.tsx
++++ b/client/src/mobile/screens/trip/MTripShellParts.tsx
+@@ -146,7 +146,7 @@ export function CollabSegment({ active, onPick, features, split, t }: CollabSegm
+     { value: 'notes' as const, label: t('collab.tabs.notes') },
+     { value: 'links' as const, label: t('collab.tabs.links') },
+     { value: 'polls' as const, label: t('collab.tabs.polls') },
+-  ].filter((seg) => !sideBySide || seg.value !== 'chat');
++  ].filter((seg) => (!sideBySide || seg.value !== 'chat') && features[seg.value] !== false); // RMP: only switched-on boards
+   const pill = (
+     <GlassSegment activeKey={`${current}:${segments.map((seg) => seg.label).join('|')}`}>
+       {segments.map((seg) => (
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
+index 94053e6..92f053b 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
+@@ -30,6 +30,7 @@ import { openRouteTarget } from './openRouteTarget'
+ import MDayPager from '../../../components/MDayPager'
+ import { edgeFadeClass, useEdgeFade } from '../../../components/useEdgeFade'
+ import { useDayPreviewStore } from '../../../dayPreviewStore'
++import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ 
+ /**
+  * Plan-tab timeline of the mobile trip screen: the UP-NEXT card in go mode,
+@@ -378,7 +379,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+             />
+             <PlanAction icon={Ticket} label={t('mobileTrip.addBookingShort')} onClick={tl.addBooking} />
+             <PlanAction icon={TrainFront} label={t('mobileTrip.addTransportShort')} onClick={tl.addTransport} />
+-            <PlanAction icon={Route} label={t('dayplan.optimize')} onClick={() => void tl.optimize()} />
++            {!rmpHidden('optimize') && <PlanAction icon={Route} label={t('dayplan.optimize')} onClick={() => void tl.optimize()} />}
+             {tl.canExportRoute && tl.routeTargets.length > 0 && (
+               <PlanAction icon={MapIcon} label={t('mobileTrip.maps')} onClick={openMaps} />
+             )}
+diff --git a/client/src/mobile/screens/trip/sheets/MDaySheet.tsx b/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
+index 9bac881..8378d6b 100644
+--- a/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
+@@ -22,6 +22,7 @@ import { weatherIconFor } from '../../../../components/Weather/weatherIcons'
+ import { dayWeatherAnchor } from '../../../../utils/dayWeather'
+ import type { Assignment, DayNote, Reservation } from '../../../../types'
+ import { Eyebrow, INNER_CLS, StatBox, TileHeader, displayTime } from './MTripSheetUi'
++import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ 
+ interface DaySheetPayload {
+   dayId?: number
+@@ -357,7 +358,7 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+                     {t('planner.openCoMaps')}
+                   </button>
+                 )}
+-                {canEditDays && dayAssignments.length >= 3 && (
++                {!rmpHidden('optimize') && canEditDays && dayAssignments.length >= 3 && (
+                   <button
+                     type="button"
+                     onClick={optimizeDay}
+@@ -377,7 +378,7 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+                     {t('dayplan.clearDay')}
+                   </button>
+                 )}
+-                {canEditDays && tripHasDates && (
++                {!rmpHidden('transit') && canEditDays && tripHasDates && (
+                   <button
+                     type="button"
+                     onClick={planTransit}
+diff --git a/client/src/pages/AdminPage.tsx b/client/src/pages/AdminPage.tsx
+index e3fc386..e09108d 100644
+--- a/client/src/pages/AdminPage.tsx
++++ b/client/src/pages/AdminPage.tsx
+@@ -27,6 +27,7 @@ import AdminUserModals from './admin/AdminUserModals'
+ import { managedAdminTabs } from '../managed'
+ import { SettingsHeader, SETTINGS_BUTTON_PRIMARY } from '../components/Settings/settingsKit'
+ import { fs } from '../components/shared/DialogShell'
++import { rmpHidden } from '../rmp/hidden' // RMP
+ 
+ export default function AdminPage(): React.ReactElement {
+   // ViewportRoute in App.tsx picks the branch now, so the phone screen is a
+@@ -67,7 +68,7 @@ function AdminPageDesktop(): React.ReactElement {
+     ...(mcpEnabled ? [{ id: 'mcp-tokens', label: t('admin.tabs.mcpTokens'), icon: KeyRound, group: gConfig }] : []),
+     // Plugins run third-party code that can send data anywhere; a hosted instance
+     // offers none, so there is nothing to manage here (TREK_PLUGINS_ENABLED is off).
+-    ...(managed ? [] : [{ id: 'plugins', label: t('admin.tabs.plugins'), icon: Blocks, group: gConfig }]),
++    ...(managed || rmpHidden('admin:plugins') ? [] : [{ id: 'plugins', label: t('admin.tabs.plugins'), icon: Blocks, group: gConfig }]),
+     // Storage backends and their credentials are hoster-level configuration —
+     // the server refuses the whole surface in managed mode (MANAGED_FORBIDDEN).
+     ...(managed ? [] : [{ id: 'storage', label: t('admin.tabs.storage'), icon: HardDrive, group: gMaintenance }]),
+@@ -75,7 +76,7 @@ function AdminPageDesktop(): React.ReactElement {
+     // schedule that competes with the real one.
+     ...(managed ? [] : [{ id: 'backup', label: t('admin.tabs.backup'), icon: Database, group: gMaintenance }]),
+     // Releases and update cadence belong to whoever operates the install.
+-    ...(managed ? [] : [{ id: 'github', label: t('admin.tabs.github'), icon: GitBranch, group: gMaintenance }]),
++    ...(managed || rmpHidden('admin:github') ? [] : [{ id: 'github', label: t('admin.tabs.github'), icon: GitBranch, group: gMaintenance }]),
+     { id: 'audit', label: t('admin.tabs.audit'), icon: ScrollText, group: gMaintenance },
+     ...(devMode ? [{ id: 'dev-notifications', label: 'Dev: Notifications', icon: Bug, group: gMaintenance }] : []),
+     // Empty in this repository — see client/src/managed. Appended per group
+diff --git a/client/src/pages/SettingsPage.tsx b/client/src/pages/SettingsPage.tsx
+index d3ff563..7aa6a52 100644
+--- a/client/src/pages/SettingsPage.tsx
++++ b/client/src/pages/SettingsPage.tsx
+@@ -16,6 +16,7 @@ import { getHelpContext } from '../help/registry'
+ import OfflineTab from '../components/Settings/OfflineTab'
+ import PluginSettingsTab from '../components/Settings/PluginSettingsTab'
+ import { useSettings } from './settings/useSettings'
++import { rmpHidden } from '../rmp/hidden' // RMP
+ 
+ export default function SettingsPage(): React.ReactElement {
+   // ViewportRoute in App.tsx picks the branch now, so the phone screen is a
+@@ -50,7 +51,7 @@ function SettingsPageDesktop(): React.ReactElement {
+     ...(appVersion && !managed
+       ? [{ id: 'about', label: t('settings.tabs.about'), icon: Info }]
+       : []),
+-  ]
++  ].filter(tab => !rmpHidden(`settings:${tab.id}`)) // RMP
+ 
+   return (
+     <PageShell background="var(--bg-primary)">
+diff --git a/client/src/pages/TripPlannerPage.tsx b/client/src/pages/TripPlannerPage.tsx
+index e61838c..afead34 100644
+--- a/client/src/pages/TripPlannerPage.tsx
++++ b/client/src/pages/TripPlannerPage.tsx
+@@ -51,6 +51,7 @@ import { useTouchDragBridge } from '../hooks/useTouchDragBridge'
+ import PanelResizeHandle from '../components/Planner/PanelResizeHandle'
+ import TourGpxDropZone from '../components/Tours/TourGpxDropZone'
+ import { tripHelpScreen } from './tripPlanner/tripHelpScreen'
++import { rmpHidden } from '../rmp/hidden' // RMP
+ 
+ export default function TripPlannerPage(): React.ReactElement | null {
+   // ViewportRoute in App.tsx picks the branch now, so the phone screen is a
+@@ -365,8 +366,8 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
+                   onAddReservation={(dayId) => { setEditingReservation(null); tripActions.setSelectedDay(dayId); setShowReservationModal(true) }}
+                   onAddTransport={can('day_edit', trip) ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(false); setShowTransportModal(true) } : undefined}
+                   onOpenTransit={(r) => setTransitJourney(r)}
+-                  onPlanTransit={can('day_edit', trip) && tripHasDates ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(true); setShowTransportModal(true) } : undefined}
+-                  onPlanTransitLeg={can('day_edit', trip) && tripHasDates ? ({ dayId, ...leg }) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(leg); setTransportModalAutomated(true); setShowTransportModal(true) } : undefined}
++                  onPlanTransit={!rmpHidden('transit') && can('day_edit', trip) && tripHasDates ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(true); setShowTransportModal(true) } : undefined}
++                  onPlanTransitLeg={!rmpHidden('transit') && can('day_edit', trip) && tripHasDates ? ({ dayId, ...leg }) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(leg); setTransportModalAutomated(true); setShowTransportModal(true) } : undefined}
+                   onEditTransport={can('day_edit', trip) ? (reservation) => { setEditingTransport(reservation); setTransportModalDayId(reservation.day_id ?? null); setShowTransportModal(true) } : undefined}
+                   onEditReservation={can('reservation_edit', trip) ? (r) => { setEditingReservation(r); setShowReservationModal(true) } : undefined}
+                   // The narrow layout keeps what a booking row opened before.
+@@ -606,7 +607,7 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
+                   </div>
+                   <div style={{ flex: 1, overflow: 'auto', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+                     {mobileSidebarOpen === 'left'
+-                                            ? <DayPlanSidebar tripId={tripId} trip={trip} days={days} places={places} {...dayPlanTours} categories={categories} assignments={storedAssignments} selectedDayId={selectedDayId} openSelectedDayDetail={openSelectedDayDetail} selectedPlaceId={selectedPlaceId} selectedAssignmentId={selectedAssignmentId} onSelectDay={(id) => { handleSelectDay(id); setMobileSidebarOpen(null) }} onPlaceClick={(placeId, assignmentId) => { handlePlaceClick(placeId, assignmentId) }} onReorder={handleReorder} onReorderDays={handleReorderDays} onAddDay={handleAddDay} dayAdd={dayAdd} onDeleteDay={handleDeleteDay} deleteDayQuestion={deleteDayQuestion} onClearDay={can('day_edit', trip) ? handleClearDay : undefined} onUpdateDayTitle={handleUpdateDayTitle} onAssignToDay={handleAssignToDay} onMoveToDay={handleMoveToDay} onRouteCalculated={(r) => { if (r) { setRoute([r.coordinates]); setRouteInfo(r) } else { setRoute(null); setRouteInfo(null) } }} reservations={reservations} visibleConnectionIds={visibleConnections} onToggleConnection={toggleConnection} allConnectionsShown={allConnectionsShown} onToggleAllConnections={toggleAllConnections} onAddReservation={(dayId) => { setEditingReservation(null); tripActions.setSelectedDay(dayId); setShowReservationModal(true); setMobileSidebarOpen(null) }} onAddTransport={can('day_edit', trip) ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(false); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onOpenTransit={(r) => { setTransitJourney(r); setMobileSidebarOpen(null) }} onPlanTransit={can('day_edit', trip) && tripHasDates ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(true); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onPlanTransitLeg={can('day_edit', trip) && tripHasDates ? ({ dayId, ...leg }) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(leg); setTransportModalAutomated(true); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onAddPlace={() => { setEditingPlace(null); setPlaceFormDayId(null); setShowPlaceForm(true); setMobileSidebarOpen(null) }} onCreatePlaceForDay={can('place_edit', trip) ? (dayId) => { setEditingPlace(null); setPlaceFormDayId(dayId); setShowPlaceForm(true); setMobileSidebarOpen(null) } : undefined} onDayDetail={handleDayDetail} onRemoveAssignment={handleRemoveAssignment} onEditPlace={(place, assignmentId) => { setEditingPlace(place); setEditingAssignmentId(assignmentId || null); setPlaceFormDayId(null); setShowPlaceForm(true); setMobileSidebarOpen(null) }} onDeletePlace={(placeId) => handleDeletePlace(placeId)} accommodations={tripAccommodations} routeShown={routeShown} routeProfile={routeProfile} roadtripViasByDay={roadtripVias.byDay} onToggleRoute={() => setRouteShown(v => !v)} onSetRouteProfile={setRouteProfile} onNavigateToFiles={() => { setMobileSidebarOpen(null); handleTabChange('dateien') }} onExpandedDaysChange={setExpandedDayIds} pushUndo={pushUndo} canUndo={canUndo} lastActionLabel={lastActionLabel} onUndo={handleUndo} onEditTransport={can('day_edit', trip) ? (reservation) => { setEditingTransport(reservation); setTransportModalDayId(reservation.day_id ?? null); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onEditReservation={can('reservation_edit', trip) ? (r) => { setEditingReservation(r); setShowReservationModal(true); setMobileSidebarOpen(null) } : undefined} initialScrollTop={mobilePlanScrollTopRef.current} onScrollTopChange={(top) => { mobilePlanScrollTopRef.current = top }} showRouteToolsWhenExpanded isMobile />
++                                            ? <DayPlanSidebar tripId={tripId} trip={trip} days={days} places={places} {...dayPlanTours} categories={categories} assignments={storedAssignments} selectedDayId={selectedDayId} openSelectedDayDetail={openSelectedDayDetail} selectedPlaceId={selectedPlaceId} selectedAssignmentId={selectedAssignmentId} onSelectDay={(id) => { handleSelectDay(id); setMobileSidebarOpen(null) }} onPlaceClick={(placeId, assignmentId) => { handlePlaceClick(placeId, assignmentId) }} onReorder={handleReorder} onReorderDays={handleReorderDays} onAddDay={handleAddDay} dayAdd={dayAdd} onDeleteDay={handleDeleteDay} deleteDayQuestion={deleteDayQuestion} onClearDay={can('day_edit', trip) ? handleClearDay : undefined} onUpdateDayTitle={handleUpdateDayTitle} onAssignToDay={handleAssignToDay} onMoveToDay={handleMoveToDay} onRouteCalculated={(r) => { if (r) { setRoute([r.coordinates]); setRouteInfo(r) } else { setRoute(null); setRouteInfo(null) } }} reservations={reservations} visibleConnectionIds={visibleConnections} onToggleConnection={toggleConnection} allConnectionsShown={allConnectionsShown} onToggleAllConnections={toggleAllConnections} onAddReservation={(dayId) => { setEditingReservation(null); tripActions.setSelectedDay(dayId); setShowReservationModal(true); setMobileSidebarOpen(null) }} onAddTransport={can('day_edit', trip) ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(false); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onOpenTransit={(r) => { setTransitJourney(r); setMobileSidebarOpen(null) }} onPlanTransit={!rmpHidden('transit') && can('day_edit', trip) && tripHasDates ? (dayId) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(true); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onPlanTransitLeg={!rmpHidden('transit') && can('day_edit', trip) && tripHasDates ? ({ dayId, ...leg }) => { setTransportModalDayId(dayId); setEditingTransport(null); setTransitPrefill(leg); setTransportModalAutomated(true); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onAddPlace={() => { setEditingPlace(null); setPlaceFormDayId(null); setShowPlaceForm(true); setMobileSidebarOpen(null) }} onCreatePlaceForDay={can('place_edit', trip) ? (dayId) => { setEditingPlace(null); setPlaceFormDayId(dayId); setShowPlaceForm(true); setMobileSidebarOpen(null) } : undefined} onDayDetail={handleDayDetail} onRemoveAssignment={handleRemoveAssignment} onEditPlace={(place, assignmentId) => { setEditingPlace(place); setEditingAssignmentId(assignmentId || null); setPlaceFormDayId(null); setShowPlaceForm(true); setMobileSidebarOpen(null) }} onDeletePlace={(placeId) => handleDeletePlace(placeId)} accommodations={tripAccommodations} routeShown={routeShown} routeProfile={routeProfile} roadtripViasByDay={roadtripVias.byDay} onToggleRoute={() => setRouteShown(v => !v)} onSetRouteProfile={setRouteProfile} onNavigateToFiles={() => { setMobileSidebarOpen(null); handleTabChange('dateien') }} onExpandedDaysChange={setExpandedDayIds} pushUndo={pushUndo} canUndo={canUndo} lastActionLabel={lastActionLabel} onUndo={handleUndo} onEditTransport={can('day_edit', trip) ? (reservation) => { setEditingTransport(reservation); setTransportModalDayId(reservation.day_id ?? null); setShowTransportModal(true); setMobileSidebarOpen(null) } : undefined} onEditReservation={can('reservation_edit', trip) ? (r) => { setEditingReservation(r); setShowReservationModal(true); setMobileSidebarOpen(null) } : undefined} initialScrollTop={mobilePlanScrollTopRef.current} onScrollTopChange={(top) => { mobilePlanScrollTopRef.current = top }} showRouteToolsWhenExpanded isMobile />
+                       : <PlacesSidebar tripId={tripId} places={places} toursEnabled={toursEnabled} excludePlaceIds={toursEnabled ? tourPlaceIds : undefined} onToursChanged={placeIds => invalidateTourPlaceIds(placeIds ? { placeIds } : undefined)} categories={categories} assignments={assignments} accommodations={tripAccommodations} selectedDayId={selectedDayId} onClearSelectedDay={() => handleSelectDay(null)} selectedPlaceId={selectedPlaceId} onPlaceClick={(placeId) => { handlePlaceClick(placeId); setMobileSidebarOpen(null) }} onAddPlace={() => { setEditingPlace(null); setPlaceFormDayId(null); setShowPlaceForm(true); setMobileSidebarOpen(null) }} onAssignToDay={handleAssignToDay} onEditPlace={(place) => { openPlaceEditor(place); setMobileSidebarOpen(null) }} onDeletePlace={(placeId) => handleDeletePlace(placeId)} onBulkDeletePlaces={(ids) => setDeletePlaceIds(ids)} onBulkDeleteConfirm={(ids) => confirmDeletePlaces(ids)} onBulkChangeCategory={(ids, catId) => confirmChangeCategory(ids, catId)} days={days} isMobile pushUndo={pushUndo} initialScrollTop={mobilePlacesScrollTopRef.current} onScrollTopChange={(top) => { mobilePlacesScrollTopRef.current = top }} />
+                     }
+                   </div>
+diff --git a/client/src/pages/tripPlanner/useTripPlanner.ts b/client/src/pages/tripPlanner/useTripPlanner.ts
+index 83cf734..9d74f93 100644
+--- a/client/src/pages/tripPlanner/useTripPlanner.ts
++++ b/client/src/pages/tripPlanner/useTripPlanner.ts
+@@ -71,6 +71,7 @@ import { TRIP_SPLASH_AFTER_MS } from '../../components/shared/useTripSplashBeats
+ import { useFlightLiveSync } from '../../components/Planner/flightLive/useFlightLiveSync'
+ import { useMailPrefillLink } from '../../components/MailIngest/useMailPrefillLink'
+ import { usePlannerAddons } from './usePlannerAddons'
++import { RMP_HIDDEN_TABS } from '../../rmp/hidden' // RMP
+ 
+ /**
+  * The trip's roster from the server: the owner and the members. Null offline
+@@ -219,7 +220,7 @@ export function useTripPlanner() {
+   // A trip-page plugin may replace core tabs while it's active (its manifest names
+   // them; 'plan' is never replaceable) and may pick where its own tab sits.
+   const journal = useTripJournal(Number.isFinite(tripId) ? tripId : null)
+-  const replacedTabs = new Set(tripPagePlugins.flatMap(p => p.tripPage?.replaces ?? []))
++  const replacedTabs = new Set([...RMP_HIDDEN_TABS, ...tripPagePlugins.flatMap(p => p.tripPage?.replaces ?? [])]) // RMP: hidden tabs
+   const tourTab = tourPlannerTabOf(!!enabledAddons.tours, isMobile, largeTouch)
+   const TRIP_TABS = [
+     { id: 'plan', label: t(TRIP_TAB_LABEL_KEYS.plan), icon: Map },
+diff --git a/shared/src/appearance/appearance.schema.ts b/shared/src/appearance/appearance.schema.ts
+index 46d0de0..23219e1 100644
+--- a/shared/src/appearance/appearance.schema.ts
++++ b/shared/src/appearance/appearance.schema.ts
+@@ -62,24 +62,26 @@ const typeScaleSchema = z
+ // the DOM token writer. Desktop and mobile are independent so a widget can be
+ // shown on one and hidden on the other. All-true = today's full layout.
+ const widgetFlag = z.boolean().catch(true).default(true);
++// RMP: travel-hobby widgets (currency, clocks, stats, collections) start off; a user can still turn them on.
++const widgetOff = z.boolean().catch(false).default(false);
+ 
+ const DEFAULT_DASHBOARD_DESKTOP = {
+   sidebar: true, // master toggle for the whole right sidebar (off → center)
+-  currency: true,
+-  collections: true, // saved-places library widget (still gated by the admin addon)
+-  timezones: true,
++  currency: false,
++  collections: false, // saved-places library widget (still gated by the admin addon)
++  timezones: false,
+   upcomingReservations: true,
+-  atlas: true, // the "countries visited" passport tile
+-  tripsTotal: true,
+-  daysTraveled: true,
+-  distanceFlown: true,
++  atlas: false, // the "countries visited" passport tile
++  tripsTotal: false,
++  daysTraveled: false,
++  distanceFlown: false,
+ };
+ const DEFAULT_DASHBOARD_MOBILE = {
+-  tripsTotal: true,
+-  daysTraveled: true,
+-  currency: true,
+-  collections: true,
+-  timezones: true,
++  tripsTotal: false,
++  daysTraveled: false,
++  currency: false,
++  collections: false,
++  timezones: false,
+   upcomingReservations: true,
+ };
+ // Orderable blocks of the MOBILE dashboard: the trip list + the inline widgets.
+@@ -99,24 +101,24 @@ const dashboardWidgetsSchema = z
+     desktop: z
+       .object({
+         sidebar: widgetFlag,
+-        currency: widgetFlag,
+-        collections: widgetFlag,
+-        timezones: widgetFlag,
++        currency: widgetOff,
++        collections: widgetOff,
++        timezones: widgetOff,
+         upcomingReservations: widgetFlag,
+-        atlas: widgetFlag,
+-        tripsTotal: widgetFlag,
+-        daysTraveled: widgetFlag,
+-        distanceFlown: widgetFlag,
++        atlas: widgetOff,
++        tripsTotal: widgetOff,
++        daysTraveled: widgetOff,
++        distanceFlown: widgetOff,
+       })
+       .catch(DEFAULT_DASHBOARD_DESKTOP)
+       .default(DEFAULT_DASHBOARD_DESKTOP),
+     mobile: z
+       .object({
+-        tripsTotal: widgetFlag,
+-        daysTraveled: widgetFlag,
+-        currency: widgetFlag,
+-        collections: widgetFlag,
+-        timezones: widgetFlag,
++        tripsTotal: widgetOff,
++        daysTraveled: widgetOff,
++        currency: widgetOff,
++        collections: widgetOff,
++        timezones: widgetOff,
+         upcomingReservations: widgetFlag,
+       })
+       .catch(DEFAULT_DASHBOARD_MOBILE)

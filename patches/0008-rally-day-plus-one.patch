@@ -1,0 +1,63 @@
+diff --git a/client/src/components/Planner/DayPlanPlaceSubline.tsx b/client/src/components/Planner/DayPlanPlaceSubline.tsx
+index b90870b..51b1e7d 100644
+--- a/client/src/components/Planner/DayPlanPlaceSubline.tsx
++++ b/client/src/components/Planner/DayPlanPlaceSubline.tsx
+@@ -14,6 +14,7 @@ import { movingTimeLabel } from '../Tours/tourFacts';
+ import { formatPlannedTourDuration, plannedTotalText, type TourPlannedTimes } from '../Tours/tourPresentation';
+ import { WalkProgressPill } from '../Tours/walk/WalkStations';
+ import { TimePill } from './planParts';
++import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ type DayRowTourTimes = TourPlannedTimes & { tour?: TourListItem };
+ 
+@@ -133,7 +134,7 @@ export function DayPlanPlaceSubline({
+       )}
+       {place.place_time && !dayRowTour && (
+         <TimePill quiet>
+-          {formatTime(place.place_time, locale, timeFormat)}
++          {formatTime(place.place_time, locale, timeFormat)}{isAfterMidnight(place.place_time) ? ' +1' : ''}
+           {place.end_time ? ` – ${formatTime(place.end_time, locale, timeFormat)}` : ''}
+         </TimePill>
+       )}
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index dbb11f1..85075f9 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -92,6 +92,7 @@ import { DayPlanPlaceSubline } from './DayPlanPlaceSubline'
+ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OVERLAY_HOVER, LOCKED_ROW, ROUTE_TOOL, ROW_ROUND } from './dayPlanSurfaces'
+ import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
+ import { rmpHidden } from '../../rmp/hidden' // RMP
++import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ export interface DayPlanSidebarProps {
+   tripId: number
+@@ -2468,7 +2469,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 {/* A link in a note goes to its own tab, and remarkBreaks
+                                     keeps a single newline a line break — people write notes
+                                     as lines, not as Markdown paragraphs. */}
+-                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{note.time}</Markdown>
++                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{isAfterMidnight(note.time) ? `${note.time} +1` : note.time}</Markdown>
+                               </div>
+                             )}
+                           </div>
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+index bd31946..7b4d292 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+@@ -26,6 +26,7 @@ import type { WalkLate } from '../../../../components/Tours/walk/walkTransit'
+ import { flowText } from '../../../../utils/flowText'
+ import { useTripStore } from '../../../../store/tripStore'
+ import { MPlanFlightLine } from '../MFlightLiveStrip'
++import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ /**
+  * The five row types of the mobile day timeline (place / manual transport /
+@@ -60,7 +61,7 @@ const dragProps = (d?: RowDrag) =>
+   d ? { draggable: d.draggable, onDragStart: d.onDragStart, onDragOver: d.onDragOver, onDrop: d.onDrop, onDragEnd: d.onDragEnd } : {}
+ 
+ const fmtTime = (time: string | null | undefined, c: RowChrome): string =>
+-  time ? formatTime(time.slice(0, 5), c.language, c.timeFormat) : ''
++  time ? formatTime(time.slice(0, 5), c.language, c.timeFormat) + (isAfterMidnight(time) ? ' +1' : '') : '' // RMP: rally day
+ 
+ /** Stacked up/down buttons in the demo's 30px action-circle footprint. */
+ export function ReorderStack({ onUp, onDown, canUp, canDown, t }: {

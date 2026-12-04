@@ -1,0 +1,649 @@
+#!/usr/bin/env python3
+"""rmp: the agent and admin CLI for an RMP instance (REST API, standard library only).
+
+    rmp bootstrap                       apply RMP's admin defaults (addons, categories, defaults, permissions, backups)
+    rmp import PLAN.json [--replace]    create an event trip from a reviewed plan JSON (agent/plan.schema.json)
+    rmp branch TRIP --car 262 [--title T]  copy an event trip into a car plan, keeping people, participants and travelers
+    rmp fill TRIP [--rules F]           add or refresh ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out)
+    rmp share TRIP                      create the read-only share link and calendar feed, print both URLs
+    rmp check TRIP                      print a one-screen summary (rows per day, people, bookings, checklists)
+    rmp set-password --new-file F       change this account's password (the first admin must)
+    rmp validate PLAN.json              check a plan JSON offline
+
+Connection: RMP_URL (e.g. https://rmp.home.unglenieks.com), RMP_EMAIL, and RMP_PASSWORD or
+RMP_PASSWORD_FILE. One login per run: RMP/TREK allows 10 logins per 15 minutes per address.
+TRIP is a trip id or an exact trip title.
+"""
+from __future__ import annotations
+
+import argparse
+import http.cookiejar
+import json
+import os
+import pathlib
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HERE = pathlib.Path(__file__).resolve().parent
+AUTO = '⚙'  # prefix of every row `rmp fill` owns; it deletes and re-adds only these
+OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
+UA = 'rmp-cli/1 (Radix Movement Plan)'
+
+
+# ── HTTP ────────────────────────────────────────────────────────────────────────
+class Api:
+    def __init__(self) -> None:
+        self.base = os.environ.get('RMP_URL', 'http://127.0.0.1:3000').rstrip('/')
+        self.jar = http.cookiejar.CookieJar()
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.token: str | None = None
+
+    def cache_path(self) -> pathlib.Path:
+        host = urllib.parse.urlsplit(self.base).netloc.replace(':', '_') or 'local'
+        return pathlib.Path(os.environ.get('RMP_SESSION_DIR', pathlib.Path.home() / '.cache/rmp/sessions')) / f'{host}.json'
+
+    def login(self) -> None:
+        """Reuse a cached session when it still works; otherwise log in once and cache it (0600)."""
+        cache = self.cache_path()
+        if cache.exists():
+            try:
+                self.token = json.loads(cache.read_text()).get('token')
+                if self.token and self.call('GET', '/auth/me', ok404=True, quiet401=True) not in (None, False):
+                    return
+            except (ValueError, OSError):
+                pass
+            self.token = None
+        self.fresh_login()
+        cache.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        old = os.umask(0o077)
+        try:
+            cache.write_text(json.dumps({'token': self.token}))
+        finally:
+            os.umask(old)
+
+    def fresh_login(self) -> None:
+        email = os.environ.get('RMP_EMAIL')
+        pw = os.environ.get('RMP_PASSWORD')
+        if not pw and os.environ.get('RMP_PASSWORD_FILE'):
+            pw = pathlib.Path(os.environ['RMP_PASSWORD_FILE']).read_text().strip()
+        if not email or not pw:
+            sys.exit('rmp: set RMP_EMAIL and RMP_PASSWORD (or RMP_PASSWORD_FILE)')
+        r = self.call('POST', '/auth/login', {'email': email, 'password': pw}, retry429=False)
+        if r.get('mfa_required'):
+            sys.exit('rmp: this account has two-factor sign-in; use an agent account without it')
+        self.token = r.get('token')
+
+    def call(self, method: str, path: str, body=None, *, ok404=False, retry429=True, quiet401=False):
+        url = self.base + '/api' + path
+        data = None if body is None else json.dumps(body).encode()
+        headers = {'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': UA}
+        if self.token:
+            headers['Authorization'] = 'Bearer ' + self.token
+        for attempt in range(6):
+            req = urllib.request.Request(url, data=data, method=method, headers=headers)
+            try:
+                with self.op.open(req, timeout=60) as resp:
+                    text = resp.read().decode()
+                    return json.loads(text) if text else {}
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode()[:600]
+                if e.code == 404 and ok404:
+                    return None
+                if e.code == 401 and quiet401:
+                    return False
+                if e.code == 429 and retry429 and attempt < 5:
+                    time.sleep(min(60, 5 * 2 ** attempt))
+                    continue
+                raise SystemExit(f'rmp: {method} {path} -> HTTP {e.code}: {msg}')
+        raise SystemExit(f'rmp: {method} {path} kept hitting the rate limit')
+
+
+def unwrap(r, *keys):
+    for k in keys:
+        if isinstance(r, dict) and k in r:
+            return r[k]
+    return r
+
+
+def find_trip(api: Api, ref: str) -> dict:
+    trips = unwrap(api.call('GET', '/trips'), 'trips')
+    archived = unwrap(api.call('GET', '/trips?archived=1'), 'trips') or []
+    for t in list(trips) + list(archived):
+        if str(t['id']) == str(ref) or t['title'] == ref:
+            return t
+    sys.exit(f'rmp: no trip {ref!r}')
+
+
+def hhmm(minutes: int) -> str:
+    minutes %= 24 * 60
+    return f'{minutes // 60:02d}:{minutes % 60:02d}'
+
+
+def mins(t: str | None) -> int | None:
+    if not t:
+        return None
+    m = re.search(r'(?:^|T)(\d{1,2}):(\d{2})', t)
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+CUTOFF = 4 * 60
+
+
+def rally(m: int | None) -> int | None:
+    return None if m is None else (m + 1440 if m < CUTOFF else m)
+
+
+# ── bootstrap ───────────────────────────────────────────────────────────────────
+RADIX_CATEGORIES = [  # name, colour, lucide icon (Admin → Personalization)
+    ('Rally HQ', '#00d4e8', 'Flag'), ('Service park', '#1676d6', 'Car'), ('Parc exposé/fermé', '#7c3aed', 'ParkingSquare'),
+    ('Tech', '#0ea5e9', 'Activity'), ('Lodging', '#3b82f6', 'BedDouble'), ('Stage/recce', '#16a34a', 'Navigation'),
+    ('Fuel', '#f59e0b', 'Fuel'), ('Parts', '#64748b', 'Store'), ('Tires', '#475569', 'Store'),
+    ('Grocery', '#0d9488', 'ShoppingBasket'), ('Hardware', '#b45309', 'Store'), ('Medical', '#ef4444', 'Cross'),
+    ('Food', '#ec4899', 'Utensils'),
+]
+USER_DEFAULTS = {
+    'dark_mode': 'dark', 'temperature_unit': 'fahrenheit', 'distance_unit': 'imperial', 'time_format': '24h',
+    'week_start': 'sunday', 'date_format': 'MM/DD/YYYY', 'default_currency': 'USD',
+    'map_tile_url': 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',  # raster (Leaflet) maps
+    'maplibre_style': 'https://tiles.openfreemap.org/styles/dark',                     # vector maps (default provider)
+}
+ADDONS_OFF = ['budget', 'journey', 'vacay', 'atlas', 'collections', 'tours', 'roadtrip', 'naver_list_import',
+              'llm_parsing', 'ai_assistant', 'airtrail', 'dawarich', 'immich', 'synologyphotos',
+              'paperless', 'papra', 'nextcloud', 'opencloud', 'synologydrive']
+ADDONS_ON = ['packing', 'documents', 'collab', 'mcp']
+
+
+def cmd_bootstrap(api: Api, args) -> None:
+    addons = {a['id']: a for a in unwrap(api.call('GET', '/admin/addons'), 'addons')}
+    for aid in ADDONS_OFF:
+        if aid in addons and addons[aid]['enabled']:
+            api.call('PUT', f'/admin/addons/{aid}', {'enabled': False})
+    for aid in ADDONS_ON:
+        if aid in addons and not addons[aid]['enabled']:
+            api.call('PUT', f'/admin/addons/{aid}', {'enabled': True})
+    api.call('PUT', '/admin/collab-features', {'chat': False, 'notes': True, 'links': False, 'polls': False, 'whatsnext': False})
+    api.call('PUT', '/auth/app-settings', {'password_registration': 'false', 'allow_registration': 'false',
+                                          'oidc_registration': 'false', 'mail_ingest_enabled': 'false'})
+    api.call('PUT', '/admin/default-user-settings', USER_DEFAULTS)
+    # Defaults reach accounts created later; the admin running this gets them directly.
+    api.call('POST', '/settings/bulk', {'settings': {**USER_DEFAULTS, 'language': 'en'}})
+    # Members edit days, places, bookings, lists and notes; only the owner (or admin) deletes trips and manages sharing.
+    api.call('PUT', '/admin/permissions', {'permissions': {
+        'trip_create': 'admin', 'trip_edit': 'trip_owner', 'trip_delete': 'trip_owner', 'trip_archive': 'trip_owner',
+        'member_manage': 'trip_owner', 'share_manage': 'trip_owner', 'place_edit': 'trip_member', 'day_edit': 'trip_member',
+        'reservation_edit': 'trip_member', 'packing_edit': 'trip_member', 'collab_edit': 'trip_member',
+        'file_upload': 'trip_member', 'file_edit': 'trip_member', 'file_delete': 'trip_member',
+    }})
+    cats = {c['name']: c for c in unwrap(api.call('GET', '/categories'), 'categories')}
+    for name, color, icon in RADIX_CATEGORIES:
+        if name not in cats:
+            api.call('POST', '/categories', {'name': name, 'color': color, 'icon': icon})
+        elif cats[name].get('color') != color or cats[name].get('icon') != icon:
+            api.call('PUT', f"/categories/{cats[name]['id']}", {'name': name, 'color': color, 'icon': icon})
+    if args.prune_categories:
+        keep = {n for n, _, _ in RADIX_CATEGORIES}
+        for name, c in cats.items():
+            if name not in keep:
+                api.call('DELETE', f"/categories/{c['id']}")
+    tpls = unwrap(api.call('GET', '/admin/packing-templates'), 'templates') or []
+    if not any(t.get('name') == 'RRC trailer load' for t in tpls):
+        tpl = unwrap(api.call('POST', '/admin/packing-templates', {'name': 'RRC trailer load'}), 'template')
+        for cat, items in TRAILER_TEMPLATE.items():
+            c = unwrap(api.call('POST', f"/admin/packing-templates/{tpl['id']}/categories", {'name': cat}), 'category')
+            for it in items:
+                api.call('POST', f"/admin/packing-templates/{tpl['id']}/categories/{c['id']}/items", {'name': it})
+    api.call('PUT', '/backup/auto-settings', {'enabled': True, 'interval': 'daily', 'keep_days': 14, 'hour': 3})
+    print('bootstrap: addons, collab notes-only, invite-only, defaults (dark, °F, mi, 24 h, USD), permissions, '
+          f'{len(RADIX_CATEGORIES)} Radix categories, trailer template, daily backups')
+
+
+TRAILER_TEMPLATE = {
+    'Car & support': ['Jacks and stands', 'Spare wheel sets', 'Fuel jugs + funnel', 'Tow straps'],
+    'Tools & spares': ['Tool chest', 'Spares bin', 'Fluids (oil, coolant, brake)', 'Tape, zip ties, safety wire'],
+    'Service area': ['Pop-up and weights', 'Lights and generator', 'Heater', 'Ground tarp', 'Trash bags', 'Fire extinguisher'],
+}
+
+
+# ── import ──────────────────────────────────────────────────────────────────────
+def cmd_import(api: Api, args) -> None:
+    plan = json.loads(pathlib.Path(args.plan).read_text())
+    validate_plan(plan)
+    ev = plan['event']
+    for t in unwrap(api.call('GET', '/trips'), 'trips'):
+        if t['title'] == ev['title']:
+            if not args.replace:
+                sys.exit(f"rmp: trip {ev['title']!r} exists (id {t['id']}); use --replace to rebuild it")
+            api.call('DELETE', f"/trips/{t['id']}")
+    trip = unwrap(api.call('POST', '/trips', {'title': ev['title'], 'description': ev.get('description', ''),
+                                              'start_date': ev['start_date'], 'end_date': ev['end_date'], 'currency': 'USD'}), 'trip')
+    tid = trip['id']
+    days = {d['date']: d for d in unwrap(api.call('GET', f'/trips/{tid}/days'), 'days')}
+    for d in plan.get('days', []):
+        if d['date'] not in days:
+            sys.exit(f"rmp: day {d['date']} is outside the event dates")
+        body = {k: v for k, v in (('title', d.get('title')), ('notes', d.get('notes'))) if v}
+        if body:
+            api.call('PUT', f"/trips/{tid}/days/{days[d['date']]['id']}", body)
+
+    cats = {c['name']: c['id'] for c in unwrap(api.call('GET', '/categories'), 'categories')}
+    P: dict[str, int] = {}
+    for v in plan.get('venues', []):
+        notes = ' · '.join(x for x in [v.get('notes'), f"Hours: {v['hours']}" if v.get('hours') else None] if x)
+        body = {'name': v['name'], 'lat': v['lat'], 'lng': v['lng'], 'address': v.get('address'), 'phone': v.get('phone'),
+                'notes': notes or None, 'transport_mode': 'driving', 'website': v.get('website'),
+                'category_id': cats.get(v.get('type', ''))}
+        P[v['key']] = unwrap(api.call('POST', f'/trips/{tid}/places', {k: x for k, x in body.items() if x is not None}), 'place')['id']
+
+    G: dict[str, int] = {}
+    for p in plan.get('people', []):
+        G[p['key']] = unwrap(api.call('POST', f'/trips/{tid}/guests', {'name': p['name'][:50]}), 'member', 'guest')['id']
+    groups = plan.get('groups', {})
+
+    def ids(who) -> list[int]:
+        if not who:
+            return []
+        keys = groups.get(who, [who]) if isinstance(who, str) else [k for w in who for k in groups.get(w, [w])]
+        return [G[k] for k in keys if k in G]
+
+    names = {p['key']: p['name'] for p in plan.get('people', [])}
+
+    def label(who) -> str:
+        if not who:
+            return ''
+        return ', '.join(w if w in groups else names.get(w, w) for w in ([who] if isinstance(who, str) else who))
+
+    n_rows = 0
+    for r in plan.get('rows', []):
+        did = days[r['date']]['id']
+        if r.get('venue'):
+            a = unwrap(api.call('POST', f"/trips/{tid}/days/{did}/assignments", {'place_id': P[r['venue']], 'notes': r['text']}), 'assignment')
+            if r.get('time') or r.get('end'):
+                api.call('PUT', f"/trips/{tid}/assignments/{a['id']}/time", {'place_time': r.get('time'), 'end_time': r.get('end')})
+            if ids(r.get('who')):
+                api.call('PUT', f"/trips/{tid}/assignments/{a['id']}/participants", {'user_ids': ids(r.get('who'))})
+        else:
+            text = r['text'] + (f" [{label(r['who'])}]" if r.get('who') else '')
+            api.call('POST', f"/trips/{tid}/days/{did}/notes", {'text': text[:500], 'time': r.get('time')})
+        n_rows += 1
+
+    for bk in plan.get('bookings', []):
+        if bk.get('type', 'lodging') == 'lodging' and bk.get('venue'):
+            api.call('POST', f'/trips/{tid}/accommodations', {
+                'place_id': P[bk['venue']], 'start_day_id': days[bk['check_in_date']]['id'],
+                'end_day_id': days[bk['check_out_date']]['id'], 'check_in': bk.get('check_in'), 'check_out': bk.get('check_out'),
+                'confirmation': bk.get('confirmation'), 'notes': bk.get('notes')})
+            res = unwrap(api.call('GET', f'/trips/{tid}/reservations'), 'reservations')
+            mine = [x for x in res if x.get('accommodation_place_id') == P[bk['venue']]]
+            if mine:
+                if bk.get('title') or bk.get('status'):
+                    api.call('PUT', f"/trips/{tid}/reservations/{mine[-1]['id']}",
+                             {k: v for k, v in (('title', bk.get('title')), ('status', bk.get('status'))) if v})
+                if ids(bk.get('who')):
+                    api.call('PUT', f"/trips/{tid}/reservations/{mine[-1]['id']}/travelers", {'user_ids': ids(bk.get('who'))})
+        else:
+            body = {'title': bk['title'], 'type': bk.get('type') if bk.get('type') != 'lodging' else 'hotel',
+                    'status': bk.get('status', 'pending'), 'location': bk.get('location'),
+                    'reservation_time': f"{bk['check_in_date']}T{bk.get('check_in') or '15:00'}",
+                    'reservation_end_time': f"{bk['check_out_date']}T{bk.get('check_out') or '11:00'}",
+                    'confirmation_number': bk.get('confirmation'), 'notes': bk.get('notes')}
+            res = unwrap(api.call('POST', f'/trips/{tid}/reservations', {k: v for k, v in body.items() if v is not None}), 'reservation')
+            if ids(bk.get('who')):
+                api.call('PUT', f"/trips/{tid}/reservations/{res['id']}/travelers", {'user_ids': ids(bk.get('who'))})
+
+    for cat, items in plan.get('checklists', {}).items():
+        for it in items:
+            api.call('POST', f'/trips/{tid}/todo', {'name': it, 'category': cat})
+    for cat, items in plan.get('packing', {}).items():
+        for it in items:
+            api.call('POST', f'/trips/{tid}/packing', {'name': it, 'category': cat})
+    for n in plan.get('notes', []):
+        api.call('POST', f'/trips/{tid}/collab/notes', {'title': n['title'], 'content': n.get('content', '')})
+    print(json.dumps({'trip_id': tid, 'title': ev['title'], 'venues': len(P), 'people': len(G), 'rows': n_rows,
+                      'bookings': len(plan.get('bookings', []))}))
+
+
+def validate_plan(plan: dict) -> None:
+    errs = []
+    for k in ('event', 'days', 'venues', 'rows'):
+        if k not in plan:
+            errs.append(f'missing {k}')
+    vkeys = {v.get('key') for v in plan.get('venues', [])}
+    pkeys = {p.get('key') for p in plan.get('people', [])} | set(plan.get('groups', {}))
+    dates = {d.get('date') for d in plan.get('days', [])}
+    for i, r in enumerate(plan.get('rows', [])):
+        if r.get('venue') and r['venue'] not in vkeys:
+            errs.append(f"rows[{i}] venue {r['venue']!r} unknown")
+        if r.get('date') not in dates:
+            errs.append(f"rows[{i}] date {r.get('date')!r} not in days")
+        for k in ('time', 'end'):
+            if r.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', r[k]):
+                errs.append(f"rows[{i}] {k} {r[k]!r} is not a 24 h HH:MM time")
+        for w in ([r['who']] if isinstance(r.get('who'), str) else r.get('who') or []):
+            if w not in pkeys:
+                errs.append(f"rows[{i}] who {w!r} unknown")
+    for i, bk in enumerate(plan.get('bookings', [])):
+        for w in ([bk['who']] if isinstance(bk.get('who'), str) else bk.get('who') or []):
+            if w not in pkeys:
+                errs.append(f"bookings[{i}] who {w!r} unknown")
+        if bk.get('venue') and bk['venue'] not in vkeys:
+            errs.append(f"bookings[{i}] venue {bk['venue']!r} unknown")
+        for k in ('check_in_date', 'check_out_date'):
+            if bk.get(k) and bk[k] not in dates:
+                errs.append(f"bookings[{i}] {k} {bk[k]!r} not in days")
+        for k in ('check_in', 'check_out'):
+            if bk.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', bk[k]):
+                errs.append(f"bookings[{i}] {k} {bk[k]!r} is not a 24 h HH:MM time")
+    for i, v in enumerate(plan.get('venues', [])):
+        if not isinstance(v.get('lat'), (int, float)) or not isinstance(v.get('lng'), (int, float)):
+            errs.append(f"venues[{i}] {v.get('name')!r} needs lat/lng")
+    if errs:
+        sys.exit('rmp: plan JSON has problems:\n  ' + '\n  '.join(errs))
+
+
+VEHICLE_KEYS = ('tank', 'mpg', 'fuel economy', 'tires', 'tyres', 'vin', 'plate')
+
+
+def car_note_for(content: str, car: str) -> str:
+    """The Car note of a new car plan: event distances stay; this car's number is set, and
+    vehicle-specific values (tank, MPG, …) are marked for confirmation so the printout never
+    shows another car's fuel estimate."""
+    out, seen_car = [], False
+    for line in content.splitlines():
+        m = re.match(r'^(\s*[-*]?\s*)([^:]{1,40}):\s*(.*)$', line)
+        key = m.group(2).strip().lower() if m else ''
+        if key == 'car':
+            out.append(f'{m.group(1)}Car: {car}'); seen_car = True
+        elif any(key.startswith(k) for k in VEHICLE_KEYS):
+            out.append(f'{m.group(1)}{m.group(2).strip()}: (confirm for car {car})')
+        else:
+            out.append(line)
+    if not seen_car:
+        out.insert(0, f'Car: {car}')
+    return '\n'.join(out)
+
+
+# ── branch ──────────────────────────────────────────────────────────────────────
+def cmd_branch(api: Api, args) -> None:
+    src = find_trip(api, args.trip)
+    sid = src['id']
+    title = args.title or re.sub(r'\s*·\s*(Event plan|Event)\s*$', '', src['title']) + f' · Car {args.car}'
+    sb = api.call('GET', f'/trips/{sid}/bundle')
+    smem = unwrap(api.call('GET', f'/trips/{sid}/members'), 'members')
+    snotes = unwrap(api.call('GET', f'/trips/{sid}/collab/notes', ok404=True) or {}, 'notes') or []
+    new = unwrap(api.call('POST', f'/trips/{sid}/copy', {'title': title}), 'trip')
+    nid = new['id']
+    # Copy keeps days, rows, notes, venues, bookings, checklists; it drops people, participants and travelers.
+    idmap: dict[int, int] = {}
+    for m in smem:
+        if m.get('is_guest'):
+            idmap[m['id']] = unwrap(api.call('POST', f'/trips/{nid}/guests', {'name': m['username']}), 'member', 'guest')['id']
+        else:
+            r = api.call('POST', f'/trips/{nid}/members', {'identifier': m['username']}, ok404=True)
+            if r is not None:
+                idmap[m['id']] = m['id']
+    nb = api.call('GET', f'/trips/{nid}/bundle')
+    sdays = sorted(sb['days'], key=lambda d: d['day_number'])
+    ndays = sorted(nb['days'], key=lambda d: d['day_number'])
+    n_part = 0
+    for sd, nd in zip(sdays, ndays):
+        sa = sorted(sd.get('assignments', []), key=lambda a: (a['order_index'], a['id']))
+        na = sorted(nd.get('assignments', []), key=lambda a: (a['order_index'], a['id']))
+        for a, b in zip(sa, na):
+            uids = [idmap[p['user_id']] for p in a.get('participants', []) if p['user_id'] in idmap]
+            if uids and (a.get('place', {}) or {}).get('name') == (b.get('place', {}) or {}).get('name'):
+                api.call('PUT', f"/trips/{nid}/assignments/{b['id']}/participants", {'user_ids': uids})
+                n_part += 1
+    n_trav = 0
+    nres = nb.get('reservations', [])
+    used: set[int] = set()
+    for r in sb.get('reservations', []):
+        uids = [idmap[t['user_id']] for t in r.get('travelers', []) if t['user_id'] in idmap]
+        match = next((x for x in nres if x['id'] not in used and x.get('title') == r.get('title')
+                      and x.get('type') == r.get('type')), None)
+        if match:
+            used.add(match['id'])
+            if uids:
+                api.call('PUT', f"/trips/{nid}/reservations/{match['id']}/travelers", {'user_ids': uids})
+                n_trav += 1
+    for t_src, t_new in zip(sorted(sb.get('todoItems', []), key=lambda t: t['id']), sorted(nb.get('todoItems', []), key=lambda t: t['id'])):
+        if t_src.get('assigned_user_id') in idmap and t_src['name'] == t_new['name']:
+            api.call('PUT', f"/trips/{nid}/todo/{t_new['id']}", {'assigned_user_id': idmap[t_src['assigned_user_id']]})
+    for n in snotes:
+        content = n.get('content') or ''
+        if re.match(r'^\s*car\b', n.get('title') or '', re.I):
+            content = car_note_for(content, args.car)
+        api.call('POST', f'/trips/{nid}/collab/notes', {'title': n['title'], 'content': content})
+    desc = (src.get('description') or '').strip()
+    api.call('PUT', f'/trips/{nid}', {'description': (desc + '\n\n' if desc else '') + f'Car {args.car} plan, branched from trip #{sid} ({src["title"]}).'})
+    print(json.dumps({'trip_id': nid, 'title': title, 'base_trip': sid, 'people': len(idmap),
+                      'rows_with_participants': n_part, 'bookings_with_travelers': n_trav}))
+
+
+# ── fill ────────────────────────────────────────────────────────────────────────
+DEFAULT_RULES = HERE / 'fill-rules.json'
+
+
+class RoutingError(Exception):
+    pass
+
+
+_DRIVE_CACHE: dict[tuple, tuple[float, float] | None] = {}
+
+
+def drive(a: dict, b: dict) -> tuple[float, float] | None:
+    key = (round(a['lat'], 5), round(a['lng'], 5), round(b['lat'], 5), round(b['lng'], 5))
+    if key not in _DRIVE_CACHE:
+        _DRIVE_CACHE[key] = _drive(a, b)
+        time.sleep(0.4)  # be gentle with the public router; it refuses bursts
+    return _DRIVE_CACHE[key]
+
+
+def _drive(a: dict, b: dict) -> tuple[float, float] | None:
+    """Driving (seconds, metres) from a to b via public OSRM. None = no route exists.
+    Raises RoutingError when the service can't be reached after retries, so callers never
+    mistake an outage for "no leg needed"."""
+    url = f"{OSRM}/{a['lng']},{a['lat']};{b['lng']},{b['lat']}?overview=false"
+    last = None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=20) as r:
+                j = json.loads(r.read())
+            if j.get('code') == 'NoRoute':
+                return None
+            route = (j.get('routes') or [None])[0]
+            if j.get('code') != 'Ok' or not route:
+                raise RoutingError(j.get('code') or 'no routes')
+            return route['duration'], route['distance']
+        except (urllib.error.URLError, TimeoutError, ValueError, RoutingError, OSError) as e:
+            last = e
+            time.sleep(1.5 * (attempt + 1))
+    raise RoutingError(f"{a.get('name')} -> {b.get('name')}: {last}")
+
+
+def cmd_fill(api: Api, args) -> None:
+    rules = json.loads(pathlib.Path(args.rules or DEFAULT_RULES).read_text())
+    trip = find_trip(api, args.trip)
+    tid = trip['id']
+    b = api.call('GET', f'/trips/{tid}/bundle')
+    places = {p['id']: p for p in b['places']}
+    days = sorted(b['days'], key=lambda d: d['day_number'])
+    old_auto: dict[tuple, int] = {}   # one kept id per (day, time, text)
+    dup_auto: list[tuple[int, int]] = []  # extra identical ⚙ rows (older runs, hand copies): always removed
+    for d in days:
+        for n in sorted(d.get('notes_items', []), key=lambda n: n['id']):
+            if not str(n.get('text', '')).startswith(AUTO):
+                continue
+            key = (d['id'], (n.get('time') or '')[:5], str(n.get('text', '')))
+            if key in old_auto:
+                dup_auto.append((d['id'], n['id']))
+            else:
+                old_auto[key] = n['id']
+    plan: dict[int, list[tuple[int, str]]] = {d['id']: [] for d in days}
+
+    def rows(d):
+        out = []
+        for a in d.get('assignments', []):
+            p = a.get('place') or places.get(a['place_id']) or {}
+            out.append({'t': mins(a.get('assignment_time') or p.get('place_time')), 'text': a.get('notes') or '', 'place': p, 'kind': 'stop',
+                        'who': {x['user_id'] for x in a.get('participants') or []}})
+        for n in d.get('notes_items', []):
+            if str(n.get('text', '')).startswith(AUTO):
+                continue  # our own earlier rows: replaced below, never used as input
+            out.append({'t': mins(n.get('time')), 'text': n.get('text') or '', 'place': None, 'kind': 'note'})
+        return sorted([r for r in out if r['t'] is not None], key=lambda r: rally(r['t']))
+
+    def has(rs, pattern):
+        return any(re.search(pattern, r['text'], re.I) for r in rs)
+
+    wake_at: dict[int, int] = {}
+    failures: list[str] = []
+    for d in days:
+        rs = rows(d)
+        if not rs:
+            continue
+        if has(rs, rules['wake']['match']):
+            wake_at[d['id']] = next(r['t'] for r in rs if re.search(rules['wake']['match'], r['text'], re.I))
+        else:
+            first = next((r for r in rs if r['t'] >= CUTOFF), rs[0])
+            w = max(0, first['t'] - rules['wake']['minutes_before_first'])
+            wake_at[d['id']] = w
+            plan[d['id']].append((w, rules['wake']['text']))
+        span = (rally(rs[0]['t']), rally(rs[-1]['t']))
+        for meal in rules['meals']:
+            if has(rs, meal['match']):
+                continue
+            at = mins(meal['time']) if meal.get('time') else wake_at[d['id']] + meal.get('after_wake', 30)
+            if span[0] <= rally(at) <= span[1]:
+                plan[d['id']].append((at, meal['text']))
+        if rules['drive_legs']['enabled']:
+            stops = [r for r in rs if r['kind'] == 'stop' and r['place'].get('lat') is not None]
+            skip_from = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
+            for x, y in zip(stops, stops[1:]):
+                if x['place'].get('id') == y['place'].get('id'):
+                    continue
+                if not x['who'] or not y['who'] or not (x['who'] & y['who']):
+                    continue  # unknown or different people at each end: nobody we know drives this leg
+                between = [r for r in rs if rally(x['t']) <= rally(r['t']) <= rally(y['t']) and r is not y]
+                if any(skip_from.search(r['text']) for r in between):
+                    continue  # the plan already states a departure for this leg
+                try:
+                    leg = drive(x['place'], y['place'])
+                except RoutingError as e:
+                    failures.append(str(e))
+                    continue
+                if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
+                    continue
+                leave = rally(y['t']) - round(leg[0] / 60) - rules['drive_legs']['buffer_minutes']
+                if leave <= rally(x['t']):
+                    continue  # no room before the next stop: the times already include the drive
+                plan[d['id']].append((leave % 1440, rules['drive_legs']['text'].format(
+                    to=y['place'].get('name', ''), minutes=round(leg[0] / 60), miles=f'{leg[1] / 1609.34:.0f}')))
+    for i, d in enumerate(days):
+        rs = rows(d)
+        if not rs or has(rs, rules['bed']['match']) or i + 1 >= len(days) or days[i + 1]['id'] not in wake_at:
+            continue
+        bed = wake_at[days[i + 1]['id']] - rules['bed']['hours_before_next_wake'] * 60
+        last = rally(rs[-1]['t'])
+        bed_r = bed + 1440 if bed < CUTOFF else bed
+        if bed_r <= last:
+            bed_r = last + rules['bed']['after_last_minutes']
+        plan[d['id']].append((bed_r % 1440, rules['bed']['text']))
+    if rules['bookings']['enabled']:
+        day_by_id = {d['id']: d for d in days}
+        for acc in b.get('accommodations', []):
+            name = acc.get('place_name') or 'lodging'
+            if acc['start_day_id'] in day_by_id and has(rows(day_by_id[acc['start_day_id']]), r'check.?in'):
+                acc = {**acc, 'check_in': None}
+            if acc['end_day_id'] in day_by_id and has(rows(day_by_id[acc['end_day_id']]), r'check.?out'):
+                acc = {**acc, 'check_out': None}
+            if acc.get('check_in') and acc['start_day_id'] in plan:
+                plan[acc['start_day_id']].append((mins(acc['check_in']), rules['bookings']['check_in'].format(name=name)))
+            if acc.get('check_out') and acc['end_day_id'] in plan:
+                plan[acc['end_day_id']].append((mins(acc['check_out']), rules['bookings']['check_out'].format(name=name)))
+    if failures and not args.allow_partial:
+        sys.exit('rmp fill: routing failed for ' + '; '.join(failures) +
+                 '\nNothing was changed (the existing ⚙ rows stay). Retry later, or pass --allow-partial.')
+    # Only now touch the plan, and only where it differs: unchanged ⚙ rows keep their id
+    # (calendar subscribers keep their event and any reminder on it).
+    wanted = {(did, hhmm(t), f'{AUTO} {text}'[:500]) for did, items in plan.items() for t, text in items}
+    removed = kept = added = 0
+    for key, nid in old_auto.items():
+        if key in wanted:
+            kept += 1
+        else:
+            api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
+            removed += 1
+    for did, nid in dup_auto:
+        api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
+        removed += 1
+    for did, t, text in sorted(wanted - set(old_auto)):
+        api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t})
+        added += 1
+    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'days': len(days), 'routing_failures': len(failures)}))
+
+
+# ── set-password ────────────────────────────────────────────────────────────────
+def cmd_set_password(api: Api, args) -> None:
+    """Change this account's password (the first admin must, before anything else).
+    The new password is read from --new-file and replaces RMP_PASSWORD_FILE's content when that is set."""
+    cur = os.environ.get('RMP_PASSWORD') or pathlib.Path(os.environ['RMP_PASSWORD_FILE']).read_text().strip()
+    new = pathlib.Path(args.new_file).read_text().strip()
+    api.call('PUT', '/auth/me/password', {'current_password': cur, 'new_password': new})
+    if os.environ.get('RMP_PASSWORD_FILE'):
+        pathlib.Path(os.environ['RMP_PASSWORD_FILE']).write_text(new + '\n')
+    print('password changed')
+
+
+# ── share / check ───────────────────────────────────────────────────────────────
+def cmd_share(api: Api, args) -> None:
+    t = find_trip(api, args.trip)
+    tok = unwrap(api.call('POST', f"/trips/{t['id']}/share-link", {
+        'share_map': True, 'share_bookings': True, 'share_packing': True, 'share_budget': False, 'share_collab': False}), 'token')
+    feed = api.call('POST', f"/trips/{t['id']}/feed/token")
+    print(json.dumps({'trip_id': t['id'], 'share_url': f'{api.base}/shared/{tok}', 'calendar_feed': feed.get('feed_url')}))
+
+
+def cmd_check(api: Api, args) -> None:
+    t = find_trip(api, args.trip)
+    b = api.call('GET', f"/trips/{t['id']}/bundle")
+    print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
+    for d in sorted(b['days'], key=lambda d: d['day_number']):
+        a = d.get('assignments', [])
+        n = d.get('notes_items', [])
+        auto = sum(1 for x in n if str(x.get('text', '')).startswith(AUTO))
+        print(f"  {d['date']} {d.get('title') or '':28} stops {len(a):3}  notes {len(n):3}  ⚙ {auto}")
+    print(f"  people {len(b.get('members', []))}  venues {len(b.get('places', []))}  bookings {len(b.get('reservations', []))}"
+          f"  travelers {sum(len(r.get('travelers', [])) for r in b.get('reservations', []))}"
+          f"  participants {sum(len(a.get('participants', [])) for d in b['days'] for a in d.get('assignments', []))}"
+          f"  checklist {len(b.get('todoItems', []))}  packing {len(b.get('packingItems', []))}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog='rmp', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    s = sub.add_parser('bootstrap'); s.add_argument('--prune-categories', action='store_true', help="delete TREK's default categories")
+    s = sub.add_parser('import'); s.add_argument('plan'); s.add_argument('--replace', action='store_true')
+    s = sub.add_parser('branch'); s.add_argument('trip'); s.add_argument('--car', required=True); s.add_argument('--title')
+    s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
+    s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
+    s = sub.add_parser('share'); s.add_argument('trip')
+    s = sub.add_parser('set-password'); s.add_argument('--new-file', required=True)
+    s = sub.add_parser('check'); s.add_argument('trip')
+    s = sub.add_parser('validate', help='check a plan JSON without an instance'); s.add_argument('plan')
+    args = ap.parse_args()
+    if args.cmd == 'validate':
+        validate_plan(json.loads(pathlib.Path(args.plan).read_text()))
+        print('plan OK')
+        return
+    api = Api()
+    api.login()
+    {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
+     'share': cmd_share, 'check': cmd_check, 'set-password': cmd_set_password}[args.cmd](api, args)
+
+
+if __name__ == '__main__':
+    main()

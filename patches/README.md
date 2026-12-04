@@ -1,0 +1,30 @@
+# RMP patches
+
+Small `git diff`s against the pinned TREK release (`../upstream`), applied in order by `build.sh` after the overlay and transforms. Rules: patches only **add hooks** (an import, a route, a one-line check, a button). RMP's own code lives in new files under `overlay/` (mostly `client/src/rmp/`). Text renames are a transform, never a patch.
+
+`build.sh` stops with `PATCH FAILED: <name>` when a patch no longer applies. Fix it by regenerating that patch on a fresh tree (see "Editing a patch").
+
+| Patch | What it hooks | Files |
+| --- | --- | --- |
+| `0001-app-hooks` | Loads `rmp/boot.ts` (Inter + Stage Night), adds the `/trips/:id/print` route, keeps TREK's release/maintainer notices hidden, sends `/help` to the dashboard | `client/src/main.tsx`, `client/src/App.tsx` |
+| `0002-hide-unused-features` | One-line `rmpHidden(...)` checks for everything the feature review turned off: Transports/Costs/Journal tabs (fed into the planner's existing tab filter, so desktop, phone dock and More sheet follow), help button and panel, route Optimize, transit planning, Settings → Integrations/language/currency, Admin → GitHub/Plugins, collab chips on phone. English only. Dashboard travel widgets default off (users can turn them back on) | 17 files, see the diff |
+| `0003-rally-day-sort` | `chronoOrder` (shared by server and client) sorts 00:00–03:59 after 23:59; the client's chrono key does the same, so the "out of order" checks agree | `shared/src/day/chrono-order.ts`, `client/src/utils/dayMerge.ts`, `shared/src/index.ts` |
+| `0004-radix-explore-searches` | Explore pills come from `rmp/explore.ts` (fuel, parts, tires, grocery, hardware, medical, food); server gets the OSM filters for the new keys; English labels | `poiCategories.ts`, `maps.helpers.ts`, `en/map.ts` |
+| `0005-print-plan-hooks` | "Print plan" pill in the trip header, a Print action in the phone More sheet, and TREK's PDF export now opens the RMP printout | `Navbar.tsx`, `MMehrSheet.tsx`, `useTripExport.ts` |
+| `0006-about-source-link` | About shows the RMP description, the RMP source link (AGPL §13) and the upstream link instead of TREK's donation and issue links | `AboutTab.tsx`, `MSettingsAbout.tsx` |
+| `0007-rally-day-calendar-feed` | Calendar feed puts stops timed 00:00–03:59 on the next calendar day; timed day notes become their own 15-minute events (same rollover); feed PRODID says RMP | `server/src/nest/calendar/calendar.service.ts` |
+| `0008-rally-day-plus-one` | Day list (desktop stops and notes, phone timeline) shows `+1` after times 00:00–03:59, as the printout does | `DayPlanPlaceSubline.tsx`, `DayPlanSidebar.tsx`, `MPlanTimelineRows.tsx` |
+| `0009-login-english-only` | Hides the login page's language menu (English only, gate G3) | `client/src/pages/LoginPage.tsx` |
+| `0010-hide-transport-and-share-language` | Hides the remaining "add transport" entry points in the day plan (desktop day menu, phone plan actions) and the public share page's language menu | `TripPlannerPage.tsx`, `MPlanTimeline.tsx`, `SharedChrome.tsx` |
+| `0011-hide-update-notice-share-plus-one` | Hides TREK's "update available" notice and how-to (they would replace RMP with stock TREK); share page shows `+1` after midnight | `client/src/pages/admin/useAdmin.ts`, `client/src/pages/sharedTrip/SharedDayCard.tsx` |
+
+## Editing a patch
+
+```sh
+./build.sh --prepare-only --no-precheck        # fresh tree with every patch applied
+cp -a build/src /tmp/rmp-dev && cd /tmp/rmp-dev && git init -q && git add -A && git commit -qm base
+# revert the patch you are changing (git apply -R ../RMP/patches/000N-*.patch), edit, then:
+git diff -- <files of that patch> > /srv/agents/RMP/patches/000N-<name>.patch
+```
+
+Check that every patch still applies: `./build.sh --prepare-only`.

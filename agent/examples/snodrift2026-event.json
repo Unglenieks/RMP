@@ -1,0 +1,731 @@
+{
+ "event": {
+  "title": "Sno*Drift 2026 · Event plan",
+  "start_date": "2026-02-04",
+  "end_date": "2026-02-08",
+  "description": "ARA Sno*Drift Rally, Atlanta MI. Test fixture rebuilt from RRC Movement Plan REV 02-01 (car 262); people are roles, lodging is town-level, confirmation codes are invented.",
+  "source": "RRC Movement Plan REV 02-01; ARA Sno*Drift 2026 supplementary regulations"
+ },
+ "days": [
+  {
+   "date": "2026-02-04",
+   "title": "Wednesday · Travel"
+  },
+  {
+   "date": "2026-02-05",
+   "title": "Thursday · Recce & tech"
+  },
+  {
+   "date": "2026-02-06",
+   "title": "Friday · Leg 1"
+  },
+  {
+   "date": "2026-02-07",
+   "title": "Saturday · Leg 2"
+  },
+  {
+   "date": "2026-02-08",
+   "title": "Sunday · Travel home"
+  }
+ ],
+ "venues": [
+  {
+   "key": "home",
+   "name": "RRC shop (Marquette)",
+   "lat": 46.5436,
+   "lng": -87.3954,
+   "address": "Marquette, MI",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "client",
+   "name": "Client home (west Michigan)",
+   "lat": 43.0631,
+   "lng": -86.2284,
+   "address": "Grand Haven, MI",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "lodge",
+   "name": "Team lodging (rental)",
+   "type": "Lodging",
+   "lat": 45.062,
+   "lng": -83.901,
+   "address": "Hillman, MI 49746",
+   "source": "Movement Plan REV 02-01",
+   "notes": "Private rental; exact address in the booking."
+  },
+  {
+   "key": "hq",
+   "name": "Rally HQ · Atlanta Senior Center",
+   "type": "Rally HQ",
+   "lat": 45.0049,
+   "lng": -84.143,
+   "address": "11780 M-33, Atlanta, MI 49709",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "svc",
+   "name": "Service Park · Atlanta High School",
+   "type": "Service park",
+   "lat": 45.0017,
+   "lng": -84.1561,
+   "address": "10500 Co Rd 489, Atlanta, MI 49709",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "tech",
+   "name": "Technical inspection · bus garage",
+   "type": "Tech",
+   "lat": 45.0036,
+   "lng": -84.1527,
+   "address": "XRVX+G75 Atlanta, MI",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "lew",
+   "name": "Parc exposé Fri · Lewiston",
+   "type": "Parc exposé/fermé",
+   "lat": 44.8828,
+   "lng": -84.3047,
+   "address": "2900 Kneeland St, Lewiston, MI 49756",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "briley",
+   "name": "Parc exposé / Parc fermé Sat · Briley Park",
+   "type": "Parc exposé/fermé",
+   "lat": 45.0069,
+   "lng": -84.1445,
+   "address": "11228 Parland St, Atlanta, MI 49709",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "stages",
+   "name": "Stages (recce)",
+   "type": "Stage/recce",
+   "lat": 44.95,
+   "lng": -84.2,
+   "address": "Montmorency / Oscoda counties",
+   "source": "Movement Plan REV 02-01"
+  },
+  {
+   "key": "freddies",
+   "name": "Freddie's Family Market",
+   "type": "Grocery",
+   "lat": 45.004,
+   "lng": -84.146,
+   "address": "11556 M-33, Atlanta, MI 49709",
+   "source": "Movement Plan REV 02-01",
+   "hours": "5 AM–9 PM"
+  },
+  {
+   "key": "bp",
+   "name": "BP Atlanta",
+   "type": "Fuel",
+   "lat": 45.0044,
+   "lng": -84.1452,
+   "address": "11630 M-33, Atlanta, MI 49709",
+   "source": "Movement Plan REV 02-01",
+   "hours": "5 AM–12 AM"
+  },
+  {
+   "key": "autovalue",
+   "name": "Auto Value Atlanta",
+   "type": "Parts",
+   "lat": 45.005,
+   "lng": -84.135,
+   "address": "12021 M-32, Atlanta, MI 49709",
+   "source": "Movement Plan REV 02-01",
+   "hours": "Thu–Fri 7:30–18, Sat 8–17"
+  },
+  {
+   "key": "tire",
+   "name": "Hillman Tire Sales & Service",
+   "type": "Tires",
+   "lat": 45.06,
+   "lng": -83.895,
+   "address": "24320 Veterans Memorial Hwy, Hillman, MI 49746",
+   "source": "Movement Plan REV 02-01",
+   "hours": "Thu 8–17, Fri 8–16, Sat closed"
+  }
+ ],
+ "people": [
+  {
+   "key": "chief",
+   "name": "Crew Chief",
+   "role": "crew chief"
+  },
+  {
+   "key": "crew2",
+   "name": "RRC Crew",
+   "role": "crew"
+  },
+  {
+   "key": "crew3",
+   "name": "Crew 3",
+   "role": "crew"
+  },
+  {
+   "key": "crew4",
+   "name": "Crew 4",
+   "role": "crew"
+  },
+  {
+   "key": "drv",
+   "name": "Driver (client)",
+   "role": "driver"
+  },
+  {
+   "key": "codrv",
+   "name": "Co-driver (client)",
+   "role": "co-driver"
+  },
+  {
+   "key": "media",
+   "name": "Media",
+   "role": "media"
+  }
+ ],
+ "groups": {
+  "All Team": [
+   "chief",
+   "crew2",
+   "crew3",
+   "crew4",
+   "drv",
+   "codrv",
+   "media"
+  ],
+  "RRC": [
+   "chief",
+   "crew2",
+   "crew3",
+   "crew4"
+  ],
+  "WideOpen": [
+   "drv",
+   "codrv"
+  ]
+ },
+ "rows": [
+  {
+   "date": "2026-02-04",
+   "time": "07:00",
+   "venue": "home",
+   "text": "Wake up",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "09:00",
+   "venue": "home",
+   "text": "Crew departure",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "10:00",
+   "venue": "client",
+   "text": "Driver departure",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "16:00",
+   "venue": "lodge",
+   "text": "Lodging check-in",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "18:00",
+   "venue": "lodge",
+   "text": "Dinner"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "18:00",
+   "venue": "hq",
+   "text": "Competitor check-in opens"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "21:00",
+   "venue": "hq",
+   "text": "Competitor check-in closes"
+  },
+  {
+   "date": "2026-02-04",
+   "time": "23:00",
+   "venue": "lodge",
+   "text": "Bedtime"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "07:00",
+   "venue": "lodge",
+   "text": "Wake up",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "07:30",
+   "venue": null,
+   "text": "Breakfast"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "08:15",
+   "venue": "hq",
+   "text": "Drivers leave for recce registration",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "09:00",
+   "venue": "stages",
+   "text": "Recce opens"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "12:00",
+   "venue": "lodge",
+   "text": "Lunch",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "13:20",
+   "venue": null,
+   "text": "Crew loads car, departs for tech"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "15:00",
+   "venue": "tech",
+   "text": "Scheduled tech inspection"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "16:00",
+   "venue": null,
+   "text": "Crew loads car, returns to lodging"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "17:00",
+   "venue": "stages",
+   "text": "Recce closes",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "18:00",
+   "venue": "lodge",
+   "text": "Dinner",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "19:00",
+   "venue": "hq",
+   "text": "Crew check-in (19:00–21:00)"
+  },
+  {
+   "date": "2026-02-05",
+   "time": "23:00",
+   "venue": "lodge",
+   "text": "Bedtime"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "06:30",
+   "venue": "lodge",
+   "text": "Wake up",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "07:15",
+   "venue": null,
+   "text": "Breakfast"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "08:00",
+   "venue": "stages",
+   "text": "Recce opens",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "09:00",
+   "venue": "hq",
+   "text": "Crew check-in (09:00–12:00)"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "12:00",
+   "venue": "lodge",
+   "text": "Drivers return, lunch",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "13:00",
+   "venue": null,
+   "text": "Final pre-race checks"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "14:20",
+   "venue": null,
+   "text": "Team departs for Lewiston to unload car for parc"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "15:30",
+   "venue": "lew",
+   "text": "Crew departs for service area",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "16:00",
+   "venue": "svc",
+   "text": "Earliest load-in at service park",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "16:30",
+   "venue": "lew",
+   "text": "Drivers load into parc exposé",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "16:45",
+   "venue": "svc",
+   "text": "Crew departs for parc exposé",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "17:30",
+   "venue": "lew",
+   "text": "Drivers meeting",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "18:00",
+   "venue": null,
+   "text": "FCO Leg 1",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "18:45",
+   "venue": null,
+   "text": "Crew departs for service area",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "19:15",
+   "venue": "svc",
+   "text": "Crew completes set-up, prep for Service A"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "20:00",
+   "venue": null,
+   "text": "Dinner opportunity for crew"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "20:24",
+   "venue": "svc",
+   "text": "FCI Service A"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "20:54",
+   "venue": "svc",
+   "text": "FCO Service A to refuel"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "23:01",
+   "venue": null,
+   "text": "FCI MTC end of Leg 1"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "23:21",
+   "venue": null,
+   "text": "Drivers return from racing, depart for lodging",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "23:41",
+   "venue": "svc",
+   "text": "Crew begins post-leg inspection and load-up",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "00:00",
+   "venue": "lodge",
+   "text": "Crew departs service; drivers arrive at lodging"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "00:45",
+   "venue": "lodge",
+   "text": "Crew arrives at lodging",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-06",
+   "time": "01:00",
+   "venue": "lodge",
+   "text": "Bedtime / start order posted",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "07:00",
+   "venue": "lodge",
+   "text": "Wake up",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "07:30",
+   "venue": null,
+   "text": "Breakfast"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "08:30",
+   "venue": "lodge",
+   "text": "Team departs for service area"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "09:30",
+   "venue": "briley",
+   "text": "Parc exposé opens for load-in",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "10:30",
+   "venue": null,
+   "text": "Drivers meeting"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "11:00",
+   "venue": null,
+   "text": "FCO Leg 2",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "12:00",
+   "venue": "svc",
+   "text": "Crew lunch in service park",
+   "who": "RRC"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "13:18",
+   "venue": "svc",
+   "text": "FCI Service B"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "13:48",
+   "venue": "svc",
+   "text": "FCO Service B to refuel"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "15:36",
+   "venue": "briley",
+   "text": "FCI MTC parc fermé",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "17:00",
+   "venue": null,
+   "text": "Regional awards ceremony",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "17:45",
+   "venue": null,
+   "text": "Team departs for service area"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "18:00",
+   "venue": "svc",
+   "text": "Final inspection and load-up"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "18:45",
+   "venue": null,
+   "text": "Team departs for lodging",
+   "who": "All Team"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "19:15",
+   "venue": "lodge",
+   "text": "Celebration & dinner"
+  },
+  {
+   "date": "2026-02-07",
+   "time": "23:00",
+   "venue": null,
+   "text": "Bedtime"
+  },
+  {
+   "date": "2026-02-08",
+   "time": "08:00",
+   "venue": "lodge",
+   "text": "Wake up"
+  },
+  {
+   "date": "2026-02-08",
+   "time": "09:00",
+   "venue": null,
+   "text": "Breakfast"
+  },
+  {
+   "date": "2026-02-08",
+   "time": "10:00",
+   "venue": null,
+   "text": "Pack up and final load-up"
+  },
+  {
+   "date": "2026-02-08",
+   "time": "11:00",
+   "venue": "lodge",
+   "text": "Lodging check-out"
+  },
+  {
+   "date": "2026-02-08",
+   "time": "16:00",
+   "venue": "client",
+   "text": "Drivers arrive home",
+   "who": "WideOpen"
+  },
+  {
+   "date": "2026-02-08",
+   "time": "17:00",
+   "venue": "home",
+   "text": "Crew arrives home",
+   "who": "RRC"
+  }
+ ],
+ "bookings": [
+  {
+   "type": "lodging",
+   "venue": "lodge",
+   "title": "Team house (VRBO)",
+   "check_in_date": "2026-02-04",
+   "check_out_date": "2026-02-08",
+   "check_in": "16:00",
+   "check_out": "11:00",
+   "confirmation": "VRBO-DEMO-4471",
+   "status": "confirmed",
+   "notes": "Whole house, 4 bedrooms. Address and door code in the booking file.",
+   "who": "All Team"
+  },
+  {
+   "type": "hotel",
+   "title": "Overflow room · Atlanta motel",
+   "location": "Atlanta, MI",
+   "check_in_date": "2026-02-05",
+   "check_out_date": "2026-02-08",
+   "check_in": "15:00",
+   "check_out": "11:00",
+   "confirmation": "HTL-DEMO-0932",
+   "status": "confirmed",
+   "notes": "Crew 3 and Crew 4 (late arrivals).",
+   "who": [
+    "crew3",
+    "crew4"
+   ]
+  },
+  {
+   "type": "hotel",
+   "title": "Airbnb · media (Lewiston)",
+   "location": "Lewiston, MI",
+   "check_in_date": "2026-02-06",
+   "check_out_date": "2026-02-08",
+   "check_in": "15:00",
+   "check_out": "10:00",
+   "confirmation": "ABNB-DEMO-77",
+   "status": "pending",
+   "notes": "Media stays near the Lewiston stages.",
+   "who": [
+    "media"
+   ]
+  }
+ ],
+ "checklists": {
+  "Pre-tech": [
+   "Wheel nuts torqued (all corners)",
+   "Seat and harness mounts checked",
+   "Fire extinguisher charged and dated",
+   "Logbook and helmets/HANS in car",
+   "Fluids topped (oil, coolant, brake)",
+   "Tow hooks front and rear"
+  ],
+  "Every service": [
+   "Tires and pressures logged",
+   "Fuel added and logged",
+   "Under-car inspection (leaks, damage)",
+   "Suspension bolts spot-checked",
+   "Lights and intercom tested",
+   "Windscreen and lights cleaned",
+   "Release call by crew chief"
+  ],
+  "Post event": [
+   "Final inspection and damage notes",
+   "Car strapped on trailer",
+   "Service area clean; trash out",
+   "Client report notes captured"
+  ],
+  "Trailer load": [
+   "Jacks and stands",
+   "Spare wheel sets (snow)",
+   "Fuel jugs + funnel",
+   "Tool chest",
+   "Spares bin",
+   "Pop-up and lights",
+   "Heater"
+  ]
+ },
+ "notes": [
+  {
+   "title": "Contacts",
+   "content": "Crew chief: (phone on paper only)\nRally HQ: see supps p.2\nARA event contact: see supps p.2\nMedical (urgent): 911"
+  },
+  {
+   "title": "Car",
+   "content": "Stage miles: 98.4\nTransit miles: 152.6\nTank (gal): (per car)\nMPG: (per car)"
+  }
+ ]
+}

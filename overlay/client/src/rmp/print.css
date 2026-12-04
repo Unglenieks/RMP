@@ -1,0 +1,49 @@
+/* RMP print module: US Letter, black-and-white safe. Inter for text; headings in heavy Inter. */
+.rmp-print { background:#fff; color:#0b1220; font-family: Inter, system-ui, sans-serif; min-height:100%; padding:24px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.rmp-print h1 { font-size:34px; font-weight:800; margin:24px 0 8px; letter-spacing:-0.01em; }
+.rmp-print h2 { font-size:18px; font-weight:800; margin:14px 0 8px; padding-bottom:5px; border-bottom:3px solid #0b1220; text-transform:uppercase; letter-spacing:0.04em; }
+.rmp-print h3 { font-size:13px; font-weight:700; margin:10px 0 4px; text-transform:uppercase; letter-spacing:0.03em; }
+.rmp-sub { font-size:11px; font-weight:400; color:#4a5568; text-transform:none; letter-spacing:0; }
+.rmp-lede { color:#2d3748; font-size:13px; }
+.rmp-page { max-width:7.5in; margin:0 auto 32px; }
+.rmp-runhead { display:flex; gap:10px; align-items:center; font-size:10px; color:#4a5568; border-bottom:1px solid #cbd5e0; padding-bottom:4px; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.05em; }
+.rmp-runhead img { height:16px; }
+.rmp-runhead-right { margin-left:auto; font-weight:700; color:#0b1220; }
+.rmp-cover { text-align:center; padding-top:1.1in; }
+.rmp-cover-logo { width:4.4in; display:block; margin:0 auto; }
+.rmp-car { font-size:26px; font-weight:800; margin:4px 0; }
+.rmp-dates { font-size:18px; font-weight:600; }
+.rmp-rev { color:#4a5568; font-size:13px; margin-top:28px; }
+.rmp-table { width:100%; border-collapse:collapse; font-size:11.5px; margin-bottom:12px; }
+.rmp-table th { text-align:left; background:#0b1220; color:#fff; padding:4px 6px; font-size:10px; text-transform:uppercase; letter-spacing:0.04em; }
+.rmp-table td { border-bottom:1px solid #cbd5e0; padding:4px 6px; vertical-align:top; }
+.rmp-table tr:nth-child(even) td { background:#f2f5f9; }
+.rmp-kv td:first-child { width:40%; font-weight:600; }
+.rmp-time { font-variant-numeric: tabular-nums; font-weight:700; white-space:nowrap; }
+.rmp-schedule td:nth-child(1) { width:0.95in; }
+.rmp-schedule td { padding:3px 6px; }
+.rmp-print .rmp-dayhead th { background:#fff; color:#0b1220; font-size:18px; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; padding:6px 0 5px; border-bottom:3px solid #0b1220; }
+.rmp-print .rmp-dayhead th span { font-size:11px; font-weight:400; color:#4a5568; text-transform:none; letter-spacing:0; margin-left:6px; }
+.rmp-schedule td:nth-child(2) { width:1.9in; }
+.rmp-schedule td:nth-child(4) { width:1.3in; }
+.rmp-auto td { color:#5a6578; font-style:italic; }
+.rmp-check ul { list-style:none; padding:0; margin:0; columns:2; font-size:12px; }
+.rmp-check li { break-inside:avoid; padding:2px 0; }
+.rmp-box { font-size:14px; }
+.rmp-toolbar { max-width:7.5in; margin:0 auto 16px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; font-size:13px; }
+.rmp-toolbar button { background:#1676d6; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+.rmp-toolbar input:not([type]) { border:1px solid #cbd5e0; border-radius:6px; padding:4px 8px; width:9em; margin-left:6px; color:#0b1220; background:#fff; }
+.rmp-toolbar a { color:#1676d6; }
+@page { size: letter; margin: 0.45in; }
+@media print {
+  .no-print { display:none !important; }
+  .rmp-print { padding:0; }
+  .rmp-page { page-break-after: always; margin:0; max-width:none; }
+  .rmp-table tr, .rmp-keep { page-break-inside: avoid; }
+  .rmp-table thead { display: table-header-group; }
+}
+/* The app shell pins html/body/#root to the viewport with overflow hidden; release every ancestor of the print page. */
+:has(.rmp-print) { height:auto !important; min-height:0 !important; max-height:none !important; overflow:visible !important; position:static !important; }
+/* Paper is white: the app's dark scheme must not reach the page or the @page margin area. */
+html:has(.rmp-print), body:has(.rmp-print), #root:has(.rmp-print) { background:#fff !important; color-scheme: light; }
+@media print { :root, html, body { background:#fff !important; color-scheme: light; } }
