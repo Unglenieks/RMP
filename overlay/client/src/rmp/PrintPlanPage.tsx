@@ -9,9 +9,9 @@ import { useAuthStore } from '../store/authStore'
 import { useTranslation } from '../i18n'
 import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
-  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneShort,
+  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneChange, zoneShort,
 } from './printModel'
-import { crossCheck, fuelInputs, parseFuelSchedule, planFuel } from './fuel'
+import { crossCheck, fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { useMemoState } from './memoState'
 import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
@@ -174,6 +174,7 @@ export default function PrintPlanPage() {
   const fuelNote = noteTitled(/^fuel\b/i)
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const fuelIn = fuelInputs(kv)
+  const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')
   const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
   // What the paper must say about the fuel plan: disagreeing totals, and Fuel-note lines it had to leave out.
   const fuelNotes = fuelPlan ? [
@@ -278,10 +279,10 @@ export default function PrintPlanPage() {
         <section className="rmp-page">
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
-          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} /></div>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} metric={metric} /></div>
           {/* Above the table, so it never spills onto a page of its own (Panel FT2 R2, Sol 6). */}
           <p className="rmp-sub">Burn at {r1(fuelIn.stageMpg ?? 0)} mpg on stages and {r1(fuelIn.transitMpg ?? 0)} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
-          <FuelTable plan={fuelPlan} />
+          <FuelTable plan={fuelPlan} metric={metric} />
         </section>
       )}
 
@@ -346,11 +347,11 @@ export default function PrintPlanPage() {
                 <tr className="rmp-dayhead"><th colSpan={4}>
                   {d.title || `Day ${d.day_number}`} <span>{fmtDate(d.date)}{car ? ` · Car ${car}` : ''}{rev ? ` · ${rev}` : ''}</span>
                 </th></tr>
-                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
+                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}{model.zone && zoneChange(model.zone, d.date) ? <div className="rmp-tz">{zoneChange(model.zone, d.date)}</div> : null}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && model.zone && r.zone !== model.zone ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
+                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && model.zone && zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>

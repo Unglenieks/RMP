@@ -43,6 +43,8 @@ url=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["share_url"])' "
 tok=${url##*/}; curl -sf http://127.0.0.1:$port/api/shared/$tok >/dev/null || fail "share link"
 # the crew brief only with --brief: contacts/car/fuel notes and each row's people by name (field test 2)
 curl -sf http://127.0.0.1:$port/api/shared/$tok | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if not d.get("rmp_brief") else 1)' || fail "crew brief shared without --brief"
+# the token feed (anyone with the link) carries no booking references while the brief is off
+curl -sf "$feed" | python3 -c 'import sys; t=sys.stdin.read().replace("\r\n ",""); sys.exit(1 if "Confirmation" in t or "VRBO-DEMO" in t else 0)' || fail "booking reference in the public feed"
 sh2=$(rmp share "$c1" --brief); tok2=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["share_url"].rsplit("/",1)[1])' "$sh2")
 curl -sf http://127.0.0.1:$port/api/shared/$tok2 | python3 -c '
 import json,sys; d=json.load(sys.stdin); b=d.get("rmp_brief") or {}
@@ -54,8 +56,6 @@ assert people and not any(p.startswith("guest-") for p in people), people[:5]' |
 curl -sf http://127.0.0.1:$port/api/shared/$tok2 | python3 -c '
 import json,sys; d=json.load(sys.stdin); st=[r for r in d.get("reservations",[]) if r.get("accommodation_id") is not None]
 assert st and all(r.get("accommodation_start_day_id") for r in st), [(r.get("accommodation_id"), r.get("accommodation_start_day_id")) for r in st]' || fail "shared stay days"
-# the token feed (anyone with the link) carries no booking references; check-outs read as the lodging's deadline
-curl -sf "$feed" | python3 -c 'import sys; t=sys.stdin.read().replace("\r\n ",""); sys.exit(1 if "Confirmation" in t or "VRBO-DEMO" in t else 0)' || fail "booking reference in the public feed"
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}") || fail "calendar feed"
 grep -q 'PRODID:-//RMP//' <<<"$ics" || fail "calendar PRODID"
 grep -q 'DTSTART;TZID=America/Detroit:20260207T004500' <<<"$ics" || fail "after-midnight row not on the next calendar day"
@@ -93,6 +93,22 @@ t = sys.argv[1].replace('\r\n ', '')
 ev = [e for e in t.split('BEGIN:VEVENT') if 'SUMMARY:Smoke: tow crew leaves' in e]
 assert ev and ev[0].count('ATTENDEE;CN=') == 2 and 'Who: ' in ev[0], ev[:1]
 PY
+curl -sf "$feed" | python3 -c 'import sys; t=sys.stdin.read().replace("\r\n ",""); sys.exit(0 if "Confirmation" in t else 1)' || fail "booking codes missing from the feed with the brief on"
+# a stage track saved on an existing venue (field test 4, B1), and read back
+python3 - "$c1" <<'PY' || fail "stage track not stored on an existing venue"
+import json, os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); b = a.call('GET', f'/trips/{sys.argv[1]}/bundle'); p = b['places'][0]
+a.call('PUT', f"/trips/{sys.argv[1]}/places/{p['id']}", {'route_geometry': json.dumps([[45.0, -79.0], [45.01, -79.01]])})
+q = next(x for x in a.call('GET', f'/trips/{sys.argv[1]}/bundle')['places'] if x['id'] == p['id'])
+assert json.loads(q['route_geometry'] or '[]') == [[45.0, -79.0], [45.01, -79.01]], q.get('route_geometry')
+a.call('PUT', f"/trips/{sys.argv[1]}/places/{p['id']}", {'route_geometry': None})
+PY
+# with the brief: booking codes on the share page, and the brief links the calendar feed (field test 4, B8/F5)
+curl -sf http://127.0.0.1:$port/api/shared/$tok2 | python3 -c '
+import json,sys; d=json.load(sys.stdin)
+assert any(r.get("rmp_code") for r in d.get("reservations",[])), [r.get("rmp_code") for r in d.get("reservations",[])]
+assert (d.get("rmp_brief") or {}).get("feed_token"), "no feed token in the brief"' || fail "booking codes / feed link with the brief"
 # a zone written in the row wins (crew calling home from the event)
 python3 - "$c1" <<'PY' || fail "could not add a zoned note"
 import os, sys

@@ -48,6 +48,31 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
   return out
 }
 
+/** For each stop, the minutes the plan leaves to drive to the next routed stop of that day: the next stop's start
+ *  minus this stop's end (or start). Missing when either has no time. The chip compares the drive with it, so a
+ *  row the tow can't reach in time shows (field test 4, F1: 15 travel rows were short of the chips' drive times). */
+export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Map<number, number> {
+  const out = new Map<number, number>()
+  for (const d of days) {
+    const list = (assignments[String(d.id)] || []).filter(a => !a.route_excluded)
+      .map(a => ({ a, t: minutes(a.assignment_time || a.place?.place_time), e: minutes(a.assignment_end_time || a.place?.end_time) }))
+      .sort((x, y) => (x.a.order_index ?? 0) - (y.a.order_index ?? 0))
+    for (let i = 0; i + 1 < list.length; i++) {
+      const x = list[i], y = list[i + 1]
+      if (x.t == null || y.t == null) continue
+      const from = rally(x.e != null && rally(x.e) >= rally(x.t) ? x.e : x.t)
+      out.set(x.a.id, rally(y.t) - from)
+    }
+  }
+  return out
+}
+
+export function useRmpLegSlack(): Map<number, number> {
+  const days = useTripStore(s => s.days)
+  const assignments = useTripStore(s => s.assignments)
+  return useMemo(() => rmpLegSlack(days as Any[], assignments as Any), [days, assignments])
+}
+
 export function useRmpTowing(): Set<number> {
   const days = useTripStore(s => s.days)
   const assignments = useTripStore(s => s.assignments)
@@ -57,9 +82,15 @@ export function useRmpTowing(): Set<number> {
 
 const hm = (sec: number) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min` }
 
-/** A drive leg out of a stop left while towing: the time ×1.25, marked "towing". Other legs unchanged. */
-export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined): RouteSegment {
-  if (!towing || !seg || seg.mode === 'walking' || !(seg.duration > 0)) return seg
-  const text = hm(seg.duration * RMP_TOW_FACTOR)
-  return { ...seg, durationText: text, drivingText: text, noteText: seg.noteText ? `${seg.noteText} · towing` : 'towing' }
+/** A drive leg out of a stop left while towing: the time ×1.25, marked "towing". With the minutes the plan leaves
+ *  for the leg, a drive that doesn't fit says so ("⚠ 40 min short"). Other legs unchanged. */
+export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackMin?: number): RouteSegment {
+  if (!seg || seg.mode === 'walking' || !(seg.duration > 0)) return seg
+  const sec = seg.duration * (towing ? RMP_TOW_FACTOR : 1)
+  const notes = [seg.noteText, towing ? 'towing' : null]
+  const short = slackMin != null && slackMin >= 0 ? Math.round(sec / 60) - slackMin : 0
+  if (short >= 5) notes.push(`⚠ ${hm(short * 60)} short of the next row`)
+  if (!towing && short < 5) return seg
+  const text = hm(sec)
+  return { ...seg, durationText: text, drivingText: text, noteText: notes.filter(Boolean).join(' · ') }
 }

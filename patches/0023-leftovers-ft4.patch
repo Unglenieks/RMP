@@ -1,0 +1,371 @@
+diff --git a/client/src/components/Notifications/notificationModel.ts b/client/src/components/Notifications/notificationModel.ts
+index 6b6b0ef..c488d59 100644
+--- a/client/src/components/Notifications/notificationModel.ts
++++ b/client/src/components/Notifications/notificationModel.ts
+@@ -4,11 +4,11 @@ import {
+   Bell,
+   BookmarkPlus,
+   CalendarDays,
++  Flag,
+   Images,
+   ListChecks,
+   MessageCircle,
+   Mountain,
+-  Plane,
+   PlaneTakeoff,
+   Sparkles,
+   Ticket,
+@@ -64,7 +64,7 @@ export function kindOf(titleKey: string): NotificationKind {
+ 
+ /** The symbol of each kind and the tinted tile it sits on. */
+ export const KIND_LOOK: Record<NotificationKind, { icon: LucideIcon; tone: string }> = {
+-  trip: { icon: Plane, tone: 'bg-info-soft text-info' },
++  trip: { icon: Flag, tone: 'bg-info-soft text-info' },
+   message: { icon: MessageCircle, tone: 'bg-success-soft text-success' },
+   booking: { icon: Ticket, tone: 'bg-warning-soft text-warning' },
+   flight: { icon: PlaneTakeoff, tone: 'bg-info-soft text-info' },
+diff --git a/client/src/components/Planner/DayPlanSidebar.constants.ts b/client/src/components/Planner/DayPlanSidebar.constants.ts
+index b1bfb30..db7780c 100644
+--- a/client/src/components/Planner/DayPlanSidebar.constants.ts
++++ b/client/src/components/Planner/DayPlanSidebar.constants.ts
+@@ -3,11 +3,13 @@ import {
+   Coffee, Ticket, Star, Heart, Camera, Flag, Lightbulb, AlertTriangle,
+   ShoppingBag, Bookmark, Hotel, Utensils, Users, Sailboat, CableCar, Bike, CarTaxiFront, Route, TramFront,
+   Wine, ParkingSquare, Fuel, Footprints, Mountain, Waves, Sun, Umbrella, Music, Landmark, Gift,
++  Wrench, Truck, Phone, Moon, Timer, Radio,
+ } from 'lucide-react'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ export const RES_ICONS = { flight: Plane, hotel: Hotel, restaurant: Utensils, train: Train, car: Car, cruise: Ship, bus: Bus, ferry: Sailboat, cable_car: CableCar, bicycle: Bike, taxi: CarTaxiFront, transit: TramFront, transport_other: Route, event: Ticket, tour: Users, parking: ParkingSquare, other: FileText }
+ 
+-export const NOTE_ICONS = [
++const ALL_NOTE_ICONS = [
+   { id: 'FileText', Icon: FileText },
+   { id: 'Info', Icon: Info },
+   { id: 'Clock', Icon: Clock },
+@@ -40,8 +42,13 @@ export const NOTE_ICONS = [
+   { id: 'Music', Icon: Music },
+   { id: 'Landmark', Icon: Landmark },
+   { id: 'Gift', Icon: Gift },
++  // RMP: crew icons (service, tow/trailer, call, sleep, time control, radio)
++  { id: 'Wrench', Icon: Wrench }, { id: 'Truck', Icon: Truck }, { id: 'Phone', Icon: Phone },
++  { id: 'Moon', Icon: Moon }, { id: 'Timer', Icon: Timer }, { id: 'Radio', Icon: Radio },
+ ]
+-const NOTE_ICON_MAP = Object.fromEntries(NOTE_ICONS.map(({ id, Icon }) => [id, Icon]))
++/** The icons the note editors offer (RMP hides holiday ones); every icon still renders on notes that use it. */
++export const NOTE_ICONS = ALL_NOTE_ICONS.filter(({ id }) => !rmpHidden(`note-icon:${id}`))
++const NOTE_ICON_MAP = Object.fromEntries(ALL_NOTE_ICONS.map(({ id, Icon }) => [id, Icon]))
+ export function getNoteIcon(iconId) { return NOTE_ICON_MAP[iconId] || FileText }
+ 
+ /** The most a day note's detail line may hold, in the desktop dialog and the phone sheet alike. */
+diff --git a/client/src/components/Planner/PlacesSidebarHeader.tsx b/client/src/components/Planner/PlacesSidebarHeader.tsx
+index 6b544f1..65d1ef7 100644
+--- a/client/src/components/Planner/PlacesSidebarHeader.tsx
++++ b/client/src/components/Planner/PlacesSidebarHeader.tsx
+@@ -12,6 +12,7 @@ import { placesFilterTabs, usePlacesFilterTags } from './usePlacesPool'
+ import { PLACES_SORTS, type PlacesSort } from './placesSort'
+ import { RATING_FLOORS, UNCATEGORIZED, tagFilterKey } from '../../utils/placesFilter'
+ import type { TagChoice } from '../../utils/placeTags'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ /**
+  * Below this the two labels stop fitting side by side and both buttons fall back
+@@ -443,7 +444,7 @@ function AddRow(S: SidebarState) {
+   const importItems = [
+     // With Tours on this opens the Tours file picker: a track is a tour now, and points still reach the places import.
+     { label: t('places.importFile'), icon: FileDown, onClick: pickImportFile },
+-    { label: t(hasMultipleListImportProviders ? 'places.importList' : 'places.importGoogleList'), icon: ListPlus, onClick: () => setListImportOpen(true) },
++    ...(rmpHidden('import:list') ? [] : [{ label: t(hasMultipleListImportProviders ? 'places.importList' : 'places.importGoogleList'), icon: ListPlus, onClick: () => setListImportOpen(true) }]),
+   ]
+   return (
+     <div ref={rowRef} className="flex items-center gap-1.5">
+diff --git a/client/src/components/Planner/TripExportModal.tsx b/client/src/components/Planner/TripExportModal.tsx
+index 10862a0..dedbd09 100644
+--- a/client/src/components/Planner/TripExportModal.tsx
++++ b/client/src/components/Planner/TripExportModal.tsx
+@@ -9,6 +9,7 @@ import type { Trip, Day, Place, Category, AssignmentsMap, Reservation, DayNote }
+ import type { TourStageStops } from '../Map/dayTourProjection'
+ import type { ViasByDay } from '../../utils/dayRouteVias'
+ import { useTripExport } from './useTripExport'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ /**
+  * What a GPX download can carry. Worded by what someone wants on their device
+@@ -97,7 +98,7 @@ export function TripExportModal({
+       {/* While the subscription dialog sits on top, Escape and the backdrop are
+           its own: one key press closes only the dialog in front. */}
+       <DialogShell open={isOpen} onClose={onClose} labelledBy={titleId} width="narrow" blocked={subscribeOpen} header={header}>
+-        <DialogSection label={t('dayplan.exportDocument')}>
++        {!rmpHidden('export:pdf') && <DialogSection label={t('dayplan.exportDocument')}>
+           <div className="flex flex-col gap-1.5">
+             <ExportRow
+               icon={FileText}
+@@ -128,7 +129,7 @@ export function TripExportModal({
+               </button>
+             )}
+           </div>
+-        </DialogSection>
++        </DialogSection>}
+ 
+         <DialogSection label={t('dayplan.exportCalendar')}>
+           <div className="flex flex-col gap-1.5">
+diff --git a/client/src/components/Settings/AccountTab.tsx b/client/src/components/Settings/AccountTab.tsx
+index 8faf30f..e3cd6ce 100644
+--- a/client/src/components/Settings/AccountTab.tsx
++++ b/client/src/components/Settings/AccountTab.tsx
+@@ -14,6 +14,7 @@ import { stripTrailingSlashes, useAccountSettings } from './useAccountSettings'
+ import AccountDemoLock from './AccountDemoLock'
+ import AppStoreCards from '../shared/AppStoreCards'
+ import { isNativeApp } from '../../native/platform'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ /** The small turning ring a button shows while its request is on the way. */
+ const SPINNER = 'h-3.5 w-3.5 flex-none animate-spin rounded-full border-2 border-current border-t-transparent'
+@@ -370,7 +371,7 @@ export default function AccountTab(): React.ReactElement {
+       <PasskeysSection demoMode={demoMode} />
+ 
+       {/* Where to get the phone app; inside the app itself there is nothing to fetch. */}
+-      {!isNativeApp() && (
++      {!isNativeApp() && !rmpHidden('settings:apps') && (
+         <Section title={t('settings.apps.title')} icon={Smartphone} hint={t('settings.apps.hint')}>
+           <AppStoreCards />
+         </Section>
+diff --git a/client/src/components/Settings/DisplaySettingsTab.tsx b/client/src/components/Settings/DisplaySettingsTab.tsx
+index c21e8a0..6d821e3 100644
+--- a/client/src/components/Settings/DisplaySettingsTab.tsx
++++ b/client/src/components/Settings/DisplaySettingsTab.tsx
+@@ -277,10 +277,10 @@ export default function DisplaySettingsTab(): React.ReactElement {
+           <OnOffSetting label={t('settings.dayDateFirst')} hint={t('settings.dayDateFirstHint')} on={settings.day_date_first === true} onChange={value => saveOnOff('day_date_first', value)} />
+ 
+           {/* Booking route labels */}
+-          <OnOffSetting label={t('settings.bookingLabels')} hint={t('settings.bookingLabelsHint')} on={settings.map_booking_labels === true} onChange={value => saveOnOff('map_booking_labels', value)} />
++          {!rmpHidden('settings:map_booking_labels') && <OnOffSetting label={t('settings.bookingLabels')} hint={t('settings.bookingLabelsHint')} on={settings.map_booking_labels === true} onChange={value => saveOnOff('map_booking_labels', value)} />}
+ 
+           {/* Always show booking routes */}
+-          <OnOffSetting label={t('settings.alwaysShowRoutes')} hint={t('settings.alwaysShowRoutesHint')} on={settings.map_always_show_routes === true} onChange={value => saveOnOff('map_always_show_routes', value)} />
++          {!rmpHidden('settings:map_always_show_routes') && <OnOffSetting label={t('settings.alwaysShowRoutes')} hint={t('settings.alwaysShowRoutesHint')} on={settings.map_always_show_routes === true} onChange={value => saveOnOff('map_always_show_routes', value)} />}
+ 
+           {/* Unplanned places as small markers (#2024) */}
+           <OnOffSetting label={t('settings.compactUnplanned')} hint={t('settings.compactUnplannedHint')} on={settings.map_compact_unplanned === true} onChange={value => saveOnOff('map_compact_unplanned', value)} />
+diff --git a/client/src/components/Settings/appearanceModel.ts b/client/src/components/Settings/appearanceModel.ts
+index c50c9e1..cbd5593 100644
+--- a/client/src/components/Settings/appearanceModel.ts
++++ b/client/src/components/Settings/appearanceModel.ts
+@@ -1,4 +1,5 @@
+ import type { AppearanceConfig } from '@trek/shared';
++import { rmpWidgetGroups } from '../../rmp/hidden'; // RMP
+ 
+ /** The appearance editor's pure parts, shared by the desktop tab and the phone section. */
+ 
+@@ -34,7 +35,7 @@ type MobileWidgetKey = keyof AppearanceConfig['dashboard']['mobile'];
+ // Grouped by where the widgets actually sit on the dashboard. The right sidebar
+ // has a master toggle (off: no sidebar, layout centers); its individual
+ // widgets only matter while the sidebar is shown.
+-export const DESKTOP_GROUPS: { id: string; fallback: string; master?: DesktopWidgetKey; keys: DesktopWidgetKey[] }[] = [
++export const DESKTOP_GROUPS: { id: string; fallback: string; master?: DesktopWidgetKey; keys: DesktopWidgetKey[] }[] = rmpWidgetGroups([
+   { id: 'belowHero', fallback: 'Below the hero', keys: ['atlas', 'tripsTotal', 'daysTraveled', 'distanceFlown'] },
+   {
+     id: 'rightSidebar',
+@@ -42,12 +43,12 @@ export const DESKTOP_GROUPS: { id: string; fallback: string; master?: DesktopWid
+     master: 'sidebar',
+     keys: ['currency', 'collections', 'timezones', 'upcomingReservations'],
+   },
+-];
+-export const MOBILE_GROUPS: { id: string; fallback: string; keys: MobileWidgetKey[] }[] = [
++]);
++export const MOBILE_GROUPS: { id: string; fallback: string; keys: MobileWidgetKey[] }[] = rmpWidgetGroups([
+   { id: 'belowHero', fallback: 'Below the hero', keys: ['tripsTotal', 'daysTraveled'] },
+   {
+     id: 'bottomOfPage',
+     fallback: 'Bottom of page',
+     keys: ['currency', 'collections', 'timezones', 'upcomingReservations'],
+   },
+-];
++]);
+diff --git a/client/src/components/Trips/TripFormModal.tsx b/client/src/components/Trips/TripFormModal.tsx
+index 5de06d8..cead054 100644
+--- a/client/src/components/Trips/TripFormModal.tsx
++++ b/client/src/components/Trips/TripFormModal.tsx
+@@ -29,6 +29,7 @@ import { CardHead, INPUT, LABEL, PANEL } from '../shared/dialogParts';
+ import TripDateReview, { dateReviewIsWide } from './TripDateReview';
+ import { tripFormError } from './tripFormModel';
+ import { useTripCoverPicker } from './useTripCoverPicker';
++import { rmpHidden } from '../../rmp/hidden'; // RMP
+ 
+ type DateShiftMode = ShiftMode;
+ type TripPayload = TripCreateRequest & { date_shift_mode?: DateShiftMode };
+@@ -452,7 +453,7 @@ export default function TripFormModal({
+                     <Camera size={15} /> {uploadingCover ? t('common.uploading') : t('dashboard.addCoverImage')}
+                   </button>
+                 )}
+-                <div className="mt-2 flex gap-2">
++                {!rmpHidden('trip:cover-search') && <div className="mt-2 flex gap-2">
+                   <input
+                     type="text"
+                     value={coverSearchQuery}
+@@ -479,7 +480,7 @@ export default function TripFormModal({
+                     )}
+                     {t('dashboard.searchUnsplash')}
+                   </button>
+-                </div>
++                </div>}
+                 {coverSearchError && <p className="mt-1.5 text-caption text-danger">{coverSearchError}</p>}
+                 {coverSearchResults.length > 0 && (
+                   <div className="mt-2 grid grid-cols-3 gap-2">
+@@ -597,7 +598,7 @@ export default function TripFormModal({
+                 </div>
+               )}
+ 
+-              <div>
++              {!rmpHidden('trip:currency') && <div>
+                 <label className={labelCls}>{t('dashboard.currency')}</label>
+                 <CustomSelect
+                   value={formData.currency}
+@@ -609,7 +610,7 @@ export default function TripFormModal({
+                   }))}
+                   searchable
+                 />
+-              </div>
++              </div>}
+ 
+               {/* Reminder — only visible to owner (or when creating) */}
+               {(!isEditing || trip?.user_id === currentUser?.id || currentUser?.role === 'admin') && (
+diff --git a/client/src/components/Trips/useTripAddonRows.ts b/client/src/components/Trips/useTripAddonRows.ts
+index 0b0fba9..dce9f05 100644
+--- a/client/src/components/Trips/useTripAddonRows.ts
++++ b/client/src/components/Trips/useTripAddonRows.ts
+@@ -13,6 +13,7 @@ import { useState } from 'react';
+ 
+ import { useTranslation } from '../../i18n';
+ import { useTripAddons } from './useTripAddons';
++import { rmpHidden } from '../../rmp/hidden'; // RMP
+ 
+ /** The addons table's `icon` names of the trip addons; road trip was seeded as `Route`, the car says it better. */
+ const ICONS: Readonly<Record<string, LucideIcon>> = {
+@@ -49,7 +50,7 @@ export function useTripAddonRows(tripId: number) {
+   const trip = useTripAddons(tripId);
+   const [busy, setBusy] = useState<string | null>(null);
+ 
+-  const rows: TripAddonRow[] = trip.addons.map((addon) => {
++  const rows: TripAddonRow[] = trip.addons.filter((a) => !rmpHidden(`addon:${a.id}`)).map((addon) => {
+     // Spelled out inside t() so the key check sees which catalog keys this reaches.
+     const name = t(`admin.addons.catalog.${addon.id}.name`);
+     const description = t(`admin.addons.catalog.${addon.id}.description`);
+diff --git a/client/src/mobile/screens/dashboard/MNewTripSheet.tsx b/client/src/mobile/screens/dashboard/MNewTripSheet.tsx
+index 2859f87..5200818 100644
+--- a/client/src/mobile/screens/dashboard/MNewTripSheet.tsx
++++ b/client/src/mobile/screens/dashboard/MNewTripSheet.tsx
+@@ -18,6 +18,7 @@ import { useTripRangeGuard, type RangeRemoval } from '../../../hooks/useTripRang
+ import { dayChips, shrinkTripLines } from '../../../utils/dayImpactLines'
+ import { useTripCoverPicker } from '../../../components/Trips/useTripCoverPicker'
+ import { endDateForNewStart, tripFormError } from '../../../components/Trips/tripFormModel'
++import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ interface MNewTripSheetProps {
+   open: boolean
+@@ -228,7 +229,7 @@ export default function MNewTripSheet({ open, trip: tripProp, onClose, onSave, o
+           </>
+         )}
+ 
+-        <Eyebrow className="mb-[5px] mt-3 uppercase">{t('dashboard.currency')}</Eyebrow>
++        {!rmpHidden('trip:currency') && <><Eyebrow className="mb-[5px] mt-3 uppercase">{t('dashboard.currency')}</Eyebrow>
+         <CustomSelect
+           value={currency}
+           onChange={v => { if (canEditTrip) { setError(''); setCurrency(String(v)) } }}
+@@ -237,7 +238,7 @@ export default function MNewTripSheet({ open, trip: tripProp, onClose, onSave, o
+           size="sm"
+           options={currenciesWith(currency).map(c => ({ value: c, label: `${c} (${SYMBOLS[c] || c})` }))}
+           style={{ width: '100%' }}
+-        />
++        /></>}
+ 
+         {showReminder && (
+           <div className="mt-3">
+@@ -408,7 +409,7 @@ function CoverField({ cover, title }: { cover: ReturnType<typeof useTripCoverPic
+         </button>
+       )}
+ 
+-      <div className="mt-2 flex gap-2">
++      {!rmpHidden('trip:cover-search') && <div className="mt-2 flex gap-2">
+         <input
+           value={searchQuery}
+           onChange={e => setSearchQuery(e.target.value)}
+@@ -426,7 +427,7 @@ function CoverField({ cover, title }: { cover: ReturnType<typeof useTripCoverPic
+         >
+           <Search size={15} strokeWidth={2.2} />
+         </button>
+-      </div>
++      </div>}
+       {searchError && <p className="mt-[6px] px-1 text-[0.6875rem] font-medium text-[color:var(--m-st-danger)]">{searchError}</p>}
+       {searchResults.length > 0 && (
+         <div className="mt-2 grid grid-cols-3 gap-2">
+diff --git a/client/src/mobile/screens/settings/MSettingsGeneral.tsx b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+index 20347a0..06d7e6f 100644
+--- a/client/src/mobile/screens/settings/MSettingsGeneral.tsx
++++ b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+@@ -101,6 +101,8 @@ export default function MSettingsGeneral() {
+       value: (on: boolean) => on,
+     }]),
+   ]
++  // RMP: booking-route options hidden
++  travelRows.splice(0, travelRows.length, ...travelRows.filter((r) => !rmpHidden(`settings:${String(r.key)}`)))
+ 
+   return (
+     <>
+diff --git a/client/src/mobile/screens/trip/sheets/MExportSheet.tsx b/client/src/mobile/screens/trip/sheets/MExportSheet.tsx
+index 44e51b2..2d0df75 100644
+--- a/client/src/mobile/screens/trip/sheets/MExportSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MExportSheet.tsx
+@@ -9,6 +9,7 @@ import { useExportDeepLink } from '../../../../hooks/useExportDeepLink'
+ import { INNER_CLS, TileHeader } from './MTripSheetUi'
+ import type { MTripSheetsProps } from '../MTripShell'
+ import type { LucideIcon } from 'lucide-react'
++import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ 
+ /**
+  * Export sheet ('export', opened from the Mehr sheet): the desktop day-plan
+@@ -70,13 +71,13 @@ export default function MExportSheet({ planner, shell }: MTripSheetsProps) {
+ 
+       <div className="m-scroll-fade mt-2 min-h-0 flex-1 overflow-y-auto px-[18px] pb-[18px] pt-[14px]">
+         <div className="flex flex-col gap-2">
+-          <ExportRow
++          {!rmpHidden('export:pdf') && <ExportRow
+             icon={FileDown}
+             title={isRunning('pdf') ? t('common.loading') : t('dayplan.pdf')}
+             sub={pdfRoutingLabel('pdf') ?? t('dayplan.pdfTooltip')}
+             onClick={() => void exportPdf()}
+-          />
+-          {offerMine && (
++          />}
++          {offerMine && !rmpHidden('export:pdf') && (
+             <ExportRow
+               icon={UserRound}
+               title={isRunning('pdf:mine') ? t('common.loading') : t('dayplan.pdfMine')}
+diff --git a/client/src/mobile/screens/trip/sheets/MImportSheet.tsx b/client/src/mobile/screens/trip/sheets/MImportSheet.tsx
+index 85a10d4..f842bec 100644
+--- a/client/src/mobile/screens/trip/sheets/MImportSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MImportSheet.tsx
+@@ -10,6 +10,7 @@ import { usePlacesColumnFileImport } from '../../../../components/Planner/usePla
+ import TourGpxPreviewDialog from '../../../../components/Tours/TourGpxPreviewDialog'
+ import { useTripAddonEnabled } from '../../../../store/tripAddonsStore'
+ import type { TripPlanner } from '../MTripShell'
++import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ 
+ export interface MImportSheetProps {
+   planner: TripPlanner
+@@ -84,13 +85,13 @@ export default function MImportSheet({ planner, open, onClose }: MImportSheetPro
+               sub="GPX · KML · KMZ"
+               onClick={toursEnabled ? fileImport.pickFile : () => setStep('file')}
+             />
+-            <ImpMenuRow
++            {!rmpHidden('import:list') && <ImpMenuRow
+               icon={MapPin}
+               title={t('places.importList')}
+               sub={t('mobileTrip.importListSub')}
+               onClick={() => setStep('list')}
+               className="mt-2"
+-            />
++            />}
+           </div>
+         )}
+         {fileStep && (

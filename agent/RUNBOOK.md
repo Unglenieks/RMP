@@ -20,7 +20,7 @@ Target: an event plan in RMP within about 30 minutes of agent time, including re
 - `checklists`: start from the previous event's lists.
 - `notes`:
   - `Contacts`: `Role: where to find it`, no personal phone numbers in files that go to Git.
-  - `Car` in the **event** plan holds event distances (stage and transit miles) and the team's `Reserve %`, with `Tank (gal)`, `Stage MPG` and `Transit MPG` as `(per car)`. `rmp branch` sets the car number and marks the per-car lines "(confirm for car N)"; each car's values come from the client's car sheet.
+  - `Car` in the **event** plan holds event distances (stage and transit, in the documents' unit) and the team's `Reserve %`. Leave the car's own figures (tank, stage and transit consumption) out: they are not in the event documents, and the plan carries no placeholders. `rmp branch` sets the car number; the crew chief enters the car's figures on the **Fuel** page from the client's car sheet. A Canadian or European event can say `Units: metric` (or simply use L and km keys): the Fuel page, printout and share page then lead with km and L.
   - `Fuel`: when the public board has no section table (it is in the team packet), measure the transits on the map, mark them `~` and add a `# Source: …` line; a required refuel whose place you don't know yet is `Fuel: <leg> refuel, unknown`.
 - `Fuel`: the itinerary's stages and road sections in running order with their miles (`Stage: SS1 name, 11.8`, `Transit: from → to, 14.2`), plus a `Fuel: place` line at each service or refuel the supps allow (`, splash 5` for a fixed amount at a remote refuel). Copy the distances from the supps itinerary table; do not estimate them. Car plans inherit it.
 - Leave out what you cannot source. Do not invent times.

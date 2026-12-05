@@ -249,6 +249,14 @@ except SystemExit as e:
 with contextlib.redirect_stdout(io.StringIO()):
     rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-11-05', minutes=10, from_=None, match='MTC', dry_run=False))
 check('shift with --match moves the control', api.puts and api.puts[-1][1]['place_time'] == '10:40', getattr(api, 'puts', None))
+# --until: one leg of a rally that re-seeds at the restart (field test 4, F3).
+b = {'places': [lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('07:48', lodge, 'MTC 0 out'), stop('14:10', lodge, 'MTC 5 out')]}]}
+api = Fake(b)
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-10-31', minutes=18, from_=None, until='13:00', match=None, dry_run=False))
+check('shift --until moves only the leg before it', [p[1]['place_time'] for p in api.puts] == ['08:06'], api.puts)
 
 # Import, persisted: run cmd_import against a recording server and read back what it stored (Panel FT2 R5, Astra:
 # "a persisted import assertion"). A place-less row keeps its whole text and gets its people as the note's people;
@@ -352,6 +360,24 @@ rules = json.loads((pathlib.Path(__file__).parent / 'fill-rules.json').read_text
 js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW')}
 check('tow.ts TOW matches fill-rules', js['TOW'] == rules['tow_match'], (js['TOW'], rules['tow_match']))
 check('tow.ts UNTOW matches fill-rules', js['UNTOW'] == rules['untow_match'], (js['UNTOW'], rules['untow_match']))
+
+# Field test 4, B5: dinner on a travel day that ends early; a check-in row for the stay's travelers; a drive for its
+# people; F1: a leg the plan leaves too little time for is reported.
+b = {'places': [lodge, shop, motel], 'accommodations': [{'id': 7, 'place_name': 'Motel', 'place_id': motel['id'], 'start_day_id': 1, 'end_day_id': 2, 'check_in': '15:00'}],
+     'reservations': [{'id': 70, 'accommodation_id': '7.0', 'travelers': [{'user_id': 2}, {'user_id': 3}]}],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-27', 'notes_items': [],
+               'assignments': [stop('08:00', lodge, 'Load up', who=(2, 3)), stop('09:00', shop, 'Shop', who=(2, 3)),
+                               stop('16:00', motel, 'Arrive at the motel', who=(2, 3))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-28', 'notes_items': [],
+               'assignments': [stop('09:00', motel, 'Leave the motel', who=(2, 3))]}]}
+api, res = run(b, {('Lodge', 'Shop'): (5400, 90000), ('Shop', 'Motel'): (3600, 60000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+check('dinner on a travel day that ends at 16:00', 'Dinner' in rows, rows)
+ci = [x for x in api.added if x['text'].endswith('Check in: Motel')]
+check('check-in row has the stay\'s travelers', ci and ci[0].get('rmp_people') == [2, 3], ci)
+lv = [x for x in api.added if 'Leave for Motel' in x['text']]
+check('drive row has its people', lv and lv[0].get('rmp_people') == [2, 3], lv)
+check('leg too short for the drive is reported', any('Lodge' in t and 'Shop' in t for t in res.get('too_tight', [])), res)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

@@ -1,7 +1,7 @@
 // Unit checks for the fuel planner (overlay/client/src/rmp/fuel.ts). No dependencies:
 //   node --experimental-strip-types tools/test_fuel.mts
 import assert from 'node:assert/strict'
-import { L_PER_GAL, consumptionMpg, crossCheck, fuelInputs, volumeGal, parseFuelSchedule, planFuel, setNoteValues } from '../overlay/client/src/rmp/fuel.ts'
+import { L_PER_GAL, rmpPlanMetric, consumptionMpg, crossCheck, fuelInputs, volumeGal, parseFuelSchedule, planFuel, setNoteValues } from '../overlay/client/src/rmp/fuel.ts'
 
 const near = (a: number, b: number, msg: string) => assert.ok(Math.abs(a - b) < 0.05, `${msg}: ${a} ≠ ${b}`)
 
@@ -144,4 +144,8 @@ const lim = planFuel(parseFuelSchedule('Fuel: Service, full\nStage: B1, 25 km\nS
   fuelInputs({ 'tank (gal)': '15', 'stage mpg': '6', 'max stage km between refuels': '45' }))
 assert.ok(lim.rows[0].warn?.includes('48.8 stage km'), String(lim.rows[0].warn)); assert.ok(!lim.rows[3].warn, String(lim.rows[3].warn))
 
+// A plan's units (field test 4, F4): metric when its notes are written in L and km.
+assert.equal(rmpPlanMetric('Car: 141\nTank (L): 60\nStage L/100km: 45', 'Stage: SS1 Bataram, 34.88 km'), true)
+assert.equal(rmpPlanMetric('Car: 990\nTank (gal): 15.9\nStage MPG: 6', 'Stage: SS1 Rocky Ridge, 10.4'), false)
+assert.equal(rmpPlanMetric('Units: metric\nTank (gal): 15', ''), true)
 console.log('fuel: all checks passed')

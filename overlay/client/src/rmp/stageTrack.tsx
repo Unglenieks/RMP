@@ -54,6 +54,46 @@ export function rmpParseTrack(text: string): Pt[] | null {
   return best ?? null
 }
 
+/** The first .kml inside a KMZ (a zip), as text; null when there is none. Organisers export KMZ from Google Earth
+ *  and Gaia (field test 4, B2). Reads the zip's central directory; stored and deflated entries only. */
+export async function rmpKmzText(buf: ArrayBuffer): Promise<string | null> {
+  const v = new DataView(buf), u8 = new Uint8Array(buf)
+  let eocd = -1
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break }
+  if (eocd < 0) return null
+  const count = v.getUint16(eocd + 10, true)
+  let p = v.getUint32(eocd + 16, true)
+  for (let k = 0; k < count && v.getUint32(p, true) === 0x02014b50; k++) {
+    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true)
+    const nlen = v.getUint16(p + 28, true), xlen = v.getUint16(p + 30, true), clen = v.getUint16(p + 32, true)
+    const local = v.getUint32(p + 42, true)
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen))
+    p += 46 + nlen + xlen + clen
+    if (!/\.kml$/i.test(name)) continue
+    const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true)
+    const data = u8.subarray(start, start + size)
+    if (method === 0) return new TextDecoder().decode(data)
+    if (method !== 8) return null
+    const out = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
+    return await new Response(out).text()
+  }
+  return null
+}
+
+/** A track file's text: KMZ unzipped, anything else as written. */
+export async function rmpTrackFileText(f: File): Promise<string | null> {
+  const buf = await f.arrayBuffer()
+  const u8 = new Uint8Array(buf)
+  return u8[0] === 0x50 && u8[1] === 0x4b ? rmpKmzText(buf) : new TextDecoder().decode(u8)
+}
+
+/** Points whose elevation is all one value (a KML drawn flat, every point 0 m) carry no elevation: TREK's track
+ *  stats would otherwise show tens of thousands of feet of climb (field test 4, F10). */
+export function rmpDropFlatElevation(pts: Pt[]): Pt[] {
+  const eles = pts.map(p => p[2]).filter((e): e is number => e !== undefined)
+  return eles.length && eles.every(e => e === eles[0]) ? pts.map(p => [p[0], p[1]] as Pt) : pts
+}
+
 /** Length of a track in km (haversine). */
 export function rmpTrackKm(pts: number[][]): number {
   const r = (d: number) => (d * Math.PI) / 180
@@ -77,15 +117,26 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
   const [msg, setMsg] = useState<string | null>(null)
   if (!canEdit || !onUpdatePlace) return null
   const has = !!place?.route_geometry
+  // Only a stage (or a venue that already has a line) offers it: the bridge or the shop doesn't (field test 4, F10).
+  const cat = String(place?.category?.name ?? place?.category_name ?? '')
+  if (!has && !/stage|recce|\bSS\s?\d/i.test(`${cat} ${place?.name ?? ''}`)) return null
   let km = 0
   try { if (has) km = rmpTrackKm(JSON.parse(place.route_geometry)) } catch { /* unreadable: shown as attached */ }
 
   const pick = async (f: File | undefined) => {
     if (!f) return
-    const pts = rmpParseTrack(await f.text())
-    if (!pts) { setMsg(`No line found in ${f.name}. Use the organiser's GPX or KML, or a GeoJSON line.`); return }
-    await onUpdatePlace(place.id, { route_geometry: JSON.stringify(pts) })
-    setMsg(`${f.name}: ${pts.length} points, ${rmpTrackKm(pts).toFixed(1)} km (${(rmpTrackKm(pts) / 1.609344).toFixed(1)} mi).`)
+    const text = await rmpTrackFileText(f).catch(() => null)
+    const parsed = text ? rmpParseTrack(text) : null
+    if (!parsed) { setMsg(`No line found in ${f.name}. Use the organiser's GPX, KML or KMZ, or a GeoJSON line.`); return }
+    const pts = rmpDropFlatElevation(parsed)
+    try {
+      const saved = await onUpdatePlace(place.id, { route_geometry: JSON.stringify(pts) })
+      // Say it worked only when the place now has the line (field test 4, B1: a silent no-op read as success).
+      if (saved && typeof saved === 'object' && 'route_geometry' in (saved as Any) && !(saved as Any).route_geometry) throw new Error('not stored')
+      setMsg(`${f.name}: ${pts.length} points, ${rmpTrackKm(pts).toFixed(1)} km (${(rmpTrackKm(pts) / 1.609344).toFixed(1)} mi), saved.`)
+    } catch {
+      setMsg(`${f.name} could not be saved to this venue. Try again; if it keeps failing, use rmp track.`)
+    }
   }
 
   return (
@@ -96,12 +147,12 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
           {has ? `attached · ${km.toFixed(1)} km (${(km / 1.609344).toFixed(1)} mi) · drawn on the map in place of the road route` : 'none: the map joins the venues by road'}
         </span>
         <span className="ms-auto flex gap-2">
-          <button type="button" className="underline" onClick={() => input.current?.click()}>{has ? 'Replace' : 'Attach GPX/KML'}</button>
+          <button type="button" className="underline" onClick={() => input.current?.click()}>{has ? 'Replace' : 'Attach GPX/KML/KMZ'}</button>
           {has && <button type="button" className="underline" onClick={() => { void onUpdatePlace(place.id, { route_geometry: null }); setMsg('Track removed.') }}>Remove</button>}
         </span>
       </div>
       {msg && <div className="mt-1 text-content-faint" role="status">{msg}</div>}
-      <input ref={input} type="file" accept=".gpx,.kml,.geojson,.json,application/gpx+xml,application/vnd.google-earth.kml+xml" className="hidden"
+      <input ref={input} type="file" accept=".gpx,.kml,.kmz,.geojson,.json,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" className="hidden"
         onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} />
     </div>
   )

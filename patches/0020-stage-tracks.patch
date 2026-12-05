@@ -41,3 +41,50 @@ index c695d3d..c5f9afb 100644
              {place.route_geometry && (
                <>
                  <Eyebrow className="mb-[6px] mt-3 uppercase">{t('inspector.trackColor')}</Eyebrow>
+diff --git a/server/src/db/repositories/Places.repository.ts b/server/src/db/repositories/Places.repository.ts
+index 1ef99d6..73489ce 100644
+--- a/server/src/db/repositories/Places.repository.ts
++++ b/server/src/db/repositories/Places.repository.ts
+@@ -459,9 +459,12 @@ export class PlacesRepository extends TrekRepository<Places> {
+     fill_percent: number | null;
+     email: string | null;
+     opening_hours: string | null;
++    /** RMP: a stage's own line (JSON points), written on update too. */
++    route_geometry?: string | null;
+   }): Promise<void> {
+     const platform = this.getEntityManager().getPlatform();
+     await this.nativeUpdate({ id }, {
++      ...(write.route_geometry !== undefined ? { route_geometry: write.route_geometry } : {}),
+       name: write.name,
+       description: write.description,
+       lat: write.lat,
+diff --git a/server/src/nest/places/places.service.ts b/server/src/nest/places/places.service.ts
+index 326a514..5629e77 100644
+--- a/server/src/nest/places/places.service.ts
++++ b/server/src/nest/places/places.service.ts
+@@ -461,6 +461,17 @@ export class PlacesService {
+       email, opening_hours,
+       transport_mode, route_color, stop_type, fill_percent, tags,
+     } = body;
++    // RMP: a stage venue's own line (the organiser's GPX/KML) is written on an existing place too, not only by an
++    // import (field test 4, B1: the update ignored it and answered 200). Null removes it; anything that is not a
++    // JSON array of at least two [lat, lng(, ele)] points is refused.
++    const rmpTrack = (body as { route_geometry?: unknown }).route_geometry;
++    if (rmpTrack !== undefined && rmpTrack !== null) {
++      let pts: unknown = null;
++      try { pts = typeof rmpTrack === 'string' ? JSON.parse(rmpTrack) : rmpTrack; } catch { pts = null; }
++      const ok = Array.isArray(pts) && pts.length >= 2 && pts.length <= 50000 &&
++        pts.every((p) => Array.isArray(p) && p.length >= 2 && p.length <= 3 && p.every((n) => typeof n === 'number' && Number.isFinite(n)));
++      if (!ok) throw new DomainError(400, 'route_geometry must be a JSON array of [lat, lng] points');
++    }
+ 
+     // PL11 — ONE `nativeUpdate` with a typed full partial (the ruling): the
+     // SQL `COALESCE(?, col)` keep-if-null semantics (name/currency/
+@@ -509,6 +520,7 @@ export class PlacesService {
+       stop_type: stop_type !== undefined ? stop_type : existingPlace.stop_type,
+       // And how a stop that had its own fill amount goes back to following the setting.
+       fill_percent: fill_percent !== undefined ? fill_percent : existingPlace.fill_percent,
++      route_geometry: rmpTrack !== undefined ? (rmpTrack === null ? null : typeof rmpTrack === 'string' ? rmpTrack : JSON.stringify(rmpTrack)) : existingPlace.route_geometry,
+     });
+ 
+     if (tags !== undefined) {

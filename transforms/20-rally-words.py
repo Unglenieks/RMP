@@ -71,7 +71,7 @@ replace(EN + 'admin.ts', [
 replace(EN + 'dayplan.ts', [
     ("'dayplan.noteSubtitle': 'Daily Note'", "'dayplan.noteSubtitle': 'Details',\n  'dayplan.noteTime': 'Time'"),
     ("'notes.bodyPlaceholder': 'Details, links, reminders…'",
-     "'notes.bodyPlaceholder': 'Where, what to bring, links. End with [Crew] or [Drivers] for one group.'"),
+     "'notes.bodyPlaceholder': 'Where, what to bring, phone numbers, links…'"),
 ])
 replace(EN + 'members.ts', [
     ("'People without an account. They can be assigned to costs, packing and tasks, but cannot sign in.'",
@@ -188,6 +188,75 @@ replace(EN + 'settings.ts', [
     ("'settings.mapProviderHint': 'Affects Trip Planner and Journey maps. Atlas always uses Leaflet.'", "'settings.mapProviderHint': 'Affects the plan and share maps.'"),
     ("'settings.notifyTodoDue': 'Todo due soon'", "'settings.notifyTodoDue': 'Checklist item due soon'"),
 ])
+# Field test 4 (Rallye de Charlevoix 2026): TREK leftovers. Hidden ones are in rmp/hidden.ts (patch 0023).
+replace(EN + 'admin.ts', [
+    ("'admin.addons.catalog.packing.description': 'Packing lists and to-do tasks for your trips'",
+     "'admin.addons.catalog.packing.description': 'Trailer load and crew checklists'"),
+    ("'admin.addons.catalog.budget.description': 'Track trip expenses and split them between travellers'",
+     "'admin.addons.catalog.budget.description': 'Event costs, split between the crew'"),
+    ("'admin.addons.catalog.documents.description': 'Store and manage travel documents'",
+     "'admin.addons.catalog.documents.description': 'Entry forms, permits, road books and other files for the plan'"),
+    ("'admin.addons.catalog.collab.description': 'Notes, polls, chat and suggestions for planning together'",
+     "'admin.addons.catalog.collab.description': 'Shared crew notes on the plan'"),
+    ("'Plan drives with stops along the route, driving times, and arrival times that update themselves'",
+     "'Drive legs with stops along the route, drive times and arrival times that update themselves'"),
+    ("'admin.addons.catalog.tours.description': 'Hikes, rides and other tours that follow a route'",
+     "'admin.addons.catalog.tours.description': 'Routes that follow a recorded track'"),
+])
+replace(EN + 'settings.ts', [
+    ("'settings.appearance.widget.upcomingReservations': 'Upcoming reservations'",
+     "'settings.appearance.widget.upcomingReservations': 'Upcoming bookings'"),
+])
+replace(EN + 'places.ts', [
+    ("'Import .gpx, .kml or .kmz files from tools like Google My Maps, Google Earth, or a GPS tracker.'",
+     "'Import .gpx, .kml or .kmz files: stage maps, road book tracks, Google Earth or a GPS.'"),
+    ("'places.formReservation': 'Reservation'", "'places.formReservation': 'Booking'"),
+    ("'places.reservationNotesPlaceholder': 'Reservation notes, confirmation number...'",
+     "'places.reservationNotesPlaceholder': 'Booking notes, confirmation number…'"),
+])
+replace(EN + 'planner.ts', [
+    ("'planner.reservationUpdated': 'Reservation updated'", "'planner.reservationUpdated': 'Booking updated'"),
+    ("'planner.reservationAdded': 'Reservation added'", "'planner.reservationAdded': 'Booking added'"),
+    ("'planner.confirmDeleteReservation': 'Delete reservation?'", "'planner.confirmDeleteReservation': 'Delete booking?'"),
+    ("'planner.reservationDeleted': 'Reservation deleted'", "'planner.reservationDeleted': 'Booking deleted'"),
+    ("'planner.resPending': 'Reservation pending'", "'planner.resPending': 'Booking pending'"),
+    ("'planner.resConfirmed': 'Reservation confirmed'", "'planner.resConfirmed': 'Booking confirmed'"),
+    ("'planner.noReservations': 'No reservations'", "'planner.noReservations': 'No bookings'"),
+    ("'planner.addFirstReservation': 'Add first reservation'", "'planner.addFirstReservation': 'Add first booking'"),
+    ("'planner.noReservation': 'No reservation'", "'planner.noReservation': 'No booking'"),
+])
+replace(EN + 'inspector.ts', [
+    ("'inspector.confirmedRes': 'Confirmed Reservation'", "'inspector.confirmedRes': 'Confirmed booking'"),
+    ("'inspector.pendingRes': 'Pending Reservation'", "'inspector.pendingRes': 'Pending booking'"),
+    ("'inspector.addRes': 'Reservation'", "'inspector.addRes': 'Booking'"),
+    ("'inspector.editRes': 'Edit Reservation'", "'inspector.editRes': 'Edit booking'"),
+])
+replace(EN + 'reservations.ts', [
+    ("'reservations.emptyHint': 'Add reservations for flights, hotels and more'",
+     "'reservations.emptyHint': 'Add lodging, service bays, entries, rentals and more'"),
+    ("'reservations.add': 'Add Reservation'", "'reservations.add': 'Add booking'"),
+    ("'Tip: Reservations are best created directly from a place to link them with your day plan.'",
+     "'Tip: add a booking from its venue to link it to the day plan.'"),
+    ("'reservations.editTitle': 'Edit Reservation'", "'reservations.editTitle': 'Edit booking'"),
+])
+replace(EN + 'day.ts', [
+    ("'day.accommodation': 'Accommodation'", "'day.accommodation': 'Lodging'"),
+    ("'day.editAccommodation': 'Edit accommodation'", "'day.editAccommodation': 'Edit lodging'"),
+])
+replace(EN + 'mobileSettings.ts', [
+    ("'Hide reservation codes until you tap to reveal them'", "'Hide booking codes until you tap to reveal them'"),
+])
+replace(EN + 'todo.ts', [("'todo.sidebar.tasks': 'Tasks'", "'todo.sidebar.tasks': 'Show'")])
+# Edit Trip: currency and the stock-photo search are hidden (0023); uploading a cover stays.
+replace(EN + 'trip.ts', [
+    ("'trip.settings.editTripHint': 'Title, dates, cover, description and currency.'",
+     "'trip.settings.editTripHint': 'Title, dates, cover and description.'"),
+    ("'trip.form.whenTitle': 'Dates and currency'", "'trip.form.whenTitle': 'Dates and reminders'"),
+    ("'trip.form.whenHint': 'When the trip runs, what it is paid in, and when you are reminded.'",
+     "'trip.form.whenHint': 'When the event runs, and when you are reminded.'"),
+])
+# The dashboard lists only upcoming bookings; a past event's bookings are not "nothing booked".
+replace(EN + 'dashboard.ts', [("'dashboard.upcoming.empty': 'Nothing booked yet.'", "'dashboard.upcoming.empty': 'No upcoming bookings.'")])
 # Phone numbers: RRC works in North America.
 for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):
     replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])

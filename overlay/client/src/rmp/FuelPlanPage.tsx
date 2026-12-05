@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { apiClient } from '../api/client'
 import { keyValues } from './printModel'
-import { DEFAULT_RESERVE_PCT, consumptionMpg, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, volumeGal, type FuelInputs } from './fuel'
+import { DEFAULT_RESERVE_PCT, consumptionMpg, crossCheck, fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric, setNoteValues, volumeGal, type FuelInputs } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { rmpPrintPath } from './PrintPlanButton'
 import { useMemoState } from './memoState'
@@ -181,8 +181,8 @@ export default function FuelPlanPage() {
           : parsed.items.length === 0
             ? <p className="rmp-sub">No schedule yet.</p>
             : <>
-                <FuelSummary plan={plan} jugGal={fromFields(fields).jugGal} notes={crossCheck(keyValues(carNote?.content || ''), plan)} sources={parsed.sources} />
-                <FuelTable plan={plan} />
+                <FuelSummary plan={plan} jugGal={fromFields(fields).jugGal} notes={crossCheck(keyValues(carNote?.content || ''), plan)} sources={parsed.sources} metric={rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')} />
+                <FuelTable plan={plan} metric={rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')} />
               </>}
       </section>
     </div>

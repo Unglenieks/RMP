@@ -103,6 +103,20 @@ export function placeZone(p: Any | null | undefined): string | null {
   try { return tzlookup(Number(p.lat), Number(p.lng)) } catch { return null }
 }
 
+/** The clock change in a zone during a day (rally day: noon to next noon), as the crew should read it on paper
+ *  ("clocks go back 1 h tonight: EDT → EST"), or '' (field test 4: Charlevoix's Saturday night). */
+export function zoneChange(zone: string, date: string): string {
+  const name = (iso: string) => {
+    try {
+      return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(iso)).find(x => x.type === 'timeZoneName')?.value || ''
+    } catch { return '' }
+  }
+  const next = new Date(`${date}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 1)
+  const a = name(`${date}T17:00:00Z`), b = name(next.toISOString())
+  if (!a || !b || a === b) return ''
+  return /S?T$/.test(a) && /DT$/.test(a) ? `clocks go back 1 h tonight: ${a} → ${b}` : `clocks go forward 1 h tonight: ${a} → ${b}`
+}
+
 /** "CT", "ET", "MT", "PT"… for a zone on a date: the short name a crew reads on paper. */
 export function zoneShort(zone: string, date: string): string {
   try {
