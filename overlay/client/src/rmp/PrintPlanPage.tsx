@@ -66,13 +66,16 @@ export default function PrintPlanPage() {
   // Kept across remounts (see memoState): a print preview can remount the page.
   const [b, setB] = useMemoState<Any | null>(`print:${id}:bundle`, null)
   const [notes, setNotes] = useMemoState<Any[]>(`print:${id}:notes`, [])
+  const [notesState, setNotesState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [err, setErr] = useState<string | null>(null)
   const [weather, setWeather] = useMemoState<Record<string, Any>>(`print:${id}:weather`, {})
   const [etas, setEtas] = useMemoState<Record<string, { svc?: Eta; lodge?: Eta }>>(`print:${id}:etas`, {})
 
   useEffect(() => {
     tripsApi.bundle(id!).then(setB).catch(e => setErr(String(e?.message || e)))
-    apiClient.get(`/trips/${id}/collab/notes`).then(r => setNotes(r.data?.notes || [])).catch(() => setNotes([]))
+    // Contacts, Car and Fuel come from these notes: Print waits for them (Panel FT2 R1, Sol 9).
+    setNotesState('loading')
+    apiClient.get(`/trips/${id}/collab/notes`).then(r => { setNotes(r.data?.notes || []); setNotesState('ready') }).catch(() => setNotesState('error'))
   }, [id])
 
   const model = useMemo(() => {
@@ -188,7 +191,7 @@ export default function PrintPlanPage() {
   return (
     <div className="rmp-print">
       <div className="rmp-toolbar no-print">
-        <button onClick={printWhenReady}>Print / Save as PDF</button>
+        <button onClick={printWhenReady} disabled={notesState !== 'ready'}>{notesState === 'ready' ? 'Print / Save as PDF' : notesState === 'loading' ? 'Loading contacts and fuel…' : 'Contacts and fuel did not load: reload to print'}</button>
         <label>Revision <input value={rev} placeholder="REV 01-01"
           onChange={e => { const p = new URLSearchParams(params); p.set('rev', e.target.value); try { localStorage.setItem(revKey, e.target.value) } catch { /* private window */ } setParams(p, { replace: true }) }} /></label>
         <label><input type="checkbox" checked={mine}
@@ -285,7 +288,7 @@ export default function PrintPlanPage() {
           <div key={t} className="rmp-keep">
             <h3>{t}</h3>
             <table className="rmp-table">
-              <thead><tr><th>Place</th><th>Address / phone</th><th>Hours</th><th>To service</th><th>To lodging</th></tr></thead>
+              <thead><tr><th>Place</th><th>Address / phone</th><th>Hours</th><th>To service</th><th>To {model.lodging ? String(model.lodging.name).split(' · ').pop() : 'lodging'}</th></tr></thead>
               <tbody>{model.resources.filter(p => p.rmpType === t).map(p => (
                 <tr key={p.id}>
                   <td><b>{p.name}</b>{placeNotes(p) && <div className="rmp-sub">{placeNotes(p)}</div>}</td>

@@ -71,6 +71,23 @@ index efc3ef4..824f2d1 100644
              </div>
            )}
          </div>
+diff --git a/client/src/components/Planner/bookings/useBookingActions.tsx b/client/src/components/Planner/bookings/useBookingActions.tsx
+index ee3a232..84d20a0 100644
+--- a/client/src/components/Planner/bookings/useBookingActions.tsx
++++ b/client/src/components/Planner/bookings/useBookingActions.tsx
+@@ -23,7 +23,11 @@ export function useBookingActions(tripId: number, onDelete: (id: number) => unkn
+     useReservationDelete(onDelete, () => toast.error(t('reservations.toast.deleteError')), beforeDelete)
+ 
+   const toggleStatus = (r: Reservation) => {
+-    toggleReservationStatus(tripId, r.id).catch(() => toast.error(t('reservations.toast.updateError')))
++    // RMP: a one-tap change says what it did; a confirmed booking flipped to pending went unnoticed (field test 2, F3).
++    const next = r.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')
++    toggleReservationStatus(tripId, r.id)
++      .then(() => toast.success(`${r.title || 'Booking'}: ${next}. Tap the dot again to undo.`))
++      .catch(() => toast.error(t('reservations.toast.updateError')))
+   }
+ 
+   const confirmDialog = (
 diff --git a/client/src/components/Planner/placeGoogleMaps.test.ts b/client/src/components/Planner/placeGoogleMaps.test.ts
 index 7048d66..f8f5639 100644
 --- a/client/src/components/Planner/placeGoogleMaps.test.ts
@@ -99,6 +116,29 @@ index 34d6839..78c32b2 100644
  
    // No Google identifier of any kind. Coordinates alone drop a pin on a spot
    // with no name attached, which is what #1278 reported: the map opens, but not
+diff --git a/client/src/components/Todo/TodoListPanel.tsx b/client/src/components/Todo/TodoListPanel.tsx
+index 01302dc..57d75dd 100644
+--- a/client/src/components/Todo/TodoListPanel.tsx
++++ b/client/src/components/Todo/TodoListPanel.tsx
+@@ -15,6 +15,7 @@ import TodoTaskFields from './TodoTaskFields'
+ import { usePluginViewContributions, PluginCardFooter } from '../Plugins/PluginContributions'
+ import EmptyState from '../shared/EmptyState'
+ import NameDialog from '../shared/NameDialog'
++import { RmpUntickAll } from '../../rmp/untickAll'
+ import { DialogButton, DialogFooter, DialogHeader, DialogShell, DialogTile, FooterSpacer, NEUTRAL_TINT } from '../shared/DialogShell'
+ 
+ /** The card the list and the detail pane sit in, the packing list's category card. */
+@@ -207,6 +208,10 @@ export default function TodoListPanel({ tripId, items, addItemSignal = 0 }: { tr
+             {filtered.length}
+           </span>
+           <span style={{ flex: 1 }} />
++          {canEdit && typeof filter === 'string' && categories.includes(filter) && (
++            <RmpUntickAll done={items.filter(i => i.category === filter && i.checked)}
++              onUntick={ids => ids.reduce((p, id) => p.then(() => toggleTodoItem(tripId, id, false)), Promise.resolve() as Promise<unknown>)} />
++          )}
+           {/* Sort order: priority or due date, neither means the manual order */}
+           <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
+             <button type="button" aria-pressed={sortByPrio} title={t('todo.priority')} onClick={() => toggleSort('priority')} style={sortSegment(sortByPrio)}>
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 index 7b4d292..c1925dc 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
@@ -259,6 +299,59 @@ index c58d9e0..c695d3d 100644
                    {canEditDays && !isTourPlace && place.lat != null && place.lng != null && (
                      // In or out of that day's route (#2532); the icon says which it is.
                      <button
+diff --git a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+index 338a61b..72fea4e 100644
+--- a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+@@ -311,20 +311,26 @@ function AccessSection({ m, ask }: { m: Members; ask: Ask }) {
+ function GuestRow({ guest, m, ask }: { guest: Members['guests'][number]; m: Members; ask: Ask }) {
+   const { t } = useTranslation();
+   if (m.renamingGuestId === guest.id) {
++    // RMP: the rename has its own Save beside it, so it can't be mistaken for the add field below (field test 2, F2).
+     return (
+-      <input
+-        autoFocus
+-        value={m.renameValue}
+-        maxLength={50}
+-        aria-label={t('common.rename')}
+-        onChange={(e) => m.setRenameValue(e.target.value)}
+-        onKeyDown={(e) => {
+-          if (e.key === 'Enter') void m.commitRename(guest.id);
+-          if (e.key === 'Escape') m.cancelRename();
+-        }}
+-        onBlur={() => void m.commitRename(guest.id)}
+-        className={FIELD}
+-      />
++      <div className="flex gap-2" data-rmp-rename>
++        <input
++          autoFocus
++          value={m.renameValue}
++          maxLength={50}
++          aria-label={t('common.rename')}
++          onChange={(e) => m.setRenameValue(e.target.value)}
++          onKeyDown={(e) => {
++            if (e.key === 'Enter') void m.commitRename(guest.id);
++            if (e.key === 'Escape') m.cancelRename();
++          }}
++          onBlur={() => void m.commitRename(guest.id)}
++          className={FIELD}
++        />
++        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void m.commitRename(guest.id)} aria-label={t('common.save')} className={ROUND_PRIMARY}>
++          <Check size={15} strokeWidth={2.2} />
++        </button>
++      </div>
+     );
+   }
+   return (
+@@ -371,7 +377,7 @@ function GuestsSection({ m, ask }: { m: Members; ask: Ask }) {
+       {m.guests.map((guest) => (
+         <GuestRow key={guest.id} guest={guest} m={m} ask={ask} />
+       ))}
+-      {m.isCurrentOwner && (
++      {m.isCurrentOwner && m.renamingGuestId == null && (
+         <div className="flex gap-2">
+           <input
+             value={m.newGuestName}
 diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
 index 3766ae7..7f64a33 100644
 --- a/client/src/pages/SharedTripPage.tsx
@@ -280,6 +373,24 @@ index 3766ae7..7f64a33 100644
          </div>
        </main>
  
+diff --git a/client/src/pages/sharedTrip/SharedChrome.tsx b/client/src/pages/sharedTrip/SharedChrome.tsx
+index 664ce52..a4ada03 100644
+--- a/client/src/pages/sharedTrip/SharedChrome.tsx
++++ b/client/src/pages/sharedTrip/SharedChrome.tsx
+@@ -36,8 +36,11 @@ export function SharedTopBar({ title, locale, langOpen, onLangOpenChange }: TopB
+   return (
+     <header className="border-b border-edge-faint bg-surface-elevated">
+       <div className={`${PAGE_WIDTH} flex h-14 items-center gap-3`}>
+-        <img src="/icons/icon-dark.svg" alt="RMP" className="sm:hidden" style={{ height: 22, width: 22 }} />
+-        <img src="/logo-dark.svg" alt="RMP" className="hidden sm:block" style={{ height: 26 }} />
++        {/* RMP: the light logo on a dark header (field test 2, L11). */}
++        <img src="/icons/icon-dark.svg" alt="RMP" className="sm:hidden dark:hidden" style={{ height: 22, width: 22 }} />
++        <img src="/icons/icon-white.svg" alt="RMP" className="hidden dark:block dark:sm:hidden" style={{ height: 22, width: 22 }} />
++        <img src="/logo-dark.svg" alt="RMP" className="hidden sm:block dark:sm:hidden" style={{ height: 26 }} />
++        <img src="/logo-light.svg" alt="RMP" className="hidden dark:sm:block" style={{ height: 26 }} />
+         <span className="hidden text-content-faint sm:inline">/</span>
+         <span className="hidden min-w-0 truncate font-medium text-content-muted sm:inline" style={fs(14, 'body')}>{title}</span>
+         <div className="ms-auto flex flex-none items-center gap-2">
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
 index 1c123f8..fb6bc8a 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
@@ -342,6 +453,87 @@ index 8323bba..dc3b2fd 100644
          reservationRepo.list(tripId).catch(() => ({ reservations: [] as Reservation[] })),
          fileRepo.list(tripId).catch(() => ({ files: [] as TripFile[] })),
          isEffectivelyOnline()
+diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
+index 3b04fb4..6b47b0d 100644
+--- a/server/src/nest/calendar/calendar.service.ts
++++ b/server/src/nest/calendar/calendar.service.ts
+@@ -19,6 +19,7 @@ import { ReservationsService } from '../reservations/reservations.service';
+ import { buildVTimezone, isValidTimeZone } from './calendar-timezones.helpers';
+ import { InjectRepository } from '@mikro-orm/nestjs';
+ import { Injectable } from '@nestjs/common';
++import { rmpBookingTypeLabel } from '@trek/shared';
+ import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
+ 
+ /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
+@@ -41,6 +42,8 @@ export interface TripCalendar {
+ export interface TripCalendarOptions {
+   /** The all-day summary per day with untimed stops or notes ("Day 1", ...). On unless set to false (#2602). */
+   dayEvents?: boolean;
++  /** RMP: the token feed anyone with the link can read leaves booking references out (Panel FT2 R1, Sol 11). */
++  rmpPublic?: boolean;
+ }
+ 
+ /** The options a calendar request asks for: `days=0` leaves out the per-day summaries. */
+@@ -723,7 +726,7 @@ export class CalendarService {
+           ev += `SUMMARY:${esc([r.title, route].filter(Boolean).join(': '))}\r\n`;
+           const legLines = [
+             leg.label,
+-            leg.confirmation ? `Confirmation: ${leg.confirmation}` : null,
++            leg.confirmation && !options.rmpPublic ? `Confirmation: ${leg.confirmation}` : null,
+             `Leg ${i + 1} of ${legs.length}`,
+           ]
+             .filter(Boolean)
+@@ -756,8 +759,8 @@ export class CalendarService {
+     // it (#2068).
+     function describeReservation(r: any): string {
+       const meta = decodeJson(RESERVATION_METADATA, r.metadata, `reservation ${r.id}`);
+-      let desc = r.type ? `Type: ${r.type}` : '';
+-      if (r.confirmation_number) desc += `\nConfirmation: ${r.confirmation_number}`;
++      let desc = r.type ? `Type: ${rmpBookingTypeLabel(r.type)}` : '';
++      if (r.confirmation_number && !options.rmpPublic) desc += `\nConfirmation: ${r.confirmation_number}`;
+       if (meta.airline) desc += `\nAirline: ${meta.airline}`;
+       if (meta.flight_number) desc += `\nFlight: ${meta.flight_number}`;
+       if (Array.isArray(meta.legs) && meta.legs.length > 1) {
+@@ -768,7 +771,7 @@ export class CalendarService {
+         // the gate it is that code the airline asks for, not the booking's. No
+         // leg reference, no extra line, so an existing feed stays byte-identical.
+         for (const leg of meta.legs as { from?: string; to?: string; confirmation_number?: string }[]) {
+-          if (!leg.confirmation_number) continue;
++          if (!leg.confirmation_number || options.rmpPublic) continue;
+           const segment = [leg.from, leg.to].filter(Boolean).join('-');
+           desc += `\nConfirmation${segment ? ` ${segment}` : ''}: ${leg.confirmation_number}`;
+         }
+@@ -860,7 +863,7 @@ export class CalendarService {
+         marker('checkin', stay.start_date, stay.check_in, `Check-in: ${name}`, stay.check_in_end);
+       }
+       if (isDate(checkOutDate) && isTime(stay.check_out)) {
+-        marker('checkout', checkOutDate, stay.check_out, `Check-out: ${name}`);
++        marker('checkout', checkOutDate, stay.check_out, `Check-out by: ${name}`); // RMP: the lodging's deadline, not the crew's row
+       }
+     }
+ 
+diff --git a/server/src/nest/feeds/feeds.controller.ts b/server/src/nest/feeds/feeds.controller.ts
+index 5b033cf..b19ac04 100644
+--- a/server/src/nest/feeds/feeds.controller.ts
++++ b/server/src/nest/feeds/feeds.controller.ts
+@@ -43,7 +43,7 @@ export class FeedsPublicController {
+     @Query() query: TripCalendarQueryDto,
+     @Res() res: Response,
+   ): Promise<void> {
+-    const result = await this.feeds.buildTripIcs(token, calendarOptionsFromQuery(query));
++    const result = await this.feeds.buildTripIcs(token, { ...calendarOptionsFromQuery(query), rmpPublic: true });
+     if (!result) {
+       res.status(404).json({ error: 'Feed not found' });
+       return;
+@@ -61,7 +61,7 @@ export class FeedsPublicController {
+     @Query() query: TripCalendarQueryDto,
+     @Res() res: Response,
+   ): Promise<void> {
+-    const result = await this.feeds.buildUserIcs(token, calendarOptionsFromQuery(query));
++    const result = await this.feeds.buildUserIcs(token, { ...calendarOptionsFromQuery(query), rmpPublic: true });
+     if (!result) {
+       res.status(404).json({ error: 'Feed not found' });
+       return;
 diff --git a/server/src/nest/share/share.module.ts b/server/src/nest/share/share.module.ts
 index d6c17cf..6cfe8da 100644
 --- a/server/src/nest/share/share.module.ts

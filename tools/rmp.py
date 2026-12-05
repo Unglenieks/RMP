@@ -299,6 +299,8 @@ def cmd_import(api: Api, args) -> None:
             if ids(bk.get('who')):
                 api.call('PUT', f"/trips/{tid}/reservations/{res['id']}/travelers", {'user_ids': ids(bk.get('who'))})
 
+    # A booking after midnight (a 00:30 pickup) belongs to the evening before, as `check --fix` files it.
+    refile_bookings(api, tid, misfiled_bookings(api.call('GET', f'/trips/{tid}/bundle')))
     for cat, items in plan.get('checklists', {}).items():
         for it in items:
             api.call('POST', f'/trips/{tid}/todo', {'name': it, 'category': cat})
@@ -855,16 +857,20 @@ def rally_day_of(rt: str, id_of: dict) -> int | None:
     return id_of.get(when)
 
 
+def refile_bookings(api: Api, tid: int, bad: list[dict]) -> None:
+    """File each booking under its rally day (a 00:30 pickup under the evening before) and its end day."""
+    for r in bad:
+        api.call('PUT', f"/trips/{tid}/reservations/{r['id']}",
+                 {'reservation_time': r['reservation_time'], 'reservation_end_time': r.get('reservation_end_time'),
+                  'day_id': r['_rally_day'], **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {})})
+
+
 def cmd_check(api: Api, args) -> None:
     t = find_trip(api, args.trip)
     b = api.call('GET', f"/trips/{t['id']}/bundle")
     bad = misfiled_bookings(b)
     if bad and args.fix:
-        for r in bad:
-            # Re-saving the times without a day lets the server file it under its own date (and end date).
-            api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}",
-                     {'reservation_time': r['reservation_time'], 'reservation_end_time': r.get('reservation_end_time'),
-                      'day_id': r['_rally_day'], **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {})})
+        refile_bookings(api, t['id'], bad)
         b = api.call('GET', f"/trips/{t['id']}/bundle")
         print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
         bad = misfiled_bookings(b)

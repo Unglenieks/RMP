@@ -20,3 +20,13 @@ export function rmpPublicName(name: string | null | undefined): string {
   const n = String(name || '').trim()
   return /^guest-[0-9a-f-]{8,}$/i.test(n) ? '' : n
 }
+
+/** A booking's type in the app's words, for the calendar feed (TREK writes its ids: "tour", "hotel"). */
+const TYPE_LABELS: Record<string, string> = {
+  hotel: 'Lodging', tour: 'Entry, permits & tickets', event: 'Event', car: 'Car', parking: 'Parking', other: 'Other',
+  flight: 'Flight', train: 'Train', bus: 'Bus', ferry: 'Ferry', restaurant: 'Restaurant', taxi: 'Taxi',
+}
+export function rmpBookingTypeLabel(type: string | null | undefined): string {
+  const t = String(type || '')
+  return TYPE_LABELS[t] ?? t
+}

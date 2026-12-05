@@ -33,6 +33,7 @@
 .rmp-box { font-size:14px; }
 .rmp-toolbar { max-width:7.5in; margin:0 auto 16px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; font-size:13px; }
 .rmp-toolbar button { background:#1676d6; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+.rmp-toolbar button:disabled { background:#8a96a8; cursor:wait; }
 .rmp-toolbar input:not([type]) { border:1px solid #cbd5e0; border-radius:6px; padding:4px 8px; width:9em; margin-left:6px; color:#0b1220; background:#fff; }
 .rmp-toolbar a { color:#1676d6; }
 .rmp-warn { color:#b42318; font-weight:600; font-size:11px; }

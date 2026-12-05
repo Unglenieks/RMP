@@ -50,6 +50,8 @@ titles={n["title"].lower() for n in b.get("notes",[])}
 people=[p for rows in d.get("assignments",{}).values() for a in rows for p in a.get("rmp_people") or []]
 assert {"car","fuel"} <= titles, titles
 assert people and not any(p.startswith("guest-") for p in people), people[:5]' || fail "crew brief"
+# the token feed (anyone with the link) carries no booking references; check-outs read as the lodging's deadline
+curl -sf "$feed" | python3 -c 'import sys; t=sys.stdin.read().replace("\r\n ",""); sys.exit(1 if "Confirmation" in t or "VRBO-DEMO" in t else 0)' || fail "booking reference in the public feed"
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}") || fail "calendar feed"
 grep -q 'PRODID:-//RMP//' <<<"$ics" || fail "calendar PRODID"
 grep -q 'DTSTART;TZID=America/Detroit:20260207T004500' <<<"$ics" || fail "after-midnight row not on the next calendar day"
