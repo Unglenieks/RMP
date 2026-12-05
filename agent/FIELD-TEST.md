@@ -39,12 +39,12 @@ Run every step, in this order, so runs compare. Number the screenshots by step (
 | S01 | agent (CLI) | `validate`, `import` the event plan |
 | S02 | admin (web) | Admin → Users → Invite link for the crew chief; register through it with an invented name and an `@fieldtest.local` address; password in `state/` (0600) |
 | S03 | agent (CLI) | `branch --car N --owner <chief>`, then `fill` |
-| S04 | chief (web) | Name the people (Trip settings), put them on rows; fix every ⚙ assumption row |
+| S04 | chief (web) | Name the people (Trip settings), put them on rows, place-less rows included (**Who it's for**); fix every ⚙ assumption row |
 | S05 | chief | Add the bookings (lodging, flights or ferries if any, rental, entry/permits) with people and confirmation numbers; check each lands on the right day |
 | S06 | chief | Contacts note; Car figures on the **Fuel** page; the Fuel schedule from the itinerary's stage and transit table |
 | S07 | chief | Fuel what-if: change tank or consumption, read the result, save |
 | S08 | chief | Checklists: pre-event, every service, post-event, trailer load |
-| S09 | chief | Map: overview and each rally day's route |
+| S09 | chief | Map: overview and each rally day's route. Give the stages their tracks (the organiser's GPX/KML in **Stage track**, or `rmp track --via` from the stage map's roads) and check them against the stage maps and the itinerary's distances |
 | S10 | chief | `Print plan`, revision `REV 01-01`, to a Letter PDF; also at phone width |
 | S11 | chief | Share link; open it signed out, desktop and phone |
 | S12 | chief | Calendar feed: fetch the .ics and check every timed row, booking and zone against the plan |
