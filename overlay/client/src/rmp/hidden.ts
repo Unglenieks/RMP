@@ -36,3 +36,13 @@ export const RMP_ENGLISH_ONLY = true
 
 /** "/" opens the dashboard: TREK's start-destination setting (Atlas, Journey…) points at hidden features. */
 export const RMP_START_DASHBOARD = true
+
+/** Notification events for features RMP hides (flights, chat, journeys, photos, vacation planner, mail import). */
+const HIDDEN_EVENTS = new Set<string>([
+  'flight_departed', 'flight_delayed', 'flight_landed', 'collab_message', 'vacay_invite', 'vacay_share',
+  'collection_invite', 'synology_session_cleared', 'photos_shared', 'wanderer_source_hint', 'version_available',
+  'mail_booking_added', 'mail_booking_pending', 'mail_ingest_paused',
+])
+export function rmpHiddenEvent(eventType: string): boolean {
+  return HIDDEN_EVENTS.has(eventType)
+}

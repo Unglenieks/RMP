@@ -153,6 +153,14 @@ with contextlib.redirect_stdout(io.StringIO()):
     rmp.cmd_fill(api3, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
 check('chief route choice kept', not b['days'][0]['assignments'][1]['route_excluded'], b['days'][0]['assignments'][1])
 
+# 1f. Breakfast after the wake-up when the first row is a hitch, not a departure (Panel FT2 R3, Opus N4).
+b = {'places': [lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-04', 'notes_items': [],
+               'assignments': [stop('07:15', lodge, 'Hitch the trailer'), stop('08:00', lodge, 'Load the last bins')]}]}
+api, res = run(b, {})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+check('breakfast proposed before the first row', 'Breakfast' in rows and rows['Breakfast'] < '07:15', rows)
+
 # 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
 #    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).
 b = {'places': [motel, bridge, home], 'reservations': [],

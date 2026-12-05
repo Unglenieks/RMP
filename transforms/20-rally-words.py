@@ -173,12 +173,17 @@ replace(EN + 'mobileTrip.ts', [("'mobileTrip.newReservation': 'New Reservation'"
 replace(EN + 'dashboard.ts', [
     ("'dashboard.tripTitlePlaceholder': 'e.g. Summer in Japan'", "'dashboard.tripTitlePlaceholder': 'e.g. Sno*Drift 2027 · Car 262'"),
     ("'dashboard.unsplashSearchPlaceholder': 'Search destination photos'", "'dashboard.unsplashSearchPlaceholder': 'Search cover photos'"),
+    ("'dashboard.searchUnsplash': 'Search Unsplash'", "'dashboard.searchUnsplash': 'Search photos'"),
 ])
 replace(EN + 'packing.ts', [
     ("'packing.empty': 'Packing list is empty'", "'packing.empty': 'Trailer load list is empty'"),
     ("'packing.emptyTitle': 'Packing list is empty'", "'packing.emptyTitle': 'Trailer load list is empty'"),
 ])
-replace(EN + 'places.ts', [("'places.addPlace': 'Add Place/Activity'", "'places.addPlace': 'Add venue'")])
+replace(EN + 'places.ts', [
+    ("'places.addPlace': 'Add Place/Activity'", "'places.addPlace': 'Add venue'"),
+    ("'places.addPlaceShort': 'New place'", "'places.addPlaceShort': 'New venue'"),
+    ("'places.openPhotos': 'Show photos'", "'places.openPhotos': 'Venue photos'"),
+])
 replace(EN + 'settings.ts', [
     ("'settings.mapProviderHint': 'Affects Trip Planner and Journey maps. Atlas always uses Leaflet.'", "'settings.mapProviderHint': 'Affects the plan and share maps.'"),
 ])

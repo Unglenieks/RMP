@@ -28,6 +28,27 @@ index 1b46a18..c21e8a0 100644
          </SettingRows>
        </Section>
        }
+diff --git a/client/src/components/Settings/NotificationsTab.tsx b/client/src/components/Settings/NotificationsTab.tsx
+index 9eddfae..a455352 100644
+--- a/client/src/components/Settings/NotificationsTab.tsx
++++ b/client/src/components/Settings/NotificationsTab.tsx
+@@ -11,6 +11,7 @@ import { useNotificationSettings } from './useNotificationSettings'
+ import { Tooltip } from '../shared/Tooltip'
+ import { fs } from '../shared/DialogShell'
+ import { EditorField, GRID_2, INPUT } from '../shared/dialogParts'
++import { rmpHiddenEvent } from '../../rmp/hidden'
+ import { SettingsCard, SettingsHint, StatusPill, SETTINGS_BUTTON, SETTINGS_BUTTON_DANGER, SETTINGS_BUTTON_PRIMARY } from './settingsKit'
+ 
+ export default function NotificationsTab(): React.ReactElement {
+@@ -54,7 +55,7 @@ export default function NotificationsTab(): React.ReactElement {
+           {matrix.event_types.map(eventType => {
+             const implementedForEvent = matrix.implemented_combos[eventType] ?? []
+             const relevantChannels = visibleChannels.filter(ch => implementedForEvent.includes(ch.id))
+-            if (relevantChannels.length === 0) return null
++            if (relevantChannels.length === 0 || rmpHiddenEvent(eventType)) return null // RMP: hidden features' events
+             return (
+               <div key={eventType} className="grid items-center gap-1 px-3.5 py-3" style={{ gridTemplateColumns: columns }}>
+                 <span className="min-w-0 pe-2 font-medium text-content" style={fs(13, 'body')}>
 diff --git a/client/src/components/Todo/TodoListPanel.tsx b/client/src/components/Todo/TodoListPanel.tsx
 index 01302dc..57d75dd 100644
 --- a/client/src/components/Todo/TodoListPanel.tsx
@@ -74,6 +95,27 @@ index 0370d6f..20347a0 100644
    ]
  
    return (
+diff --git a/client/src/mobile/screens/settings/MSettingsNotifications.tsx b/client/src/mobile/screens/settings/MSettingsNotifications.tsx
+index 4b417df..8473887 100644
+--- a/client/src/mobile/screens/settings/MSettingsNotifications.tsx
++++ b/client/src/mobile/screens/settings/MSettingsNotifications.tsx
+@@ -6,6 +6,7 @@ import { MSetCard, MSetEyebrow, MSetInput, MSetButton, MSetHint } from './MSetti
+ import MChip from '../../components/MChip'
+ import MWebPushCard from './MWebPushCard'
+ import { EVENT_LABEL_KEYS, channelLabel, isLockedCell } from '../../../components/Settings/notificationLabels'
++import { rmpHiddenEvent } from '../../../rmp/hidden'
+ import { MASKED, useNotificationSettings } from '../../../components/Settings/useNotificationSettings'
+ 
+ /**
+@@ -123,7 +124,7 @@ export default function MSettingsNotifications() {
+           {matrix.event_types.map((eventType, i) => {
+             const implementedForEvent = matrix.implemented_combos[eventType] ?? []
+             const relevantChannels = visibleChannels.filter((ch) => implementedForEvent.includes(ch.id))
+-            if (relevantChannels.length === 0) return null
++            if (relevantChannels.length === 0 || rmpHiddenEvent(eventType)) return null // RMP: hidden features' events
+             return (
+               <div key={eventType} className={`py-[10px] ${i > 0 ? 'border-t border-[color:var(--m-rowbr)]' : ''}`}>
+                 <div className="mb-[7px] text-[0.78125rem] font-bold text-m-ink">
 diff --git a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
 index 338a61b..72fea4e 100644
 --- a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx

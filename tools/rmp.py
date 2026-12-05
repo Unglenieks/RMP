@@ -744,12 +744,14 @@ def cmd_fill(api: Api, args) -> None:
                 # service, a tow, a booked flight) are the plan, and a meal on top of one is noise.
                 w, step = meal.get('window_minutes', 60), gap['step']
                 tries = sorted({rally(at) + k for k in range(-w, w + 1, step)}, key=lambda t: abs(t - rally(at)))
-                slot = next((t for t in tries if span[0] <= t <= span[1] and free(t)
+                # Breakfast may come before the day's first row, from the wake-up on (Panel FT2 R3, Opus N4).
+                lo = min(span[0], rally(wake_at[d['id']])) if not meal.get('time') else span[0]
+                slot = next((t for t in tries if lo <= t <= span[1] and free(t)
                              and not any(s0 < t < e0 for s0, e0 in team_drives)), None)
                 if slot is None:
                     continue
                 at = slot % 1440
-            if span[0] <= rally(at) <= span[1]:
+            if (min(span[0], rally(wake_at[d['id']])) if not meal.get('time') else span[0]) <= rally(at) <= span[1]:
                 plan[d['id']].append((at, meal['text']))
         if rules['drive_legs']['enabled']:
             stops = [r for r in rs if r['kind'] == 'stop' and r['place'].get('lat') is not None]
@@ -974,6 +976,19 @@ def cmd_check(api: Api, args) -> None:
     if bad and args.fix:
         refile_bookings(api, t['id'], bad)
         b = api.call('GET', f"/trips/{t['id']}/bundle")
+    # A day note in TREK's own day field (plans imported before field test 3) prints but has no editor in the app:
+    # --fix moves it into untimed note rows the chief can edit, once (Panel FT2 R3, Sol).
+    legacy = [d for d in b['days'] if str(d.get('notes') or '').strip()]
+    if legacy and args.fix:
+        for d in legacy:
+            have = {str(n.get('text') or '') for n in d.get('notes_items', [])}
+            for part in note_parts(str(d['notes'])):
+                if part not in have:
+                    api.call('POST', f"/trips/{t['id']}/days/{d['id']}/notes", {'text': part, 'time': None})
+            api.call('PUT', f"/trips/{t['id']}/days/{d['id']}", {'notes': ''})
+        print(f'  moved {len(legacy)} day note(s) into editable rows')
+        b = api.call('GET', f"/trips/{t['id']}/bundle")
+        legacy = [d for d in b['days'] if str(d.get('notes') or '').strip()]
         print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
         bad = misfiled_bookings(b)
     print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
@@ -986,6 +1001,8 @@ def cmd_check(api: Api, args) -> None:
           f"  travelers {sum(len(r.get('travelers', [])) for r in b.get('reservations', []))}"
           f"  participants {sum(len(a.get('participants', [])) for d in b['days'] for a in d.get('assignments', []))}"
           f"  checklist {len(b.get('todoItems', []))}  packing {len(b.get('packingItems', []))}")
+    for d in legacy:
+        print(f"  DAY NOTE: {d['date']} has a day note the app can't edit (rmp check --fix moves it into a row)")
     for r in bad:
         print(f"  WRONG DAY: booking #{r['id']} {r.get('title')!r} is dated {str(r['reservation_time'])[:10]}"
               f" but filed under another day (rmp check --fix)")

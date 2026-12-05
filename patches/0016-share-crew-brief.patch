@@ -111,10 +111,16 @@ index 1c123f8..41fd998 100644
    const facts = transportFacts(r, t('reservations.meta.platform'))
    return (
 diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
-index f9278dd..3b95b4d 100644
+index f9278dd..6e3a1d6 100644
 --- a/client/src/pages/sharedTrip/SharedPlanView.tsx
 +++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
-@@ -68,7 +68,8 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -64,11 +64,13 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+     })
+   }
+   const mapPlaces = selectedDay ? located(dayAssignments) : (data.places || []).filter(p => p?.lat && p?.lng)
+-  const dayLine = located(dayAssignments.filter(a => a.accommodation_id == null))
++  // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
++  const dayLine = located(dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded))
  
    return (
      <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
@@ -124,7 +130,7 @@ index f9278dd..3b95b4d 100644
          <SharedMap
            places={mapPlaces}
            line={dayLine}
-@@ -80,7 +81,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -80,7 +82,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
          />
        </div>
  
@@ -156,7 +162,7 @@ index d6c17cf..3a6c200 100644
    ],
    controllers: [TripShareController, SharedController],
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index 0046621..16f18d4 100644
+index 0046621..df8b115 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -10,6 +10,13 @@ import { Reservations } from '../../db/entities/Reservations.entity';
@@ -183,7 +189,16 @@ index 0046621..16f18d4 100644
    ) {}
  
    /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
-@@ -415,6 +425,13 @@ export class ShareService {
+@@ -390,6 +400,8 @@ export class ShareService {
+             // The shared page shows the booking as its own chip on the day, so it needs
+             // to know which stop is that booking and leave it out of the list.
+             accommodation_id: a.accommodation_id ?? null,
++            // RMP: a side trip taken off the day's route stays off the shared map's line too (Panel FT2 R3, Sol).
++            route_excluded: !!(a as { route_excluded?: unknown }).route_excluded,
+             place: {
+               id: a.place_id,
+               name: a.place_name,
+@@ -415,6 +427,13 @@ export class ShareService {
            });
          }
          assignments = byDay;
@@ -197,7 +212,7 @@ index 0046621..16f18d4 100644
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
-@@ -464,6 +481,25 @@ export class ShareService {
+@@ -464,6 +483,25 @@ export class ShareService {
        }));
  
        accommodations = await this.reservationsRepo.listPublicAccommodationsForShare(tripId);
@@ -223,7 +238,7 @@ index 0046621..16f18d4 100644
      }
  
      // Packing — a public viewer is neither owner nor recipient, so only Common items
-@@ -480,7 +516,9 @@ export class ShareService {
+@@ -480,7 +518,9 @@ export class ShareService {
        : [];
  
      // Collab messages (only if owner chose to share)
@@ -234,7 +249,7 @@ index 0046621..16f18d4 100644
        ? (await this.collabMessages.listPublicForShare(tripId)).map(publicCollabMessage)
        : [];
  
-@@ -533,6 +571,8 @@ export class ShareService {
+@@ -533,6 +573,8 @@ export class ShareService {
        packing,
        budget,
        collab: collabMessages,
