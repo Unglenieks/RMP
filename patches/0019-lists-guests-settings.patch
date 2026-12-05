@@ -52,18 +52,10 @@ index 01302dc..57d75dd 100644
            <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
              <button type="button" aria-pressed={sortByPrio} title={t('todo.priority')} onClick={() => toggleSort('priority')} style={sortSegment(sortByPrio)}>
 diff --git a/client/src/mobile/screens/settings/MSettingsGeneral.tsx b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
-index 0370d6f..ae150ad 100644
+index 0370d6f..20347a0 100644
 --- a/client/src/mobile/screens/settings/MSettingsGeneral.tsx
 +++ b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
-@@ -16,6 +16,7 @@ import MHintLabel from '../../components/MHintLabel'
- import { preferredNavAppOptions } from '../../../components/Planner/placeNavigation'
- import DemoLock from '../../../components/Demo/DemoLock'
- import { useDemoAccountLock } from '../../../components/Demo/useDemoLock'
-+import { rmpHidden } from '../../../rmp/hidden'
- import { rmpHidden } from '../../../rmp/hidden' // RMP
- 
- /**
-@@ -92,13 +93,14 @@ export default function MSettingsGeneral() {
+@@ -92,13 +92,14 @@ export default function MSettingsGeneral() {
        on: !!settings.blur_booking_codes,
        value: (on) => on,
      },
