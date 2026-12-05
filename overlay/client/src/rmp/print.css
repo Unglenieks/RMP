@@ -19,6 +19,7 @@
 .rmp-table td { border-bottom:1px solid #cbd5e0; padding:4px 6px; vertical-align:top; }
 .rmp-table tr:nth-child(even) td { background:#f2f5f9; }
 .rmp-kv td:first-child { width:40%; font-weight:600; }
+.rmp-fuelsum td:nth-child(odd) { font-weight:600; width:22%; }
 .rmp-time { font-variant-numeric: tabular-nums; font-weight:700; white-space:nowrap; }
 .rmp-schedule td:nth-child(1) { width:0.95in; }
 .rmp-schedule td { padding:3px 6px; }
