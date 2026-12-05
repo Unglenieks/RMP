@@ -193,7 +193,7 @@ export default function FuelPlanPage() {
         <h3>Schedule</h3>
         <p className="rmp-sub no-print">
           One line per item in running order: <code>Stage: SS1 name, {FIELDS === FIELDS_METRIC ? '19.0 km' : 'miles'}</code>, <code>Transit: from → to, {FIELDS === FIELDS_METRIC ? '22.9 km' : 'miles'}</code>,{' '}
-          <code>Fuel: place</code> (adds what the next stretch needs plus the reserve), <code>Fuel: place, full</code> or <code>Fuel: place, splash 5</code>.
+          <code>Fuel: place</code> (adds what the next stretch needs plus the reserve), <code>Fuel: place, full</code> or <code>Fuel: place, splash {FIELDS === FIELDS_METRIC ? '20 L' : '5 gal'}</code>.
           Copy distances from the supps itinerary. Mark one you had to estimate with <code>~</code> (<code>Transit: HQ → SS1, ~14 km</code>) and say where they come from in a <code># Source: …</code> line; both print. A refuel the supps require at a place you don't know yet: <code>Fuel: Leg B refuel, unknown</code> (counted as no fuel).
         </p>
         <textarea className="rmp-fuel-schedule no-print" rows={Math.min(24, Math.max(8, schedule.split('\n').length + 1))}

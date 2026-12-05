@@ -1024,9 +1024,13 @@ def cmd_fill(api: Api, args) -> None:
         arr_utc = rally(y['t']) - zone_offset(zy, date, rally(y['t']))
         dep_utc = arr_utc - total
         local = dep_utc + utc_offset_at(zx, date, dep_utc)  # an instant has one offset; a clock time may have two
-        # A departure within an hour of a clock change may name a clock time that happens twice (or never).
-        near = zone_offset(zx, date, local - 60) != zone_offset(zx, date, local + 60)
-        return local, near
+        # Is this clock time ambiguous that night (it happens twice when the clocks go back)? Then a timed row can't
+        # say which one is meant (Panel FT3 R4, Sol: the feed reads the first 01:30, an hour early).
+        offs = {utc_offset_at(zx, date, dep_utc - 180), utc_offset_at(zx, date, dep_utc + 180)}
+        ambiguous = len(offs) > 1 and sum(1 for o in offs if utc_offset_at(zx, date, local - o) == o) > 1
+        # Which of the two: the first is still on summer time (the larger offset).
+        which = ('first' if utc_offset_at(zx, date, dep_utc) == max(offs) else 'second') if ambiguous else None
+        return local, which
 
     # Each end on its own zone at its own dated clock; an end whose zone isn't known takes the other end's.
     def zshift(x, y, date, tx, ty):
@@ -1073,6 +1077,21 @@ def cmd_fill(api: Api, args) -> None:
 
         # Busy for these people: a row for others doesn't block their meal; a row with nobody on it blocks everyone
         # (Panel FT3 R2, Astra: the free half of a split crew got no dinner).
+        # Between two competitive rows of the same people (TC, SS, service in/out, parc) they are in the event, not
+        # free for a meal (Panel FT3 R4, Opus R4-1: the drivers got lunch between SS5 and Service 2).
+        _comp_text = re.compile(rules['drive_legs'].get('skip_text', r'$^'), re.I)
+        _comp_cats = {c.lower() for c in rules['drive_legs'].get('skip_categories', [])}
+        def _competitive(r) -> bool:
+            p_ = r.get('place') or {}
+            cat = str(p_.get('category_name') or (p_.get('category') or {}).get('name') or '').lower()
+            return cat in _comp_cats or bool(_comp_text.search(r['text']))
+        for k_, r1 in enumerate(rs):
+            if not r1['who']:
+                continue
+            r2 = next((q for q in rs[k_ + 1:] if q['who'] & r1['who']), None)
+            if r2 is not None and _competitive(r1) and _competitive(r2):
+                busy.append((rally(r1['t']), rally(r2['t']), r1['who'] & r2['who']))
+
         def free(t: int, who: set | None = None) -> bool:
             return not any(t - gap['before'] <= e and s <= t + gap['after'] and (not who or not w or (w & who))
                            for s, e, w in busy)
@@ -1186,21 +1205,31 @@ def cmd_fill(api: Api, args) -> None:
                 return cat in comp_cats or bool(comp_text.search(r['text']))
             # Each stop pairs with the next stop of its own people: person 2's appointment between person 1's two
             # stops doesn't hide person 1's drive (Panel FT3 R3, Sol). A stop with nobody named pairs with the next one.
-            def crew_next(k):
-                x = stops[k]
-                return next((z for z in stops[k + 1:] if not x['who'] or not z['who'] or x['who'] & z['who']), None)
-            pairs = [(stops[k], crew_next(k)) for k in range(len(stops))]
-            for x, y in [(p, q) for p, q in pairs if q is not None]:
+            # From a stop two people share, each goes on to their own next stop; people going to the same one share
+            # the leg (Panel FT3 R4, Astra: the motel leg was lost to the shop leg).
+            legs_from = []
+            for k, x in enumerate(stops):
+                if not x['who']:
+                    z = next((z for z in stops[k + 1:]), None)
+                    if z is not None:
+                        legs_from.append((x, z, set(z['who'])))
+                    continue
+                to: dict[int, tuple] = {}
+                for person in sorted(x['who']):
+                    z = next((z for z in stops[k + 1:] if person in z['who']), None)
+                    if z is not None:
+                        to.setdefault(id(z), (z, set()))[1].add(person)
+                legs_from += [(x, z, people) for z, people in to.values()]
+            for x, y, crew in legs_from:
                 if x['place'].get('id') == y['place'].get('id'):
                     continue
                 if competitive(x) or competitive(y):
                     continue  # in competition the time card sets the transits
-                if not x['who'] or not y['who'] or not (x['who'] & y['who']):
+                if not crew:
                     continue  # unknown or different people at each end: nobody we know drives this leg
                 between = [r for r in rs if rally(x['t']) <= rally(r['t']) <= rally(y['t']) and r is not y]
                 # Only a departure for these people (or for everyone) states this leg: person 2's 19:00 airport run is
                 # not person 1's drive to the lodge (Panel FT3 R2, Sol).
-                crew = x['who'] & y['who']
                 stated = [r for r in between if skip_from.search(r['text']) and (not r['who'] or r['who'] & crew)]
                 try:
                     leg = drive(x['place'], y['place'])
@@ -1209,7 +1238,7 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
                     continue
-                factor = rules['drive_legs'].get('tow_factor', 1.0) if towing_at(rally(y['t']) - 1, x['who'] & y['who']) else 1.0
+                factor = rules['drive_legs'].get('tow_factor', 1.0) if towing_at(rally(y['t']) - 1, crew) else 1.0
                 minutes = round(leg[0] * factor / 60)
                 if stated:
                     # The plan already states a departure for this leg: no ⚙ row, but the drive must still fit between
@@ -1238,13 +1267,23 @@ def cmd_fill(api: Api, args) -> None:
                     # A stop with an end time ("Mattawa 10:25–10:55") is left when it ends, not at a computed minute
                     # that strands the crew there (Panel FT3 R1/R2, Opus R1-5).
                     leave = start
+                # Not before their own row on the way ("Lunch at the trailer 12:30" for Wren): they leave after it
+                # (Panel FT3 R4, Opus R4-4).
+                own_notes = [rally(r['t']) for r in between if r['kind'] == 'note' and r['who'] & crew and rally(r['t']) > rally(x['t'])]
+                if own_notes and leave < max(own_notes):
+                    leave = max(own_notes)
                 fmt = rules['drive_legs'].get('text_metric') if metric_plan and rules['drive_legs'].get('text_metric') else rules['drive_legs']['text']
                 text = fmt.format(to=y['place'].get('name', ''), minutes=minutes, miles=f'{leg[1] / 1609.34:.0f}',
                                   km=f'{leg[1] / 1000:.0f}') + (' · towing' if factor != 1.0 else '')
-                plan[d['id']].append((leave % 1440, text))
-                who_of[(d['id'], text)] = x['who'] & y['who']
                 if clock_change:
-                    tight.append(f"{d.get('date')} {hhmm(leave)} {text[:50]!r}: the clocks change within the hour; check which {hhmm(leave)} this is")
+                    # Not written as a timed row: its clock time happens twice tonight. The chief adds it by hand.
+                    tight.append(f"{d.get('date')} {text[:60]!r}: leave at the {clock_change} {hhmm(leave)} ({'before' if clock_change == 'first' else 'after'} the clocks go back); "
+                                 f"not added, because {hhmm(leave)} happens twice tonight. Add it by hand with the zone, e.g. '(CST)'")
+                    continue
+                plan[d['id']].append((leave % 1440, text))
+                # By time too: the same drive at 09:10 and at 15:10 is two crews (Panel FT3 R4, Astra).
+                key = (d['id'], text, hhmm(leave % 1440))
+                who_of[key] = who_of.get(key, set()) | crew
     for i, d in enumerate(days):
         rs = rows(d)
         if not rs or has(rs, rules['bed']['match']) or i + 1 >= len(days) or days[i + 1]['id'] not in wake_at:
@@ -1413,15 +1452,17 @@ def misfiled_bookings(b: dict) -> list[dict]:
         r['_clear_end'] = end_dated and r['_rally_end_day'] is None and r.get('end_day_id') is not None
         # A booking dated before or after the trip (an entry paid weeks ahead) belongs to no day: it keeps its date,
         # and one the server snapped to an edge day is taken off it (Panel FT3 R1, Sol; R2, Astra).
+        end_off = r['_rally_end_day'] is not None and r.get('end_day_id') != r['_rally_end_day']
         if r['_rally_day'] is None:
-            if r.get('day_id') is not None or r['_clear_end']:
+            if r.get('day_id') is not None or r['_clear_end'] or end_off:
                 out.append(r)
             continue
         start_bad = r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None
         # A booking inside the trip that sits on no day (a 01:30 pickup the night after the last day, filed before RMP
         # stopped snapping dates) is filed under its rally day (Panel FT3 R3, Opus R3-2).
         start_bad = start_bad or r.get('day_id') is None
-        end_bad = r['_rally_end_day'] is not None and r.get('end_day_id') is not None and r['end_day_id'] != r['_rally_end_day']
+        # Each dated end on its own, a missing link to an in-trip end included (Panel FT3 R4, Sol).
+        end_bad = end_off
         if start_bad or end_bad or r['_clear_end']:
             out.append(r)
     return out

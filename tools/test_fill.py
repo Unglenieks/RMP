@@ -402,7 +402,11 @@ for phrase in ['Hitch the trailer, crew departs towing', 'Hitch trailer in the h
                'Load 141 onto the trailer, depart', 'Leave the shop with the trailer', 'Truck and trailer leave', 'Hook up the trailer',
                'Trailer hooked up, lights checked', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
     check(f'towing: {phrase}', _state(phrase) is True, phrase)
-for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)']:
+for phrase in ['Park the truck and trailer at the hotel', 'Leave the truck and trailer at service; crew walk to HQ']:
+    check(f'parked: {phrase}', _state(phrase) is False, phrase)
+for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)',
+               'Wash the truck and trailer', 'Border: truck and trailer papers ready', 'Brakes and trailer tyres checked',
+               'Unload tools with the trailer ramps', 'Dinner with the trailer crew', 'Passports for all four and the truck and trailer registrations']:
     check(f'no change: {phrase}', _state(phrase) is None, phrase)
 
 # A dinner row for the refuel crew covers them only; the service crew still gets dinner, for its people (Sol, Astra).
@@ -530,7 +534,7 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
               {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
 api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
 lv = [x for x in api.added if 'Leave for Shop' in x['text']]
-check('fall-back departure is 01:30 and flagged', lv and lv[0]['time'] == '01:30' and any('clocks change' in t for t in res.get('too_tight', [])), (lv, res.get('too_tight')))
+check('fall-back departure in the repeated hour is not written, and is reported as the second 01:30', not lv and any('second 01:30' in t for t in res.get('too_tight', [])), (lv, res.get('too_tight')))
 
 # Person 2's appointment between person 1's two stops doesn't hide person 1's drive (Panel FT3 R3, Sol).
 b = {'places': [lodge, shop, motel], 'reservations': [], 'accommodations': [],
@@ -548,6 +552,44 @@ b = {'places': [lodge, motel], 'reservations': [], 'accommodations': [],
 api, res = run(b, {('Lodge', 'Motel'): (660, 6000)})
 legs = [x['text'] for x in api.added if 'Leave for Motel' in x['text']]
 check('trailer left behind mid-leg: not towing', legs and all('towing' not in t for t in legs), legs)
+
+# From a shared stop each person goes on to their own next stop (Panel FT3 R4, Astra).
+b = {'places': [lodge, shop, motel], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [],
+               'assignments': [stop('16:00', lodge, 'At the lodge', who=(1, 2)), stop('18:00', shop, 'Shop', who=(2,)), stop('20:00', motel, 'Motel', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (2400, 30000), ('Lodge', 'Motel'): (3600, 50000)})
+got = {x['text'].split(' (')[0][2:]: x.get('rmp_people') for x in api.added if 'Leave for' in x['text']}
+check('split from a shared stop: both legs, each with its person', got.get('Leave for Shop') == [2] and got.get('Leave for Motel') == [1], got)
+# The same drive at two times for two crews keeps each crew's people (Panel FT3 R4, Astra).
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [],
+               'assignments': [stop('08:00', lodge, 'Lodge', who=(1,)), stop('10:00', shop, 'Shop', who=(1,)),
+                               stop('14:00', lodge, 'Lodge', who=(2,)), stop('16:00', shop, 'Shop', who=(2,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (2400, 30000)})
+got = sorted((x['time'], x.get('rmp_people')) for x in api.added if 'Leave for Shop' in x['text'])
+check('repeated drive keeps each run its own people', got == [('09:10', [1]), ('15:10', [2])], got)
+
+# An October start with a November end that lost its end link gets it back; the start stays on no day (Sol R4).
+_b3 = {'days': [{'id': 1, 'date': '2026-10-31'}, {'id': 2, 'date': '2026-11-01'}],
+       'reservations': [{'id': 8, 'type': 'other', 'reservation_time': '2026-10-20T09:00', 'reservation_end_time': '2026-11-01T10:00', 'day_id': None, 'end_day_id': None}]}
+bad = rmp.misfiled_bookings(_b3)
+_p = _Put(); rmp.refile_bookings(_p, 1, bad)
+check('dated end in the trip with no link is filed; start stays off the plan', _p.puts and _p.puts[0]['day_id'] is None and _p.puts[0].get('end_day_id') == 2, _p.puts)
+
+# No ⚙ meal for the drivers between their competitive controls, even when a crew-only booking spans the day
+# (Panel FT3 R4, Opus R4-1).
+b = {'places': [service, hq], 'accommodations': [],
+     'reservations': [{'id': 90, 'title': 'Service space', 'type': 'parking', 'reservation_time': '2026-10-30T06:30', 'reservation_end_time': '2026-11-01T15:00', 'travelers': [{'user_id': 3}]}],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('07:48', service, 'MTC 0 out', who=(1,)), stop('11:58', hq, 'TC5 SS5 start', who=(1,)), stop('13:12', service, 'Service 2 in', who=(1,)),
+                               stop('13:42', service, 'Service 2 out', who=(1,)), stop('18:04', hq, 'SS11 start', who=(1,)), stop('19:26', hq, 'TC12 refuel', who=(1,)),
+                               stop('20:50', service, 'Drivers eat in Service 4 (dinner)', who=(1,)), stop('07:00', service, 'Service crew in', who=(3,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': [stop('08:00', service, 'Service', who=(1, 3))]}]}
+api, res = run(b, {})
+meals = [(x['time'], x['text'][2:], x.get('rmp_people')) for x in api.added if x['text'][2:] in ('Lunch', 'Dinner')]
+check('no ⚙ meal for drivers between controls', not any(p and 1 in p for _, _, p in meals) and not any(t in ('12:30', '18:30') and not p for t, _, p in meals), meals)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

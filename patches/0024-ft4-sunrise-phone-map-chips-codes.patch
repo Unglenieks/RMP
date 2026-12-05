@@ -143,7 +143,7 @@ index 02287f6..e32f03a 100644
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index f04a6b5..19023be 100644
+index f04a6b5..ea502be 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
 @@ -1,4 +1,5 @@
@@ -152,18 +152,20 @@ index f04a6b5..19023be 100644
  import type { AccommodationTimesMeta, BudgetEntry, CreateAccommodation, CreateReservationData, DatedBudgetEntry, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
  export type { CreateAccommodation, CreateReservationData, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
  import type { ReservationRow, ReservationTraveler } from './reservation-rows';
-@@ -228,11 +229,21 @@ export class ReservationsService {
+@@ -226,13 +227,23 @@ export class ReservationsService {
+     if (!time) return null;
+     const datePart = time.slice(0, 10);
      if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
-     const exact = await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), datePart);
-     if (exact) return exact.id;
-+    // RMP: 00:00-03:59 belongs to the rally day before; the night after the last day is still the last day
-+    // (Panel FT3 R3, Opus R3-2).
++    // RMP: 00:00-03:59 belongs to the rally day before, as everywhere else in RMP (the CLI's check, the sort, the
++    // feed): checked before the civil date, so a 01:30 Sunday pickup is the end of Saturday (Panel FT3 R3/R4).
 +    const hm = /T(\d{2}):(\d{2})/.exec(time);
 +    if (hm && Number(hm[1]) < 4) {
 +      const prev = new Date(`${datePart}T12:00:00Z`); prev.setUTCDate(prev.getUTCDate() - 1);
 +      const night = await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), prev.toISOString().slice(0, 10));
 +      if (night) return night.id;
 +    }
+     const exact = await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), datePart);
+     if (exact) return exact.id;
      // Fallback: clamp to the nearest day in the trip so an imported booking whose
      // exact date has no day row (or sits just outside the span) still lands on a day.
      // Skipped by callers (e.g. resyncReservationDays) that must leave a booking whose
@@ -258,15 +260,27 @@ index 3943224..7255e15 100644
 +  } catch { return null; }
 +}
 diff --git a/server/tests/unit/nest/reservations.service.test.ts b/server/tests/unit/nest/reservations.service.test.ts
-index 10239e1..5138719 100644
+index 10239e1..3be6474 100644
 --- a/server/tests/unit/nest/reservations.service.test.ts
 +++ b/server/tests/unit/nest/reservations.service.test.ts
-@@ -153,10 +153,9 @@ describe('ReservationsService (DI-native, real SQL)', () => {
+@@ -153,10 +153,21 @@ describe('ReservationsService (DI-native, real SQL)', () => {
        const day2 = await findRow(orm, Days, { trip: trip.id, date: '2030-05-02' }) as { id: number };
        const { reservation } = await svc.create(String(trip.id), { title: 'Tour', type: 'tour', reservation_time: '2030-05-02T10:00:00' });
        expect(reservation.day_id).toBe(day2.id);
 -      // Out-of-range time clamps to the nearest day (create path clamps).
 -      const day3 = await findRow(orm, Days, { trip: trip.id, date: '2030-05-03' }) as { id: number };
++      // RMP: 00:00-03:59 is the rally day before, also on the first trip day's own date and the night after the last.
++      const day1 = await findRow(orm, Days, { trip: trip.id, date: '2030-05-01' }) as { id: number };
++      const day3n = await findRow(orm, Days, { trip: trip.id, date: '2030-05-03' }) as { id: number };
++      const { reservation: night } = await svc.create(String(trip.id), { title: 'Night', type: 'tour', reservation_time: '2030-05-03T01:30:00', reservation_end_time: '2030-05-03T03:59:00' });
++      expect(night.day_id).toBe(day2.id);
++      expect(night.end_day_id).toBe(day2.id);
++      const { reservation: four } = await svc.create(String(trip.id), { title: 'Four', type: 'tour', reservation_time: '2030-05-03T04:00:00' });
++      expect(four.day_id).toBe(day3n.id);
++      const { reservation: first } = await svc.create(String(trip.id), { title: 'First', type: 'tour', reservation_time: '2030-05-01T01:30:00' });
++      expect(first.day_id).toBe(day1.id);
++      const { reservation: after } = await svc.create(String(trip.id), { title: 'After', type: 'tour', reservation_time: '2030-05-04T01:30:00' });
++      expect(after.day_id).toBe(day3n.id);
 +      // RMP: an out-of-range date belongs to no day (an entry paid before the event keeps its own date).
        const { reservation: clamped } = await svc.create(String(trip.id), { title: 'Late', type: 'tour', reservation_time: '2030-06-20T10:00:00' });
 -      expect(clamped.day_id).toBe(day3.id);
