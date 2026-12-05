@@ -20,9 +20,15 @@ index 5753c4a..a90f211 100644
    return { provider, own }
  }
 diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
-index efc3ef4..824f2d1 100644
+index efc3ef4..99420ed 100644
 --- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
 +++ b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+@@ -1,4 +1,4 @@
+-import { useId, useRef } from 'react'
++import { useId, useRef, useState } from 'react'
+ import Markdown from 'react-markdown'
+ import remarkGfm from 'remark-gfm'
+ import remarkBreaks from 'remark-breaks'
 @@ -9,9 +9,10 @@ import { noteSurface } from './noteSurface'
  import { markdownLinkComponents } from '../shared/markdownLink'
  import { Tooltip } from '../shared/Tooltip'
@@ -35,11 +41,30 @@ index efc3ef4..824f2d1 100644
  
  interface NoteModalUi {
    mode: 'add' | 'edit'
-@@ -155,18 +156,19 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+@@ -78,7 +79,8 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+   const color = ui.color ?? null
+   const surface = noteSurface(color)
+   const NoteIcon = getNoteIcon(ui.icon)
+-  const canSave = Boolean(ui.text?.trim())
++  const [rmpTimeOk, setRmpTimeOk] = useState(true)
++  const canSave = Boolean(ui.text?.trim()) && rmpTimeOk
+   const bodyLen = ui.time?.length || 0
+ 
+   const header = (
+@@ -95,7 +97,7 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+         placeholder: t('dayplan.noteTitle'),
+         autoFocus: true,
+         required: true,
+-        onKeyDown: e => { if (e.key === 'Enter') saveNote(day) },
++        onKeyDown: e => { if (e.key === 'Enter' && rmpTimeOk) saveNote(day) },
+       }}
+     />
+   )
+@@ -155,18 +157,19 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
  
          {/* Right: what it says. */}
          <div className="flex min-w-0 flex-col gap-3">
-+          <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} />
++          <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} onValidity={setRmpTimeOk} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} />
            <div className="min-w-0">
              <div className="mb-[5px] flex flex-wrap items-center justify-between gap-2">
                <label htmlFor={bodyId} className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteSubtitle')}</label>
@@ -58,7 +83,7 @@ index efc3ef4..824f2d1 100644
                placeholder={t('notes.bodyPlaceholder')}
                className={`${TEXTAREA} resize-y`}
              />
-@@ -176,10 +178,10 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+@@ -176,10 +179,10 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
              </div>
            </div>
  
@@ -153,7 +178,7 @@ index 7b4d292..c1925dc 100644
    const inner = <TravelLine seg={seg} />
    const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
 diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
-index 63c5f29..06784ba 100644
+index 63c5f29..a5d333d 100644
 --- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
 @@ -9,6 +9,7 @@ import { useTripStore } from '../../../../store/tripStore'
@@ -164,11 +189,19 @@ index 63c5f29..06784ba 100644
  import type { TripPlanner } from '../MTripShell'
  
  /** shell.openSheet('note', payload) — omit `note` to create on the day. */
-@@ -187,14 +188,15 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+@@ -40,6 +41,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+   const [iconOpen, setIconOpen] = useState(false)
+   const [title, setTitle] = useState('')
+   const [detail, setDetail] = useState('')
++  const [rmpTimeOk, setRmpTimeOk] = useState(true)
+   const detailRef = useRef<HTMLTextAreaElement | null>(null)
+   const [isSaving, setIsSaving] = useState(false)
+   // Open-time snapshot — the payload disappears with shell.sheet on close, but
+@@ -187,14 +189,15 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
            className={FIELD_CLS}
          />
  
-+        <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} /></div>
++        <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} onValidity={setRmpTimeOk} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} /></div>
          <div className="mb-[6px] mt-3 flex items-center justify-between gap-2">
            <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>
 -          <NoteFormatToolbar textareaRef={detailRef} onChange={setDetail} compact variant="mobile" />
@@ -183,8 +216,17 @@ index 63c5f29..06784ba 100644
            rows={4}
            maxLength={DAY_NOTE_DETAIL_MAX}
            placeholder={t('notes.bodyPlaceholder')}
+@@ -215,7 +218,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+         cancelLabel={t('common.cancel')}
+         onSubmit={handleSubmit}
+         submitLabel={note ? t('common.save') : t('common.add')}
+-        submitDisabled={!title.trim() || isSaving}
++        submitDisabled={!title.trim() || isSaving || !rmpTimeOk}
+       />
+     </MSheet>
+   )
 diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
-index 63573f0..c2d8edf 100644
+index 63573f0..18f02f6 100644
 --- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
 @@ -37,6 +37,7 @@ import { useSettingsStore } from '../../../../store/settingsStore'
@@ -245,7 +287,7 @@ index 63573f0..c2d8edf 100644
            dayNumber={dayNumber}
            onChange={(field, value) => handleChange(field, value)}
            t={t}
-@@ -414,6 +431,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+@@ -414,11 +431,16 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
              onEdit={item => onOpenExpense({ editItem: item })}
            />
          )}
@@ -253,6 +295,17 @@ index 63573f0..c2d8edf 100644
        </FormSheetBody>
  
        <FormSheetFooter
+-        onDelete={sheetPlace ? handleDelete : undefined}
+-        deleteLabel={deleteArmed && sheetPlace && planner.isTourPlace(sheetPlace.id)
++        // RMP: editing one row, the bin removes that row from its day, never the venue and its other rows (Panel FT2 R2).
++        onDelete={sheetPlace ? (sheetAssignmentId && ctxAssignment ? () => {
++          if (!deleteArmed) { setDeleteArmed(true); toast.warning('Tap again to remove this row from its day. The venue and its other rows stay.'); return }
++          void planner.handleRemoveAssignment(ctxAssignment.day_id, sheetAssignmentId); handleClose()
++        } : handleDelete) : undefined}
++        deleteLabel={sheetAssignmentId ? 'Remove this row' : deleteArmed && sheetPlace && planner.isTourPlace(sheetPlace.id)
+           ? t('tours.delete.confirmAction')
+           : t('common.delete')}
+         deleteArmed={deleteArmed}
 diff --git a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
 index c58d9e0..c695d3d 100644
 --- a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
@@ -352,6 +405,31 @@ index 338a61b..72fea4e 100644
          <div className="flex gap-2">
            <input
              value={m.newGuestName}
+diff --git a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+index 1147a8a..893bdb2 100644
+--- a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
++++ b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+@@ -19,6 +19,7 @@ import { PRIORITY_COLOR, PRIORITY_LABEL } from './listsModel'
+ import { TODO_SMART_FILTERS, isTodoOverdue, type TodoSmartFilter } from '../../../../components/Todo/todoListModel'
+ import { useTodoView } from '../../../../components/Todo/useTodoList'
+ import MTaskSheet from './MTaskSheet'
++import { RmpUntickAll } from '../../../../rmp/untickAll'
+ import MarkdownText from '../../../../components/shared/MarkdownText'
+ 
+ /**
+@@ -183,6 +184,12 @@ export default function MTodoListTab({ planner }: { planner: TripPlanner }) {
+           )}
+         </MChipStrip>
+       )}
++      {canEdit && active.kind === 'category' && (
++        <div className="mt-2 flex justify-end">
++          <RmpUntickAll done={items.filter(i => i.category === active.name && i.checked)}
++            onUntick={ids => ids.reduce((p, id) => p.then(() => tripActions.toggleTodoItem(tripId, id, false)), Promise.resolve() as Promise<unknown>)} />
++        </div>
++      )}
+ 
+       {/* ── Task cards (spec §4.7) ── */}
+       {items.length === 0 ? (
 diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
 index 3766ae7..7f64a33 100644
 --- a/client/src/pages/SharedTripPage.tsx
@@ -556,7 +634,7 @@ index d6c17cf..6cfe8da 100644
    ],
    controllers: [TripShareController, SharedController],
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index 0046621..47fcd57 100644
+index 0046621..eb83f51 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -10,6 +10,11 @@ import { Reservations } from '../../db/entities/Reservations.entity';
@@ -594,7 +672,18 @@ index 0046621..47fcd57 100644
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
-@@ -533,6 +547,8 @@ export class ShareService {
+@@ -480,7 +494,9 @@ export class ShareService {
+       : [];
+ 
+     // Collab messages (only if owner chose to share)
+-    const collabMessages = permissions.share_collab
++    // RMP: the chat is hidden, and this permission carries the crew brief instead (below); messages never go out.
++    const rmpChatShared = false as boolean;
++    const collabMessages = rmpChatShared && permissions.share_collab
+       ? (await this.collabMessages.listPublicForShare(tripId)).map(publicCollabMessage)
+       : [];
+ 
+@@ -533,6 +549,8 @@ export class ShareService {
        packing,
        budget,
        collab: collabMessages,

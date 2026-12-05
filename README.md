@@ -69,6 +69,7 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 
 - `tools/smoke.sh IMAGE`: boots the image with throwaway volumes and checks branding, the agent path (import, two branches with people intact, fill idempotent), overnight order, share link, calendar feed, the print and fuel routes and car 262's fuel plan.
 - `node --experimental-strip-types tools/test_fuel.mts`: unit checks of the fuel calculator (no dependencies).
+- `python3 tools/test_fill.py`: offline checks of `fill` (check-out and breakfast before departures, meals on the road, towing per people and across days, idempotency).
 - `tools/shots.py`: desktop and phone screenshots plus the printout PDF at desktop and phone width, for the visual pass; fails if app chrome (the phone bottom bar) shows on the printout or the fuel page.
 - CI (`.forgejo/workflows/ci.yml`) runs prepare → typecheck → build → smoke, by manual dispatch only (runner starts go through Infra admission).
 

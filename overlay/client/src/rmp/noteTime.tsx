@@ -37,14 +37,17 @@ interface Props {
   onChange: (value: string) => void
   inputClassName: string
   label: React.ReactNode
+  /** Told when the typed clock stops or starts reading, so the editor can hold Save (Panel FT2 R2). */
+  onValidity?: (ok: boolean) => void
 }
 
-export function RmpNoteTimeField({ value, onChange, inputClassName, label }: Props) {
+export function RmpNoteTimeField({ value, onChange, inputClassName, label, onValidity }: Props) {
   const id = useId()
   const clock = rmpNoteClock(value)
   const [draft, setDraft] = useState(clock)
   const [bad, setBad] = useState(false)
   useEffect(() => { setDraft(clock); setBad(false) }, [clock])
+  useEffect(() => { onValidity?.(!bad) }, [bad])
 
   const commit = (text: string) => {
     const c = rmpParseClock(text)
@@ -66,7 +69,13 @@ export function RmpNoteTimeField({ value, onChange, inputClassName, label }: Pro
           placeholder="HH:MM"
           value={draft}
           aria-invalid={bad || undefined}
-          onChange={e => { setDraft(e.target.value); if (rmpParseClock(e.target.value) !== null && /:/.test(e.target.value)) commit(e.target.value) }}
+          onChange={e => {
+            const v = e.target.value
+            setDraft(v)
+            const c = rmpParseClock(v)
+            // Valid as typed: written through. Not (yet) a clock: Save waits until it reads or is cleared.
+            if (c !== null && (/:/.test(v) || c === '')) commit(v); else setBad(c === null)
+          }}
           onBlur={e => commit(e.target.value)}
           className={`${inputClassName} tabular-nums`}
           style={{ width: 110, flex: 'none', ...(bad ? { borderColor: 'var(--color-danger, #dc2626)' } : {}) }}

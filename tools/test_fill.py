@@ -1,0 +1,136 @@
+"""Offline checks of `rmp fill` (tools/rmp.py), no instance and no router: python3 tools/test_fill.py
+
+Each case is a small trip bundle; drive times come from a fixed table, and the rows fill would add are compared.
+Cases come from the field tests and the Panel (FT2): check-out and breakfast before a departure, meals on the
+road, towing per people and across days, idempotency.
+"""
+import contextlib
+import io
+import json
+import pathlib
+import sys
+from types import SimpleNamespace
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import rmp  # noqa: E402
+
+AUTO = rmp.AUTO
+
+
+class Fake:
+    """The REST calls fill makes, against one in-memory bundle."""
+
+    def __init__(self, bundle):
+        self.b = bundle
+        self.added: list[dict] = []
+        self.next_id = 1000
+
+    def call(self, method, path, body=None, **_):
+        if method == 'GET':
+            return self.b if path.endswith('/bundle') else [{'id': 1, 'title': 'Test'}]
+        day_id = int(path.split('/days/')[1].split('/')[0]) if '/days/' in path else None
+        day = next(d for d in self.b['days'] if d['id'] == day_id)
+        if method == 'POST':
+            self.next_id += 1
+            day.setdefault('notes_items', []).append({'id': self.next_id, 'text': body['text'], 'time': body['time']})
+            self.added.append(body)
+        if method == 'DELETE':
+            nid = int(path.rsplit('/', 1)[1])
+            day['notes_items'] = [n for n in day['notes_items'] if n['id'] != nid]
+
+
+def run(bundle, drives):
+    rmp.drive = lambda a, b: drives.get((a['name'], b['name']))
+    api = Fake(bundle)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rmp.cmd_fill(api, SimpleNamespace(trip='1', rules=None, allow_partial=False))
+    return api, json.loads(out.getvalue().strip().splitlines()[-1])
+
+
+def auto_rows(bundle, day_id):
+    d = next(d for d in bundle['days'] if d['id'] == day_id)
+    return sorted(((n['time'], n['text'][2:]) for n in d.get('notes_items', []) if n['text'].startswith(AUTO)),
+                  key=lambda r: rmp.rally(rmp.mins(r[0])))
+
+
+def stop(t, place, notes, who=(1,)):
+    return {'assignment_time': t, 'place_id': place['id'], 'place': place, 'notes': notes,
+            'participants': [{'user_id': u} for u in who]}
+
+
+lodge = {'id': 1, 'lat': 45.0, 'lng': -79.0, 'name': 'Lodge'}
+shop = {'id': 2, 'lat': 46.0, 'lng': -79.0, 'name': 'Shop'}
+bridge = {'id': 3, 'lat': 46.501, 'lng': -84.36, 'name': 'Bridge'}
+motel = {'id': 4, 'lat': 46.50, 'lng': -84.35, 'name': 'Motel'}
+home = {'id': 5, 'lat': 46.54, 'lng': -87.39, 'name': 'Home'}
+hq = {'id': 6, 'lat': 45.06, 'lng': -77.85, 'name': 'HQ'}
+hotel = {'id': 7, 'lat': 45.05, 'lng': -77.86, 'name': 'Hotel'}
+service = {'id': 8, 'lat': 45.07, 'lng': -77.84, 'name': 'Service'}
+fails = 0
+
+
+def check(name, cond, detail=''):
+    global fails
+    if not cond:
+        fails += 1
+        print(f'FAIL {name}: {detail}')
+
+
+# 1. A departure fill works out itself bounds check-out (Panel FT2 R2, Astra).
+b = {'places': [lodge, shop], 'reservations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-23', 'notes_items': [],
+               'assignments': [stop('07:00', lodge, 'Load van'), stop('10:00', shop, 'Shop appointment')]}],
+     'accommodations': [{'place_name': 'Lodge', 'start_day_id': 1, 'end_day_id': 1, 'check_out': '11:00'}]}
+api, res = run(b, {('Lodge', 'Shop'): (7200, 140000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+leave = next(t for x, t in rows.items() if x.startswith('Leave for Shop'))
+check('check-out before generated departure', rows.get('Check out: Lodge', '99') < leave, rows)
+
+# 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
+#    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).
+b = {'places': [motel, bridge, home], 'reservations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-23', 'notes_items': [],
+               'assignments': [stop('06:30', motel, 'Wake up'), stop('07:30', bridge, 'Cross the bridge'),
+                               stop('11:00', home, 'Arrive at the shop')]}],
+     'accommodations': [{'place_name': 'Motel', 'start_day_id': 1, 'end_day_id': 1, 'check_out': '11:00'}]}
+api, res = run(b, {('Motel', 'Bridge'): (300, 1500), ('Bridge', 'Home'): (10800, 265000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+leave_b = min(t for x, t in rows.items() if x.startswith('Leave for'))
+check('check-out before leaving', rows.get('Check out: Motel', '99') <= leave_b, rows)
+check('breakfast before leaving', rows.get('Breakfast', '99') <= '07:00', rows)
+check('lunch on the road', 'Lunch' not in rows, rows)
+
+# 3. Towing: the crew hitched yesterday and drops at service; the drivers' hotel→HQ leg is not towed (B3).
+b = {'places': [hotel, hq, service, lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-19', 'notes_items': [],
+               'assignments': [stop('08:00', lodge, 'Hitch the trailer, crew departs towing', who=(1,)),
+                               stop('16:30', service, 'Open trailer to trailer parking', who=(1,)),
+                               stop('18:00', hotel, 'Drivers check in', who=(2,)),
+                               stop('19:00', hq, 'Team dinner', who=(1, 2))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-20', 'notes_items': [],
+               'assignments': [stop('07:00', service, 'Load up for the trip home', who=(1,)),
+                               stop('12:00', lodge, 'Arrive home', who=(1,))]}]}
+api, res = run(b, {('Hotel', 'HQ'): (780, 11000), ('Service', 'Lodge'): (10800, 300000),
+                   ('Lodge', 'Service'): (10800, 300000), ('Service', 'Hotel'): (600, 5000)})
+d1 = [x for _, x in auto_rows(b, 1) if x.startswith('Leave')]
+d2 = [x for _, x in auto_rows(b, 2) if x.startswith('Leave')]
+check('drivers leg not towing', all('towing' not in x for x in d1 if 'HQ' in x), d1)
+check('dropped trailer stays dropped next day', all('towing' not in x for x in d2), d2)
+
+# 3b. Hitched and not dropped: the tow carries into the next day (B3, Monday's 165 mi tow home).
+b = {'places': [lodge, motel, home], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-22', 'notes_items': [],
+               'assignments': [stop('08:00', lodge, 'Crew departs towing', who=(1,)), stop('18:00', motel, 'Overnight', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-23', 'notes_items': [],
+               'assignments': [stop('07:00', motel, 'Wake up', who=(1,)), stop('12:00', home, 'Arrive home', who=(1,))]}]}
+api, res = run(b, {('Lodge', 'Motel'): (21600, 600000), ('Motel', 'Home'): (10800, 265000)})
+d2 = [x for _, x in auto_rows(b, 2) if x.startswith('Leave')]
+check('next-day tow carries', any('towing' in x for x in d2), d2)
+
+# 4. Idempotent: a second run keeps every ⚙ row.
+api2, res2 = run(b, {('Lodge', 'Motel'): (21600, 600000), ('Motel', 'Home'): (10800, 265000)})
+check('idempotent', res2['added'] == 0 and res2['removed'] == 0, res2)
+
+print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
+sys.exit(1 if fails else 0)

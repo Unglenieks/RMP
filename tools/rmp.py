@@ -761,6 +761,22 @@ def cmd_fill(api: Api, args) -> None:
                 if dep is not None and co is not None and rally(co) > dep - 15:
                     co = max(rally(wake_at.get(ed, CUTOFF)), dep - 15) % 1440
                 plan[acc['end_day_id']].append((co, rules['bookings']['check_out'].format(name=name)))
+    # A departure fill itself worked out ("Leave for Shop" at 07:50) bounds that day's breakfast and check-out too:
+    # out of the room and fed before the car leaves (Panel FT2 R2).
+    leave_prefix = rules['drive_legs']['text'].split('{')[0]
+    co_prefix = rules['bookings']['check_out'].split('{')[0]
+    breakfast = next((m['text'] for m in rules['meals'] if not m.get('time')), None)
+    for d in days:
+        items = plan[d['id']]
+        w = rally(wake_at.get(d['id'], CUTOFF))
+        gen = sorted(rally(t) for t, text in items if text.startswith(leave_prefix) and rally(t) >= w)
+        if not gen:
+            continue
+        for k, (t, text) in enumerate(items):
+            if text.startswith(co_prefix) and rally(t) > gen[0] - 15:
+                items[k] = (max(w, gen[0] - 15) % 1440, text)
+            elif breakfast and text == breakfast and rally(t) > gen[0] - 15:
+                items[k] = (max(w, gen[0] - 30) % 1440, text)
     if failures and not args.allow_partial:
         sys.exit('rmp fill: routing failed for ' + '; '.join(failures) +
                  '\nNothing was changed (the existing ⚙ rows stay). Retry later, or pass --allow-partial.')

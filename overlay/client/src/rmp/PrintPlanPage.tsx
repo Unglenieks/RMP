@@ -20,6 +20,9 @@ import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
 
+// One decimal for figures on paper (a converted 26 L/100km is 9.046714… mpg).
+const r1 = (n: number) => Math.round(n * 10) / 10
+
 type Eta = { s: number; m: number } | 'none' | null
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
@@ -234,12 +237,12 @@ export default function PrintPlanPage() {
           ? <>
               <table className="rmp-table rmp-kv"><tbody>
                 {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
-                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${fuelIn.tank} gal` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
+                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${r1(fuelIn.tank)} gal${kv['tank (l)'] ? ` (${kv['tank (l)']} L)` : ''}` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
                 <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
-                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg ?? confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
-                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg ?? confirm(kv['transit mpg'] ?? kv['mpg'])}</td></tr>
+                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg != null ? r1(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}{kv['stage l/100km'] ? ` (${kv['stage l/100km']} L/100km)` : ''}</td></tr>
+                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg != null ? r1(fuelIn.transitMpg) : confirm(kv['transit mpg'] ?? kv['mpg'])}{kv['transit l/100km'] ? ` (${kv['transit l/100km']} L/100km)` : ''}</td></tr>
                 {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{fuelIn.startGal} gal</td></tr>}
-                {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
+                {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{keyLabel(k)}</td><td>{v}</td></tr>)}
               </tbody></table>
               {fuelPlan.missing.length > 0
                 ? <>
@@ -275,7 +278,7 @@ export default function PrintPlanPage() {
           <h2>Fuel plan</h2>
           <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} /></div>
           <FuelTable plan={fuelPlan} />
-          <p className="rmp-sub">Burn at {fuelIn.stageMpg} mpg on stages and {fuelIn.transitMpg} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
+          <p className="rmp-sub">Burn at {r1(fuelIn.stageMpg ?? 0)} mpg on stages and {r1(fuelIn.transitMpg ?? 0)} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
         </section>
       )}
 
@@ -401,7 +404,10 @@ export function publicDescription(d?: string | null): string {
   return String(d || '').replace(/\n*\s*Car \S+ plan, branched from trip #\d+[^\n]*/g, '').trim()
 }
 
-const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'reserve', 'reserve %', 'reserve (%)', 'mpg', 'fuel economy', 'stage mpg', 'transit mpg', 'start fuel', 'start fuel (gal)', 'stage miles', 'transit miles']
+const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'tank (l)', 'reserve', 'reserve %', 'reserve (%)', 'mpg', 'fuel economy', 'stage mpg', 'transit mpg',
+  'stage l/100km', 'stage l/100 km', 'transit l/100km', 'transit l/100 km', 'l/100km', 'l/100 km', 'start fuel', 'start fuel (gal)', 'start fuel (l)', 'stage miles', 'transit miles']
+/** A Car-note key as written on a car sheet: "jug (l)" → "Jug (L)", "stage km" → "Stage km". */
+const keyLabel = (k: string) => (k[0].toUpperCase() + k.slice(1)).replace(/\(l\)/g, '(L)').replace(/\bl\/100 ?km\b/g, 'L/100km')
 
 /** A Car-note value that is not a number yet ("(confirm for car 262)") prints as written, or "confirm". */
 function confirm(v?: string): string {
