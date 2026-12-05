@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
+import { useTranslation } from '../i18n'
 import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
   isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType,
@@ -54,7 +55,12 @@ export default function PrintPlanPage() {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
   const mine = params.get('mine') === '1'
-  const rev = params.get('rev') || ''
+  // The revision is remembered per plan on this device, so a reprint keeps its REV mark (field test 2, F9).
+  const revKey = `rmp:print-rev:${id}`
+  const rev = params.get('rev') ?? (() => { try { return localStorage.getItem(revKey) || '' } catch { return '' } })()
+  const { t } = useTranslation()
+  // Booking types in the app's words ("Entry, permits & tickets", "Accommodation"), not TREK's ids (B7).
+  const typeLabel = (type: string) => { const k = `reservations.type.${type}`; const v = t(k); return v && v !== k ? v : type }
   const me = useAuthStore(s => s.user)
   // Kept across remounts (see memoState): a print preview can remount the page.
   const [b, setB] = useMemoState<Any | null>(`print:${id}:bundle`, null)
@@ -183,7 +189,7 @@ export default function PrintPlanPage() {
       <div className="rmp-toolbar no-print">
         <button onClick={printWhenReady}>Print / Save as PDF</button>
         <label>Revision <input value={rev} placeholder="REV 01-01"
-          onChange={e => { const p = new URLSearchParams(params); if (e.target.value) p.set('rev', e.target.value); else p.delete('rev'); setParams(p, { replace: true }) }} /></label>
+          onChange={e => { const p = new URLSearchParams(params); p.set('rev', e.target.value); try { localStorage.setItem(revKey, e.target.value) } catch { /* private window */ } setParams(p, { replace: true }) }} /></label>
         <label><input type="checkbox" checked={mine}
           onChange={e => { const p = new URLSearchParams(params); if (e.target.checked) p.set('mine', '1'); else p.delete('mine'); setParams(p, { replace: true }) }} /> Only my rows</label>
         <a href={`/trips/${id}`}>Back to plan</a>
@@ -263,7 +269,7 @@ export default function PrintPlanPage() {
         <section className="rmp-page">
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
-          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} /></div>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} /></div>
           <FuelTable plan={fuelPlan} />
           <p className="rmp-sub">Burn at {fuelIn.stageMpg} mpg on stages and {fuelIn.transitMpg} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
         </section>
@@ -358,7 +364,7 @@ export default function PrintPlanPage() {
               : fmtWhen(r.reservation_end_time)
             return (
               <tr key={r.id}>
-                <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{r.type}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
+                <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
                 <td>{inDate}</td><td>{outDate}</td>
                 <td>{r.accommodation_name || r.location || r.place_name}</td>
                 <td>{r.confirmation_number}</td>

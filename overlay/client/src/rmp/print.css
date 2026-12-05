@@ -67,3 +67,22 @@ html:has(.rmp-print), body:has(.rmp-print), #root:has(.rmp-print) { background:#
    of the paper: print preview lays the page out at phone width, which brought the bottom bar onto every sheet. */
 body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
 @media print { body:has(.rmp-print) .fixed:not(.rmp-print .fixed), body:has(.rmp-print) nav { display:none !important; } }
+/* Phone screens (field test 2, B11): the paper layout fits the width instead of scrolling sideways; wide tables
+   scroll inside themselves. Print keeps the Letter rules above. */
+@media screen and (max-width: 640px) {
+  .rmp-print { padding:12px; overflow-x:hidden; }
+  .rmp-page, .rmp-toolbar { max-width:100%; }
+  .rmp-cover-logo { width:80%; }
+  .rmp-table { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .rmp-schedule td:nth-child(2), .rmp-schedule td:nth-child(4) { width:auto; }
+  .rmp-check ul { columns:1; }
+}
+/* The Fuel page on screen follows a dark app (L12); printed, it is paper. */
+@media screen { :root.dark .rmp-fuelpage { background:#0f1623; color:#e5e9f0; }
+  :root.dark .rmp-fuelpage .rmp-sub, :root.dark .rmp-fuelpage .rmp-lede { color:#a7b0c0; }
+  :root.dark .rmp-fuelpage h2 { border-color:#e5e9f0; }
+  :root.dark .rmp-fuelpage .rmp-runhead-right, :root.dark .rmp-fuelpage .rmp-tag { color:#e5e9f0; border-color:#e5e9f0; }
+  :root.dark .rmp-fuelpage .rmp-table td { border-color:#2a3446; }
+  :root.dark .rmp-fuelpage .rmp-table tr:nth-child(even) td { background:#161f2f; }
+  :root.dark .rmp-fuelpage .rmp-runhead img { filter:invert(1); }
+  :root.dark .rmp-fuelpage .rmp-warn { color:#ff8a80; } }

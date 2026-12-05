@@ -32,7 +32,8 @@ export function rmpPersonName(p: Any, names: Map<number, string>): string {
 
 /** Initials of the name before any "· role" ("Casey Holm · Rear & tires" → "CH"); "?" when unknown. */
 export function rmpInitials(p: Any, names: Map<number, string>): string {
-  const n = rmpPersonName(p, names).split('·')[0].trim()
+  // "Driver (client)" is "D", not "D(" (field test 2, L10).
+  const n = rmpPersonName(p, names).split('·')[0].replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}\s'-]/gu, ' ').trim()
   if (!n) return '?'
   const words = n.split(/\s+/).filter(Boolean)
   return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase()

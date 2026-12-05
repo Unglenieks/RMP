@@ -1,0 +1,365 @@
+diff --git a/client/src/components/Map/valhallaRoute.ts b/client/src/components/Map/valhallaRoute.ts
+index 5753c4a..a90f211 100644
+--- a/client/src/components/Map/valhallaRoute.ts
++++ b/client/src/components/Map/valhallaRoute.ts
+@@ -11,6 +11,7 @@ import { useSettingsStore } from '../../store/settingsStore'
+ import { decodePolyline } from './transitGeometry'
+ import { ferrySpansOf, type ValhallaManeuver } from './valhallaFerries'
+ import { haversineKm } from '../../utils/geo'
++import { RMP_TREK_SERVICES } from '../../rmp/config'
+ import type { Waypoint, SnappedWaypoint, RouteAvoidClass } from '../../types'
+ 
+ /**
+@@ -242,7 +243,7 @@ function currentProvider(ignoreRest = false): { provider: ValhallaProvider | nul
+     provider: settings.routing_valhalla_provider,
+     valhallaUrl: own,
+     routingUrl: settings.routing_base_url,
+-    trekAvailable: ignoreRest || Date.now() >= relayRestingUntil,
++    trekAvailable: RMP_TREK_SERVICES && (ignoreRest || Date.now() >= relayRestingUntil),
+   })
+   return { provider, own }
+ }
+diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+index efc3ef4..81e11b3 100644
+--- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
++++ b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+@@ -9,9 +9,10 @@ import { noteSurface } from './noteSurface'
+ import { markdownLinkComponents } from '../shared/markdownLink'
+ import { Tooltip } from '../shared/Tooltip'
+ import { DeleteButton, DialogButton, DialogFooter, DialogHeader, DialogShell, DialogTile, FooterSpacer, NEUTRAL_TINT, fs } from '../shared/DialogShell'
+-import { EditorField, TEXTAREA } from '../shared/dialogParts'
++import { EditorField, INPUT, TEXTAREA } from '../shared/dialogParts'
+ import { EYEBROW } from './bookings/bookingParts'
+ import { tintOf } from './planParts'
++import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../rmp/noteTime'
+ 
+ interface NoteModalUi {
+   mode: 'add' | 'edit'
+@@ -155,18 +156,19 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+ 
+         {/* Right: what it says. */}
+         <div className="flex min-w-0 flex-col gap-3">
++          <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} />
+           <div className="min-w-0">
+             <div className="mb-[5px] flex flex-wrap items-center justify-between gap-2">
+               <label htmlFor={bodyId} className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteSubtitle')}</label>
+-              <NoteFormatToolbar textareaRef={bodyRef} onChange={v => patch({ time: v })} compact />
++              <NoteFormatToolbar textareaRef={bodyRef} onChange={v => patch({ time: rmpJoinNote(rmpNoteClock(ui.time), v) })} compact />
+             </div>
+             <textarea
+               id={bodyId}
+               ref={bodyRef}
+-              value={ui.time}
++              value={rmpNoteDetail(ui.time)}
+               maxLength={DAY_NOTE_DETAIL_MAX}
+               rows={6}
+-              onChange={e => patch({ time: e.target.value })}
++              onChange={e => patch({ time: rmpJoinNote(rmpNoteClock(ui.time), e.target.value) })}
+               placeholder={t('notes.bodyPlaceholder')}
+               className={`${TEXTAREA} resize-y`}
+             />
+diff --git a/client/src/components/Planner/placeGoogleMaps.test.ts b/client/src/components/Planner/placeGoogleMaps.test.ts
+index 7048d66..f8f5639 100644
+--- a/client/src/components/Planner/placeGoogleMaps.test.ts
++++ b/client/src/components/Planner/placeGoogleMaps.test.ts
+@@ -27,7 +27,8 @@ describe('getGoogleMapsUrlForPlace', () => {
+   it('FE-PLACE-GMAPS-005: searches by name and address when Google knows the place by neither id', () => {
+     // #1278: coordinates alone open a nameless pin rather than the place, and
+     // Google documents query=PLACE_NAME,ADDRESS for precisely this case.
+-    const url = getGoogleMapsUrlForPlace({ ...base, address: 'Champ de Mars, 75007 Paris' })
++    // RMP: only without a stored position; a rally venue's coordinates win (field test 2, B5).
++    const url = getGoogleMapsUrlForPlace({ ...base, lat: null, lng: null, address: 'Champ de Mars, 75007 Paris' } as any)
+     expect(url).toBe('https://www.google.com/maps/search/?api=1&query=Eiffel%20Tower%2C%20Champ%20de%20Mars%2C%2075007%20Paris')
+   })
+ 
+diff --git a/client/src/components/Planner/placeGoogleMaps.ts b/client/src/components/Planner/placeGoogleMaps.ts
+index 34d6839..78c32b2 100644
+--- a/client/src/components/Planner/placeGoogleMaps.ts
++++ b/client/src/components/Planner/placeGoogleMaps.ts
+@@ -14,6 +14,9 @@ export function getGoogleMapsUrlForPlace(place: PlaceLike | null | undefined, de
+     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}&query_place_id=${encodeURIComponent(placeId)}`
+   }
+   if (detailsUrl) return detailsUrl
++  // RMP: rally venues are named for the crew ("Stages · Old Detlor / Old Hastings", a private cottage, a GPS-only
++  // service park), so Google can't find them by name; the stored position is the place (field test 2, B5).
++  if (place.lat != null && place.lng != null) return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`
+ 
+   // No Google identifier of any kind. Coordinates alone drop a pin on a spot
+   // with no name attached, which is what #1278 reported: the map opens, but not
+diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+index 63c5f29..06784ba 100644
+--- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+@@ -9,6 +9,7 @@ import { useTripStore } from '../../../../store/tripStore'
+ import { dayNoteDraft, writeDayNote } from '../../../../hooks/useDayNotes'
+ import { Eyebrow, FIELD_AREA_CLS, FIELD_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader } from './PlSheetChrome'
+ import type { DayNote } from '../../../../types'
++import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../../../rmp/noteTime'
+ import type { TripPlanner } from '../MTripShell'
+ 
+ /** shell.openSheet('note', payload) — omit `note` to create on the day. */
+@@ -187,14 +188,15 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+           className={FIELD_CLS}
+         />
+ 
++        <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} /></div>
+         <div className="mb-[6px] mt-3 flex items-center justify-between gap-2">
+           <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>
+-          <NoteFormatToolbar textareaRef={detailRef} onChange={setDetail} compact variant="mobile" />
++          <NoteFormatToolbar textareaRef={detailRef} onChange={v => setDetail(rmpJoinNote(rmpNoteClock(detail), v))} compact variant="mobile" />
+         </div>
+         <textarea
+           ref={detailRef}
+-          value={detail}
+-          onChange={e => setDetail(e.target.value)}
++          value={rmpNoteDetail(detail)}
++          onChange={e => setDetail(rmpJoinNote(rmpNoteClock(detail), e.target.value))}
+           rows={4}
+           maxLength={DAY_NOTE_DETAIL_MAX}
+           placeholder={t('notes.bodyPlaceholder')}
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+index 63573f0..2861f71 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+@@ -37,6 +37,7 @@ import { useSettingsStore } from '../../../../store/settingsStore'
+ import { useSharedImportStore } from '../../../../native/sharedFiles'
+ import type { Assignment, AssignmentsMap, Place } from '../../../../types'
+ import type { TripPlanner } from '../MTripShell'
++import { RmpRowHead, RmpVenueFold } from '../../../../rmp/rowContext'
+ import { useLocationBias } from '../../../../hooks/useLocationBias'
+ 
+ export interface MPlaceEditSheetProps {
+@@ -264,6 +265,22 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+       />
+ 
+       <FormSheetBody onPaste={handlePaste}>
++        {sheetPlace && sheetAssignmentId && (
++          <RmpRowHead day={planner.days.find(d => d.id === ctxAssignment?.day_id)}
++            rowsHere={(storedAssignments[String(ctxAssignment?.day_id)] || []).filter(a => a.place?.id === sheetPlace.id).length}
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={FIELD_CLS}>
++            <PlTimeFields
++              planner={planner}
++              startTime={form.place_time}
++              endTime={form.end_time}
++              onChange={handleChange}
++              assignmentId={sheetAssignmentId}
++              dayAssignments={dayAssignments}
++              hasTimeError={hasTimeError}
++            />
++          </RmpRowHead>
++        )}
++        <RmpVenueFold folded={!!(sheetPlace && sheetAssignmentId)} name={form.name}>
+         <PlPlaceSearch
+           planner={planner}
+           locationBias={locationBias}
+@@ -345,9 +362,10 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+         <Eyebrow className="mb-[5px] mt-3 uppercase">{t('places.formCategory')}</Eyebrow>
+         <PlCategoryPicker planner={planner} value={form.category_id} onChange={id => handleChange('category_id', id)} />
+         <PlTagPicker tags={tagField} t={t} />
++        </RmpVenueFold>
+ 
+-        {/* Times live per day-assignment, only editable when one is in context (#2163). */}
+-        {sheetPlace && sheetAssignmentId && (
++        {/* Times live per day-assignment, only editable when one is in context (#2163). RMP: shown at the top. */}
++        {false && sheetPlace && sheetAssignmentId && (
+           <PlTimeFields
+             planner={planner}
+             startTime={form.place_time}
+@@ -364,7 +382,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+         <PlPlaceTexts
+           description={form.description}
+           notes={form.notes}
+-          dayNotes={sheetPlace && sheetAssignmentId ? (form.assignment_notes ?? '') : null}
++          dayNotes={null /* RMP: the row text is at the top (RmpRowHead) */}
+           dayNumber={dayNumber}
+           onChange={(field, value) => handleChange(field, value)}
+           t={t}
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
+index c58d9e0..c695d3d 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
+@@ -31,6 +31,8 @@ import type { Assignment, Day, Reservation, TripMember } from '../../../../types
+ import PlacePhotoGallery from '../../../../components/Planner/PlacePhotoGallery'
+ import { ActionCircle, Eyebrow, INNER_CLS } from './MTripSheetUi'
+ import { FormSheetBody } from './PlSheetChrome'
++import { RmpRowCard, rmpVisitLabel } from '../../../../rmp/rowContext'
++import { rmpHidden } from '../../../../rmp/hidden'
+ import { PlTagChips } from './PlTags'
+ 
+ /**
+@@ -289,6 +291,7 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+           </div>
+ 
+           <FormSheetBody>
++            <RmpRowCard assignment={assignmentInDay} day={planner.days.find(d => d.id === assignmentInDay?.day_id)} tripId={planner.tripId} />
+             {place.phone && (
+               <a href={`tel:${place.phone}`} className="mt-3 flex items-center gap-[7px] text-[0.78125rem] font-medium">
+                 <Phone size={13} strokeWidth={2} className="flex-none text-m-muted" />
+@@ -297,9 +300,9 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+             )}
+ 
+             {/* Collaborative rating (#1435) — tap a star to cast/clear your vote. */}
+-            <div className={`mt-[10px] rounded-[14px] px-3 py-[10px] ${INNER_CLS}`}>
++            {!rmpHidden('place:rating') && <div className={`mt-[10px] rounded-[14px] px-3 py-[10px] ${INNER_CLS}`}>
+               <PlaceRating ratings={place.ratings ?? []} ratingAvg={place.rating_avg} onRate={isTourPlace ? undefined : handleRate} size={18} />
+-            </div>
++            </div>}
+ 
+             {place.description && (
+               <div className={`mt-[10px] rounded-[14px] px-3 py-[10px] ${INNER_CLS}`}>
+@@ -375,10 +378,10 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+                       aria-expanded={moving?.assignment.id === assignment.id}
+                       className="flex items-center gap-1"
+                     >
+-                      {dayLabel(day)}
++                      {rmpVisitLabel(day, assignment, dayLabel(day))}
+                       <ArrowLeftRight size={10} strokeWidth={2.4} aria-hidden="true" className="text-m-muted" />
+                     </button>
+-                  ) : dayLabel(day)}
++                  ) : rmpVisitLabel(day, assignment, dayLabel(day))}
+                   {canEditDays && !isTourPlace && place.lat != null && place.lng != null && (
+                     // In or out of that day's route (#2532); the icon says which it is.
+                     <button
+diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
+index 3766ae7..7f64a33 100644
+--- a/client/src/pages/SharedTripPage.tsx
++++ b/client/src/pages/SharedTripPage.tsx
+@@ -14,6 +14,7 @@ import {
+ } from './sharedTrip/SharedChrome';
+ import { SharedPlanView } from './sharedTrip/SharedPlanView';
+ import { SharedBookingsView } from './sharedTrip/SharedBookingsView';
++import { RmpSharedBrief } from '../rmp/SharedBrief';
+ import { SharedChatView, SharedCostsView, SharedPackingView } from './sharedTrip/SharedListsViews';
+ 
+ export default function SharedTripPage() {
+@@ -88,7 +89,7 @@ export default function SharedTripPage() {
+               convert={convert}
+             />
+           )}
+-          {activeTab === 'collab' && <SharedChatView messages={data.collab || []} />}
++          {activeTab === 'collab' && (data.rmp_brief ? <RmpSharedBrief brief={data.rmp_brief} /> : <SharedChatView messages={data.collab || []} />)}
+         </div>
+       </main>
+ 
+diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
+index 1c123f8..fb6bc8a 100644
+--- a/client/src/pages/sharedTrip/SharedDayCard.tsx
++++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
+@@ -16,6 +16,7 @@ import { formatTime, splitReservationDateTime } from '../../utils/formatters'
+ import { safeHexColor } from '../../utils/safeColor'
+ import { SharedPlaceDetails, type SharedPlaceLike } from './SharedPlaceDetails'
+ import { spanLabelKey, transportFacts, type SharedTransport } from './sharedTripModel'
++import { rmpSharedRowNotes } from '../../rmp/SharedBrief'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ const DAY_HEAD_SELECTED = 'color-mix(in srgb, var(--accent) 12%, transparent)'
+@@ -101,7 +102,7 @@ export function SharedDayCard(p: SharedDayCardProps) {
+                 <PlaceRow
+                   key={`p-${item.data.id}`}
+                   place={item.data.place}
+-                  notes={item.data.notes}
++                  notes={rmpSharedRowNotes(item.data.notes, (item.data as { rmp_people?: string[] }).rmp_people)}
+                   number={p.stopNumber[item.data.id]}
+                   category={p.categories.find(c => c.id === item.data.place.category_id) ?? item.data.place.category ?? null}
+                 />
+diff --git a/client/src/store/slices/budgetSlice.ts b/client/src/store/slices/budgetSlice.ts
+index 0cb5b68..858ec43 100644
+--- a/client/src/store/slices/budgetSlice.ts
++++ b/client/src/store/slices/budgetSlice.ts
+@@ -6,6 +6,7 @@ import type { BudgetCreateItemRequest, BudgetFallbackFx, BudgetFreezeRatesRespon
+ import { getApiErrorMessage } from '../../types'
+ import { withFallbackFx } from '../../hooks/useExchangeRates'
+ import { notify } from '../notify'
++import { RMP_HIDDEN_TABS } from '../../rmp/hidden'
+ import { orderBudgetByCategories } from './budgetOrder'
+ 
+ type SetState = StoreApi<TripStoreState>['setState']
+@@ -34,6 +35,7 @@ function openTripCurrency(get: GetState, tripId: number | string): string | null
+ 
+ export const createBudgetSlice = (set: SetState, get: GetState): BudgetSlice => ({
+   loadBudgetItems: async (tripId) => {
++    if (RMP_HIDDEN_TABS.includes('finanzplan')) return  // RMP: Costs is hidden and its addon off (no 503 per trip open)
+     try {
+       const data = await budgetRepo.list(tripId)
+       set({ budgetItems: data.items })
+diff --git a/server/src/nest/share/share.module.ts b/server/src/nest/share/share.module.ts
+index d6c17cf..6cfe8da 100644
+--- a/server/src/nest/share/share.module.ts
++++ b/server/src/nest/share/share.module.ts
+@@ -19,6 +19,8 @@ import { TripShareController, SharedController } from './share.controller';
+ import { ShareMcp } from './share.mcp';
+ import { ShareService } from './share.service';
+ import { MikroOrmModule } from '@mikro-orm/nestjs';
++import { CollabNotes } from '../../db/entities/CollabNotes.entity';
++import { AssignmentParticipants } from '../../db/entities/AssignmentParticipants.entity';
+ import { Module } from '@nestjs/common';
+ 
+ // `MikroOrmModule.forFeature([Reservations, ...])` registers every repository
+@@ -49,6 +51,7 @@ import { Module } from '@nestjs/common';
+       PackingItems,
+       BudgetItems,
+       CollabMessages,
++      CollabNotes, AssignmentParticipants, // RMP crew brief
+     ]),
+   ],
+   controllers: [TripShareController, SharedController],
+diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
+index 0046621..47fcd57 100644
+--- a/server/src/nest/share/share.service.ts
++++ b/server/src/nest/share/share.service.ts
+@@ -10,6 +10,11 @@ import { Reservations } from '../../db/entities/Reservations.entity';
+ import { ShareTokens } from '../../db/entities/ShareTokens.entity';
+ import { Trips } from '../../db/entities/Trips.entity';
+ import type { BudgetItemsRepository } from '../../db/repositories/BudgetItems.repository';
++import { CollabNotes } from '../../db/entities/CollabNotes.entity';
++import { AssignmentParticipants } from '../../db/entities/AssignmentParticipants.entity';
++import type { CollabNotesRepository } from '../../db/repositories/CollabNotes.repository';
++import type { AssignmentParticipantsRepository } from '../../db/repositories/AssignmentParticipants.repository';
++import { rmpBriefNotes, rmpPublicName } from '@trek/shared';
+ import type { CollabMessagesRepository } from '../../db/repositories/CollabMessages.repository';
+ import type { DayAssignmentsRepository } from '../../db/repositories/DayAssignments.repository';
+ import type { DayNotesRepository } from '../../db/repositories/DayNotes.repository';
+@@ -217,6 +222,8 @@ export class ShareService {
+     @InjectRepository(BudgetItems) private readonly budgetItems: BudgetItemsRepository,
+     @InjectRepository(CollabMessages) private readonly collabMessages: CollabMessagesRepository,
+     private readonly addons: AddonsService,
++    @InjectRepository(CollabNotes) private readonly rmpNotes: CollabNotesRepository,
++    @InjectRepository(AssignmentParticipants) private readonly rmpParticipants: AssignmentParticipantsRepository,
+   ) {}
+ 
+   /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
+@@ -415,6 +422,13 @@ export class ShareService {
+           });
+         }
+         assignments = byDay;
++        // RMP crew brief: each row's people by name, only when the owner shared the brief.
++        if (permissions.share_collab) {
++          const names = await Promise.all(allAssignments.map(async (a) =>
++            [a.id, (await this.rmpParticipants.listWithDisplayName(a.id)).map((p) => rmpPublicName(p.username)).filter(Boolean)] as const));
++          const byId = new Map<number, string[]>(names);
++          for (const list of Object.values(byDay)) for (const x of list) x.rmp_people = byId.get(x.id) ?? [];
++        }
+ 
+         const allNotes = await this.dayNotes.listByDayIds(dayIds);
+         const notesByDay: Record<number, PublicDayNote[]> = {};
+@@ -533,6 +547,8 @@ export class ShareService {
+       packing,
+       budget,
+       collab: collabMessages,
++      // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).
++      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))) } : null,
+     };
+   }
+ 
+diff --git a/shared/src/index.ts b/shared/src/index.ts
+index 9c6f3de..8ffe42e 100644
+--- a/shared/src/index.ts
++++ b/shared/src/index.ts
+@@ -56,6 +56,7 @@ export * from './day/day.schema';
+ export * from './day/note-colors';
+ export * from './day/chrono-order';
+ export * from './rmp/rally'; // RMP
++export * from './rmp/crewBrief'; // RMP
+ export * from './day/stay-bookends';
+ export * from './assignment/assignment.schema';
+ export * from './place/place.schema';

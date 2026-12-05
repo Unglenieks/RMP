@@ -1,0 +1,87 @@
+import { useState } from 'react'
+import { isAfterMidnight } from '@trek/shared'
+import { rmpPersonName, useRmpPeople } from './people'
+
+/**
+ * RMP: on a rally day one venue carries many rows (the service park has eight on Saturday: in, out,
+ * lunch, lights…). TREK's phone sheets are about the venue, so tapping "Service 2 OUT" showed the
+ * service park and its editor opened on the venue's name and address, with the row's own text and
+ * times below the fold: the crew chief moved the wrong control time (field test 2, F1).
+ * These pieces put the row first: which day, which time, what it says, then the venue folded.
+ */
+type Any = Record<string, any>
+
+const clock = (t?: string | null) => {
+  const m = /(\d{1,2}):(\d{2})/.exec(t || '')
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}${isAfterMidnight(t) ? ' +1' : ''}` : ''
+}
+const dayShort = (day: Any) => {
+  if (!day?.date) return day?.title || ''
+  const d = new Date(`${day.date}T12:00:00`)
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+}
+const startOf = (a: Any) => a?.assignment_time ?? a?.place?.place_time ?? null
+const endOf = (a: Any) => a?.assignment_end_time ?? a?.place?.end_time ?? null
+
+/** "Sat, Nov 21 · 11:33 · Restart: SS A4 Old Detlor 2…" for a visit chip. */
+export function rmpVisitLabel(day: Any, a: Any, fallback: string): string {
+  const parts = [dayShort(day) || fallback, clock(startOf(a)), String(a?.notes || '').trim()].filter(Boolean)
+  const s = parts.join(' · ')
+  return s.length > 52 ? `${s.slice(0, 51)}…` : s
+}
+
+/** The tapped row, above the venue's details in the phone place sheet. */
+export function RmpRowCard({ assignment, day, tripId }: { assignment: Any | null | undefined; day: Any | null | undefined; tripId: number | string }) {
+  const names = useRmpPeople(tripId)
+  if (!assignment) return null
+  const start = clock(startOf(assignment)), end = clock(endOf(assignment))
+  const people = (assignment.participants || []).map((p: Any) => rmpPersonName(p, names)).filter(Boolean)
+  return (
+    <div className="mt-3 rounded-[14px] border border-[color:var(--m-rowbr)] px-3 py-[10px]" data-rmp-row>
+      <div className="text-[0.6875rem] font-semibold uppercase tracking-[.08em] text-m-muted">This row · {dayShort(day)}</div>
+      <div className="mt-1 text-[0.875rem] font-semibold">
+        {start && <span className="me-2 tabular-nums">{start}{end ? `–${end}` : ''}</span>}
+        {String(assignment.notes || '').trim() || <span className="text-m-muted">(no text)</span>}
+      </div>
+      {people.length > 0 && <div className="mt-1 text-[0.75rem] text-m-muted">{people.join(', ')}</div>}
+    </div>
+  )
+}
+
+/** Top of the phone place editor when it was opened on a row: the row's day, text and times first. */
+export function RmpRowHead({ day, rowsHere, children, note, onNote, fieldClass }: {
+  day: Any | null | undefined
+  rowsHere: number
+  note: string
+  onNote: (v: string) => void
+  fieldClass: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="mb-3 rounded-[14px] border border-[color:var(--m-rowbr)] px-3 py-[10px]" data-rmp-row-head>
+      <div className="text-[0.6875rem] font-semibold uppercase tracking-[.08em] text-m-muted">
+        Editing one row · {dayShort(day)}{rowsHere > 1 ? ` · this venue has ${rowsHere} rows that day` : ''}
+      </div>
+      <label className="mt-2 block text-[0.6875rem] font-semibold uppercase tracking-[.08em] text-m-muted" htmlFor="rmp-row-text">Row text</label>
+      <textarea id="rmp-row-text" rows={2} value={note} onChange={e => onNote(e.target.value)} className={`${fieldClass} mt-1`} />
+      {children}
+    </div>
+  )
+}
+
+/** The venue's own fields (name, address, search, picture), folded while a row is being edited:
+ *  changing them changes every row at that venue. */
+export function RmpVenueFold({ folded, name, children }: { folded: boolean; name: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  if (!folded) return <>{children}</>
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}
+        className="w-full rounded-[12px] border border-[color:var(--m-rowbr)] px-3 py-2 text-start text-[0.8125rem]">
+        <span className="font-semibold">Venue: {name}</span>
+        <span className="block text-[0.6875rem] text-m-muted">{open ? 'Hide venue details' : 'Change the venue itself (every row there changes)'}</span>
+      </button>
+      {open && <div className="mt-2">{children}</div>}
+    </div>
+  )
+}
