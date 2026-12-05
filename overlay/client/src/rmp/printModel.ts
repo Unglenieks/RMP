@@ -1,5 +1,6 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, zoneFromText } from '@trek/shared'
+import tzlookup from 'tz-lookup'
 
 export type Any = Record<string, any>
 
@@ -93,7 +94,22 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null }
+
+/** The zone of a place (IANA), from its coordinates; null without them. */
+export function placeZone(p: Any | null | undefined): string | null {
+  if (!p || p.lat == null || p.lng == null) return null
+  try { return tzlookup(Number(p.lat), Number(p.lng)) } catch { return null }
+}
+
+/** "CT", "ET", "MT", "PT"… for a zone on a date: the short name a crew reads on paper. */
+export function zoneShort(zone: string, date: string): string {
+  try {
+    const n = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' })
+      .formatToParts(new Date(`${date}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value || ''
+    return n.replace(/^([A-Z])[SD]T$/, '$1T')
+  } catch { return '' }
+}
 
 /** Display names for participant/traveler lists: guests' own usernames are internal ids,
  *  so names come from the trip's member list. Everyone on the trip prints as "All Team". */
@@ -114,6 +130,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
       const what = String(a.notes || '')
       return {
         time: a.assignment_time || place.place_time || null,
+        zone: zoneFromText(what) || placeZone(place),
         end: a.assignment_end_time || null,
         where: place.name || '',
         what: what.replace(/^⚙\s*/, ''),
@@ -127,12 +144,16 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
       const { what, who } = splitWho(String(n.text || ''))
       const detail = minutesOf(n.time) !== null ? timeDetail(n.time) : String(n.time || '').trim()
       const text = what.replace(/^⚙\s*/, '') + (detail ? ` (${detail})` : '')
-      return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙') }
+      return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙'), zone: zoneFromText(String(n.text || '') + ' ' + String(n.time || '')) }
     }),
   ]
   // Untimed rows (a day's note, an untimed award) lead the day instead of trailing after "Bed" (field test 3).
   const key = (r: Row) => (r.time == null ? -1 : rallyKey(r.time))
-  return rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
+  const sorted = rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
+  // A row without a place or written zone is where the crew is: the zone of the row before it (as the feed does).
+  let last: string | null = sorted.find(r => r.zone)?.zone ?? null
+  for (const r of sorted) { if (r.zone) last = r.zone; else r.zone = last }
+  return sorted
 }
 
 /** "Key: value" lines of a note (the Car note), keys lower-cased. */

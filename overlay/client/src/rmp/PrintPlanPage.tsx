@@ -9,7 +9,7 @@ import { useAuthStore } from '../store/authStore'
 import { useTranslation } from '../i18n'
 import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
-  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType,
+  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneShort,
 } from './printModel'
 import { crossCheck, fuelInputs, parseFuelSchedule, planFuel } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
@@ -107,7 +107,9 @@ export default function PrintPlanPage() {
     const enRoute = allResources.filter(p => !resources.includes(p))
     const days: Any[] = (b.days || []).slice().sort((a: Any, c: Any) => a.day_number - c.day_number)
     const dayById = new Map<number, Any>(days.map(d => [d.id, d]))
-    return { places, placeById, venues, resources, enRoute, service, lodging, hq, days, dayById, centre }
+    // The event's zone: times in another zone (the drive from Marquette, ET) are marked on paper (field test 3, M6).
+    const zone = placeZone(service) || placeZone(hq) || placeZone(centre)
+    return { places, placeById, venues, resources, enRoute, service, lodging, hq, days, dayById, centre, zone }
   }, [b])
 
   // ETAs from each local resource to service and to lodging.
@@ -344,11 +346,11 @@ export default function PrintPlanPage() {
                 <tr className="rmp-dayhead"><th colSpan={4}>
                   {d.title || `Day ${d.day_number}`} <span>{fmtDate(d.date)}{car ? ` · Car ${car}` : ''}{rev ? ` · ${rev}` : ''}</span>
                 </th></tr>
-                <tr><th>Time</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
+                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}</td>
+                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && model.zone && r.zone !== model.zone ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>

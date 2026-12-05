@@ -92,3 +92,4 @@ body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
 @media screen { :root.dark .rmp-fuelpage .rmp-fuel-inputs input, :root.dark .rmp-fuelpage textarea.rmp-fuel-schedule {
   background:#161f2f !important; color:#e5e9f0 !important; border-color:#2a3446; color-scheme:dark; } }
 @media screen { :root.dark .rmp-fuelpage .rmp-table tr.rmp-fuelstop td { background:#1d2a40; color:#e5e9f0; } }
+.rmp-tz { font-size:9px; font-weight:800; letter-spacing:0.04em; border:1px solid currentColor; border-radius:3px; padding:0 2px; margin-left:3px; }

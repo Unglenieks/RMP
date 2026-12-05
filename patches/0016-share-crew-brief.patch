@@ -34,6 +34,21 @@ index 3766ae7..1a29157 100644
          </div>
        </main>
  
+diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
+index af9c12e..3b065b8 100644
+--- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
++++ b/client/src/pages/sharedTrip/SharedBookingsView.tsx
+@@ -75,6 +75,10 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+       </div>
+       <div className="flex flex-col gap-2 px-3 pb-3 pt-2.5">
+         <WhenFields facts={facts} />
++        {/* RMP crew brief: who it's for (field test 3, F12). */}
++        {((r as { rmp_people?: string[] }).rmp_people?.length ?? 0) > 0 && (
++          <div className="text-content-muted" style={fs(12, 'body')}>{(r as { rmp_people?: string[] }).rmp_people!.join(', ')}</div>
++        )}
+         <RouteBox type={r.type} facts={facts} />
+         {legs.length > 1 ? (
+           // A stopover booking lists each leg with its own carrier, number and route.
 diff --git a/client/src/pages/sharedTrip/SharedChrome.tsx b/client/src/pages/sharedTrip/SharedChrome.tsx
 index 664ce52..363552a 100644
 --- a/client/src/pages/sharedTrip/SharedChrome.tsx
@@ -93,31 +108,32 @@ index 1c123f8..41fd998 100644
    const facts = transportFacts(r, t('reservations.meta.platform'))
    return (
 diff --git a/server/src/nest/share/share.module.ts b/server/src/nest/share/share.module.ts
-index d6c17cf..6cfe8da 100644
+index d6c17cf..3a6c200 100644
 --- a/server/src/nest/share/share.module.ts
 +++ b/server/src/nest/share/share.module.ts
-@@ -19,6 +19,8 @@ import { TripShareController, SharedController } from './share.controller';
+@@ -19,6 +19,9 @@ import { TripShareController, SharedController } from './share.controller';
  import { ShareMcp } from './share.mcp';
  import { ShareService } from './share.service';
  import { MikroOrmModule } from '@mikro-orm/nestjs';
 +import { CollabNotes } from '../../db/entities/CollabNotes.entity';
 +import { AssignmentParticipants } from '../../db/entities/AssignmentParticipants.entity';
++import { ReservationTravelers } from '../../db/entities/ReservationTravelers.entity';
  import { Module } from '@nestjs/common';
  
  // `MikroOrmModule.forFeature([Reservations, ...])` registers every repository
-@@ -49,6 +51,7 @@ import { Module } from '@nestjs/common';
+@@ -49,6 +52,7 @@ import { Module } from '@nestjs/common';
        PackingItems,
        BudgetItems,
        CollabMessages,
-+      CollabNotes, AssignmentParticipants, // RMP crew brief
++      CollabNotes, AssignmentParticipants, ReservationTravelers, // RMP crew brief
      ]),
    ],
    controllers: [TripShareController, SharedController],
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index 0046621..6b05db2 100644
+index 0046621..15b6596 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
-@@ -10,6 +10,11 @@ import { Reservations } from '../../db/entities/Reservations.entity';
+@@ -10,6 +10,13 @@ import { Reservations } from '../../db/entities/Reservations.entity';
  import { ShareTokens } from '../../db/entities/ShareTokens.entity';
  import { Trips } from '../../db/entities/Trips.entity';
  import type { BudgetItemsRepository } from '../../db/repositories/BudgetItems.repository';
@@ -125,20 +141,23 @@ index 0046621..6b05db2 100644
 +import { AssignmentParticipants } from '../../db/entities/AssignmentParticipants.entity';
 +import type { CollabNotesRepository } from '../../db/repositories/CollabNotes.repository';
 +import type { AssignmentParticipantsRepository } from '../../db/repositories/AssignmentParticipants.repository';
++import { ReservationTravelers } from '../../db/entities/ReservationTravelers.entity';
++import type { ReservationTravelersRepository } from '../../db/repositories/ReservationTravelers.repository';
 +import { rmpBriefNotes, rmpPublicName } from '@trek/shared';
  import type { CollabMessagesRepository } from '../../db/repositories/CollabMessages.repository';
  import type { DayAssignmentsRepository } from '../../db/repositories/DayAssignments.repository';
  import type { DayNotesRepository } from '../../db/repositories/DayNotes.repository';
-@@ -217,6 +222,8 @@ export class ShareService {
+@@ -217,6 +224,9 @@ export class ShareService {
      @InjectRepository(BudgetItems) private readonly budgetItems: BudgetItemsRepository,
      @InjectRepository(CollabMessages) private readonly collabMessages: CollabMessagesRepository,
      private readonly addons: AddonsService,
 +    @InjectRepository(CollabNotes) private readonly rmpNotes: CollabNotesRepository,
 +    @InjectRepository(AssignmentParticipants) private readonly rmpParticipants: AssignmentParticipantsRepository,
++    @InjectRepository(ReservationTravelers) private readonly rmpTravelers: ReservationTravelersRepository,
    ) {}
  
    /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
-@@ -415,6 +422,13 @@ export class ShareService {
+@@ -415,6 +425,13 @@ export class ShareService {
            });
          }
          assignments = byDay;
@@ -152,7 +171,7 @@ index 0046621..6b05db2 100644
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
-@@ -464,6 +478,14 @@ export class ShareService {
+@@ -464,6 +481,23 @@ export class ShareService {
        }));
  
        accommodations = await this.reservationsRepo.listPublicAccommodationsForShare(tripId);
@@ -164,10 +183,19 @@ index 0046621..6b05db2 100644
 +        return a ? { ...r, accommodation_start_day_id: a.start_day_id, accommodation_end_day_id: a.end_day_id,
 +          accommodation_check_in: a.check_in, accommodation_check_out: a.check_out } : r;
 +      });
++      // RMP crew brief: who each booking is for, by name (field test 3, F12). Booking references stay off the link.
++      if (permissions.share_collab) {
++        const byRes = new Map<number, string[]>();
++        for (const tr of await this.rmpTravelers.listForTrip(Number(tripId))) {
++          const n = rmpPublicName(tr.username);
++          if (n) byRes.set(tr.reservation_id, [...(byRes.get(tr.reservation_id) ?? []), n]);
++        }
++        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(r.id) ?? [] }));
++      }
      }
  
      // Packing — a public viewer is neither owner nor recipient, so only Common items
-@@ -480,7 +502,9 @@ export class ShareService {
+@@ -480,7 +514,9 @@ export class ShareService {
        : [];
  
      // Collab messages (only if owner chose to share)
@@ -178,7 +206,7 @@ index 0046621..6b05db2 100644
        ? (await this.collabMessages.listPublicForShare(tripId)).map(publicCollabMessage)
        : [];
  
-@@ -533,6 +557,8 @@ export class ShareService {
+@@ -533,6 +569,8 @@ export class ShareService {
        packing,
        budget,
        collab: collabMessages,
