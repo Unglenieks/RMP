@@ -89,8 +89,8 @@ ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'DTSTART;TZID=America/Los_Angeles:20260208T070000' <<<"$ics" && grep -q 'DTEND;TZID=America/New_York:20260208T180500' <<<"$ics" || fail "two-zone booking not split across its zones"
 python3 - "$ics" <<'PY' || fail "rows without an end are not 15-minute events"
 import re, sys
-ev = [e for e in sys.argv[1].split('BEGIN:VEVENT') if 'SUMMARY:FCO Leg 1' in e]
-assert ev, 'no FCO event'
+ev = [e for e in sys.argv[1].split('BEGIN:VEVENT') if 'SUMMARY:Crew arrives at lodging' in e]
+assert ev, 'no lodging-arrival event'
 s = re.search(r'DTSTART[^:]*:\d{8}T(\d{2})(\d{2})', ev[0]); e = re.search(r'DTEND[^:]*:\d{8}T(\d{2})(\d{2})', ev[0])
 assert s and e and (int(e[1]) * 60 + int(e[2])) - (int(s[1]) * 60 + int(s[2])) == 15, ev[0]
 PY
