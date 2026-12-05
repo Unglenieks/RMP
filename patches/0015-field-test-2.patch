@@ -20,7 +20,7 @@ index 5753c4a..a90f211 100644
    return { provider, own }
  }
 diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
-index efc3ef4..81e11b3 100644
+index efc3ef4..824f2d1 100644
 --- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
 +++ b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
 @@ -9,9 +9,10 @@ import { noteSurface } from './noteSurface'
@@ -58,6 +58,19 @@ index efc3ef4..81e11b3 100644
                placeholder={t('notes.bodyPlaceholder')}
                className={`${TEXTAREA} resize-y`}
              />
+@@ -176,10 +178,10 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+             </div>
+           </div>
+ 
+-          {ui.time?.trim() && (
++          {rmpNoteDetail(ui.time).trim() && (
+             <div className="collab-note-md-full max-h-[200px] overflow-y-auto rounded-[10px] border px-3 py-2.5 leading-[1.55] text-content-muted"
+               style={{ ...fs(12, 'body'), borderColor: surface.border, background: surface.background, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+-              <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{ui.time}</Markdown>
++              <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{rmpNoteDetail(ui.time)}</Markdown>
+             </div>
+           )}
+         </div>
 diff --git a/client/src/components/Planner/placeGoogleMaps.test.ts b/client/src/components/Planner/placeGoogleMaps.test.ts
 index 7048d66..f8f5639 100644
 --- a/client/src/components/Planner/placeGoogleMaps.test.ts
@@ -86,6 +99,19 @@ index 34d6839..78c32b2 100644
  
    // No Google identifier of any kind. Coordinates alone drop a pin on a spot
    // with no name attached, which is what #1278 reported: the map opens, but not
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+index 7b4d292..c1925dc 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+@@ -506,6 +506,8 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
+ }
+ 
+ export function ConnRow({ seg, onTap }: { seg: RouteSegment; onTap?: (e: MouseEvent) => void }) {
++  // RMP: rows at the same venue (eight at the service park on a rally day) have no drive between them.
++  if (seg.distance < 50) return null
+   // Tap to change the leg's mode (#1281).
+   const inner = <TravelLine seg={seg} />
+   const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
 diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
 index 63c5f29..06784ba 100644
 --- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
@@ -118,7 +144,7 @@ index 63c5f29..06784ba 100644
            maxLength={DAY_NOTE_DETAIL_MAX}
            placeholder={t('notes.bodyPlaceholder')}
 diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
-index 63573f0..2861f71 100644
+index 63573f0..c2d8edf 100644
 --- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
 @@ -37,6 +37,7 @@ import { useSettingsStore } from '../../../../store/settingsStore'
@@ -129,7 +155,14 @@ index 63573f0..2861f71 100644
  import { useLocationBias } from '../../../../hooks/useLocationBias'
  
  export interface MPlaceEditSheetProps {
-@@ -264,6 +265,22 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+@@ -258,12 +259,28 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+     >
+       <FormSheetHeader
+         icon={MapPin}
+-        title={sheetPlace ? t('places.editPlace') : t('places.addPlace')}
++        title={sheetPlace ? (sheetAssignmentId ? 'Edit row' : t('places.editPlace')) : t('places.addPlace')}
+         onClose={handleClose}
+         closeLabel={t('common.close')}
        />
  
        <FormSheetBody onPaste={handlePaste}>
@@ -152,11 +185,9 @@ index 63573f0..2861f71 100644
          <PlPlaceSearch
            planner={planner}
            locationBias={locationBias}
-@@ -345,9 +362,10 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
-         <Eyebrow className="mb-[5px] mt-3 uppercase">{t('places.formCategory')}</Eyebrow>
+@@ -346,8 +363,8 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
          <PlCategoryPicker planner={planner} value={form.category_id} onChange={id => handleChange('category_id', id)} />
          <PlTagPicker tags={tagField} t={t} />
-+        </RmpVenueFold>
  
 -        {/* Times live per day-assignment, only editable when one is in context (#2163). */}
 -        {sheetPlace && sheetAssignmentId && (
@@ -165,7 +196,7 @@ index 63573f0..2861f71 100644
            <PlTimeFields
              planner={planner}
              startTime={form.place_time}
-@@ -364,7 +382,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+@@ -364,7 +381,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
          <PlPlaceTexts
            description={form.description}
            notes={form.notes}
@@ -174,6 +205,14 @@ index 63573f0..2861f71 100644
            dayNumber={dayNumber}
            onChange={(field, value) => handleChange(field, value)}
            t={t}
+@@ -414,6 +431,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+             onEdit={item => onOpenExpense({ editItem: item })}
+           />
+         )}
++        </RmpVenueFold>
+       </FormSheetBody>
+ 
+       <FormSheetFooter
 diff --git a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
 index c58d9e0..c695d3d 100644
 --- a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
@@ -282,6 +321,27 @@ index 0cb5b68..858ec43 100644
      try {
        const data = await budgetRepo.list(tripId)
        set({ budgetItems: data.items })
+diff --git a/client/src/store/tripStore.ts b/client/src/store/tripStore.ts
+index 8323bba..dc3b2fd 100644
+--- a/client/src/store/tripStore.ts
++++ b/client/src/store/tripStore.ts
+@@ -39,6 +39,7 @@ import type { BudgetSlice } from './slices/budgetSlice'
+ import type { ReservationsSlice } from './slices/reservationsSlice'
+ import type { FilesSlice } from './slices/filesSlice'
+ import type { TripTagsSlice } from './slices/tripTagsSlice'
++import { RMP_HIDDEN_TABS } from '../rmp/hidden'
+ import type { PlacesRatingFloor } from '../utils/placesFilter'
+ 
+ /** The part of the world the trip's plan map shows, as its last move left it. */
+@@ -204,7 +205,7 @@ export const useTripStore = create<TripStoreState>((set, get) => ({
+         // Budget / reservations / files are hydrated here too so the offline
+         // path is uniform (no separate tab-gated effects). Non-fatal: a failure
+         // in any of these must not blank the whole trip.
+-        budgetRepo.list(tripId).catch(() => ({ items: [] as BudgetItem[] })),
++        (RMP_HIDDEN_TABS.includes('finanzplan') ? Promise.resolve({ items: [] as BudgetItem[] }) : budgetRepo.list(tripId).catch(() => ({ items: [] as BudgetItem[] }))), // RMP: Costs off
+         reservationRepo.list(tripId).catch(() => ({ reservations: [] as Reservation[] })),
+         fileRepo.list(tripId).catch(() => ({ files: [] as TripFile[] })),
+         isEffectivelyOnline()
 diff --git a/server/src/nest/share/share.module.ts b/server/src/nest/share/share.module.ts
 index d6c17cf..6cfe8da 100644
 --- a/server/src/nest/share/share.module.ts

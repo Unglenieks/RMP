@@ -59,6 +59,7 @@ export default function PrintPlanPage() {
   const revKey = `rmp:print-rev:${id}`
   const rev = params.get('rev') ?? (() => { try { return localStorage.getItem(revKey) || '' } catch { return '' } })()
   const { t } = useTranslation()
+  useEffect(() => { const r = params.get('rev'); if (r != null) try { localStorage.setItem(revKey, r) } catch { /* private window */ } }, [params, revKey])
   // Booking types in the app's words ("Entry, permits & tickets", "Accommodation"), not TREK's ids (B7).
   const typeLabel = (type: string) => { const k = `reservations.type.${type}`; const v = t(k); return v && v !== k ? v : type }
   const me = useAuthStore(s => s.user)

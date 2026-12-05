@@ -68,8 +68,8 @@ export function RmpNoteTimeField({ value, onChange, inputClassName, label }: Pro
           aria-invalid={bad || undefined}
           onChange={e => { setDraft(e.target.value); if (rmpParseClock(e.target.value) !== null && /:/.test(e.target.value)) commit(e.target.value) }}
           onBlur={e => commit(e.target.value)}
-          className={`${inputClassName} w-[110px] tabular-nums`}
-          style={bad ? { borderColor: 'var(--color-danger, #dc2626)' } : undefined}
+          className={`${inputClassName} tabular-nums`}
+          style={{ width: 110, flex: 'none', ...(bad ? { borderColor: 'var(--color-danger, #dc2626)' } : {}) }}
         />
         <span className="text-[11px] text-content-faint">
           {bad ? '24 h clock, e.g. 07:30 or 2215' : isAfterMidnight(clock) ? 'After midnight: listed at the end of the day, +1' : '24 h, empty for no time'}
