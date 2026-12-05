@@ -19,7 +19,8 @@ Target: an event plan in RMP within about 30 minutes of agent time, including re
 - `notes`:
   - `Contacts`: `Role: where to find it`, no personal phone numbers in files that go to Git.
   - `Car` in the **event** plan holds event distances (stage and transit miles) and the team's `Reserve %`, with `Tank (gal)`, `Stage MPG` and `Transit MPG` as `(per car)`. `rmp branch` sets the car number and marks the per-car lines "(confirm for car N)"; each car's values come from the client's car sheet.
-  - `Fuel`: the itinerary's stages and road sections in running order with their miles (`Stage: SS1 name, 11.8`, `Transit: from → to, 14.2`), plus a `Fuel: place` line at each service or refuel the supps allow (`, splash 5` for a fixed amount at a remote refuel). Copy the distances from the supps itinerary table; do not estimate them. Car plans inherit it.
+  - `Fuel`: when the public board has no section table (it is in the team packet), measure the transits on the map, mark them `~` and add a `# Source: …` line; a required refuel whose place you don't know yet is `Fuel: <leg> refuel, unknown`.
+- `Fuel`: the itinerary's stages and road sections in running order with their miles (`Stage: SS1 name, 11.8`, `Transit: from → to, 14.2`), plus a `Fuel: place` line at each service or refuel the supps allow (`, splash 5` for a fixed amount at a remote refuel). Copy the distances from the supps itinerary table; do not estimate them. Car plans inherit it.
 - Leave out what you cannot source. Do not invent times.
 
 `python3 tools/rmp.py validate plan.json` must pass.
@@ -34,7 +35,7 @@ A person (Daniel, Liz or the crew chief) reads the JSON or a diff against last y
 rmp.py import plan.json
 rmp.py branch "<Event> <year> · Event plan" --car 262 --owner <chief e-mail>   # once per car
 rmp.py fill "<Event> <year> · Car 262"                      # ⚙ rows; re-run after edits
-rmp.py share "<Event> <year> · Car 262"                     # link + calendar feed for the crew
+rmp.py share "<Event> <year> · Car 262" [--brief]           # link + calendar feed; --brief: contacts, fuel, people per row
 ```
 
 `fill` replaces only rows that still start with ⚙ and changes nothing if any drive-time lookup fails (retry later or `--allow-partial`). A crew member who edits an assumption row and wants to keep it removes the ⚙; a later `fill` then leaves it alone. Drive legs are added only between stops whose people are named and overlap, and not where the plan already states a departure.

@@ -78,3 +78,4 @@ Reply with the event and client (document links), the trip ids, the chief's e-ma
 | Run | Date | Event | Client | Image | Panel |
 | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-05 | Big White Winter Rally 2026 (CARS/NARC, BC) | car 901 | before `e2c329f`, on production | PR #4, 3 rounds |
+| 2 | 2026-12-05 | Rally of the Tall Pines 2026 (CARS/NARC, Bancroft ON) | car 990 | `f3ac481` | PR #5 (FT2) |
