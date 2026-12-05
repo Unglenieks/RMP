@@ -55,6 +55,52 @@ a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: 
 PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'SUMMARY:Smoke: trailer check' <<<"$ics" && grep -q 'DTSTART;TZID=America/Detroit:20260207T002500' <<<"$ics" || fail "timed note with detail missing from the calendar or on the wrong day"
+# a zone written in the row wins (crew calling home from the event)
+python3 - "$c1" <<'PY' || fail "could not add a zoned note"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); b = a.call('GET', f'/trips/{sys.argv[1]}/bundle')
+fri = next(d for d in b['days'] if d['date'] == '2026-02-06')
+a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: call the shop (CT)', 'time': '20:00'})
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -A2 'SUMMARY:Smoke: call the shop (CT)' <<<"$ics" >/dev/null && grep -q 'DTSTART;TZID=America/Chicago:20260206T200000' <<<"$ics" || fail "zone written in a note (CT) not used by the calendar feed"
+# bookings: a zone written in the booking wins over its place; a 00:30 booking belongs to the night before
+python3 - "$c1" <<'PY' || fail "could not add the zone and night bookings"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); t = sys.argv[1]; b = a.call('GET', f'/trips/{t}/bundle')
+fri = next(d for d in b['days'] if d['date'] == '2026-02-06'); pid = b['places'][0]['id']
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke call 08:30 (CT)', 'type': 'other', 'place_id': pid, 'reservation_time': '2026-02-06T08:30'})
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night tow', 'type': 'other', 'day_id': fri['id'], 'end_day_id': fri['id'], 'reservation_time': '2026-02-07T00:30', 'reservation_end_time': '2026-02-07T01:15'})
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night call', 'type': 'other', 'day_id': fri['id'], 'reservation_time': '2026-02-07T00:20'})
+bad = rmp.misfiled_bookings(a.call('GET', f'/trips/{t}/bundle'))
+assert not bad, [r['title'] for r in bad]
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -q 'DTSTART;TZID=America/Chicago:20260206T083000' <<<"$ics" || fail "zone written in a booking (CT) lost to its place"
+# a place-less night booking takes the zone of the night before (Friday's lodging, Eastern), on Saturday's date
+python3 - "$ics" <<'PY' || fail "night booking not in the previous rally day's zone"
+import sys
+ev = [e for e in sys.argv[1].split('BEGIN:VEVENT') if 'SUMMARY:Smoke night call' in e]
+assert ev and 'DTSTART;TZID=America/Detroit:20260207T002000' in ev[0], ev
+PY
+# a booking naming two zones ends in the second; a row without an end is a 15-minute point, not TREK's hour
+python3 - "$c1" <<'PY' || fail "could not add the two-zone booking"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login()
+a.call('POST', f'/trips/{sys.argv[1]}/reservations', {'title': 'Smoke flight SEA 07:00 (PT) → MQT 18:05 (ET)', 'type': 'other', 'reservation_time': '2026-02-08T07:00', 'reservation_end_time': '2026-02-08T18:05'})
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -q 'DTSTART;TZID=America/Los_Angeles:20260208T070000' <<<"$ics" && grep -q 'DTEND;TZID=America/New_York:20260208T180500' <<<"$ics" || fail "two-zone booking not split across its zones"
+python3 - "$ics" <<'PY' || fail "rows without an end are not 15-minute events"
+import re, sys
+ev = [e for e in sys.argv[1].split('BEGIN:VEVENT') if 'SUMMARY:Crew arrives at lodging' in e]
+assert ev, 'no lodging-arrival event'
+s = re.search(r'DTSTART[^:]*:\d{8}T(\d{2})(\d{2})', ev[0]); e = re.search(r'DTEND[^:]*:\d{8}T(\d{2})(\d{2})', ev[0])
+assert s and e and (int(e[1]) * 60 + int(e[2])) - (int(s[1]) * 60 + int(s[2])) == 15, ev[0]
+PY
 # hidden features keep their API: Transports is only a hidden tab, its reservations API must still answer
 python3 - "$c1" <<'PY' || fail "reservations API (hidden Transports tab) does not answer"
 import os, sys, pathlib

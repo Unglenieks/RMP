@@ -10,9 +10,11 @@ import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
   isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType,
 } from './printModel'
-import { fuelInputs, parseFuelSchedule, planFuel } from './fuel'
+import { crossCheck, fuelInputs, parseFuelSchedule, planFuel } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { useMemoState } from './memoState'
+import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
+import { rmpGatedFetch } from './routeGate'
 import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
@@ -27,7 +29,7 @@ async function drive(a: Any, b: Any): Promise<Eta> {
   if (a?.lat == null || b?.lat == null) return null
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const r = await fetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
+      const r = await rmpGatedFetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
       const j = await r.json()
       if (j?.code === 'NoRoute') return 'none'
       const route = j?.routes?.[0]
@@ -71,16 +73,28 @@ export default function PrintPlanPage() {
     const places: Any[] = b.places || []
     const placeById = new Map<number, Any>(places.map(p => [p.id, p]))
     const typed: Any[] = places.map((p: Any) => ({ ...p, rmpType: placeType(p) }))
-    const resources = typed.filter(p => p.rmpType && RESOURCE_TYPES.includes(p.rmpType))
-    const venues = typed.filter(p => !resources.includes(p))
+    const allResources = typed.filter(p => p.rmpType && RESOURCE_TYPES.includes(p.rmpType))
+    const venues = typed.filter(p => !allResources.includes(p))
       .sort((x, y) => (VENUE_TYPES.indexOf(x.rmpType) + 1 || 99) - (VENUE_TYPES.indexOf(y.rmpType) + 1 || 99))
-    const findType = (t: string, re: RegExp) => typed.find(p => p.rmpType === t) || typed.find(p => re.test(p.name))
-    const service = findType('Service park', /service/i)
-    const lodging = findType('Lodging', /lodging|hotel|airbnb|vrbo/i)
-    const hq = findType('Rally HQ', /\bHQ\b|headquarters/i)
+    // The event's own places: a plan also holds the shop, hotels on the tow and airports, so "the lodging"
+    // is the one nearest the event, not the first one entered.
+    const centre = eventCentre(places)
+    const dist = (p: Any, to: [number, number] | null) => { const a = pt(p); return a && to ? km(a, to) : Infinity }
+    const nearAll = (p: Any) => dist(p, centre) <= RMP_TRAVEL_RADIUS_KM
+    const findType = (t: string, re: RegExp, to: [number, number] | null) => {
+      const of = typed.filter(p => p.rmpType === t)
+      const list = of.length ? of : typed.filter(p => re.test(p.name))
+      return list.slice().sort((x, y) => dist(x, to) - dist(y, to))[0]
+    }
+    const hq = findType('Rally HQ', /\bHQ\b|headquarters/i, centre)
+    const service = findType('Service park', /service/i, centre)
+    const lodging = findType('Lodging', /lodging|hotel|inn\b|airbnb|vrbo/i, pt(service) || pt(hq) || centre)
+    // Resources near the event get drive times; the ones on the way there (fuel on the tow) get their own table.
+    const resources = allResources.filter(p => !centre || nearAll(p))
+    const enRoute = allResources.filter(p => !resources.includes(p))
     const days: Any[] = (b.days || []).slice().sort((a: Any, c: Any) => a.day_number - c.day_number)
     const dayById = new Map<number, Any>(days.map(d => [d.id, d]))
-    return { places, placeById, venues, resources, service, lodging, hq, days, dayById }
+    return { places, placeById, venues, resources, enRoute, service, lodging, hq, days, dayById, centre }
   }, [b])
 
   // ETAs from each local resource to service and to lodging.
@@ -91,13 +105,15 @@ export default function PrintPlanPage() {
       const out: Record<string, { svc?: Eta; lodge?: Eta }> = {}
       for (const p of model.resources) {
         // Already worked out for this place where it stands now (a remount, or the page reopened).
+        // Keyed by both ends: moving the lodging or the service park must not reuse an old drive time.
+        const at = `${p.lat},${p.lng}>${model.service?.lat},${model.service?.lng}|${model.lodging?.lat},${model.lodging?.lng}`
         const had = etas[p.id]
-        if (had && (had as Any).at === `${p.lat},${p.lng}` && had.svc !== null && had.lodge !== null) { out[p.id] = had; continue }
+        if (had && (had as Any).at === at && had.svc !== null && had.lodge !== null) { out[p.id] = had; continue }
         // From the resource TO service / lodging, as the column headings say.
         out[p.id] = {
           svc: model.service ? await drive(p, model.service) : undefined,
           lodge: model.lodging ? await drive(p, model.lodging) : undefined,
-          at: `${p.lat},${p.lng}`,
+          at,
         } as { svc?: Eta; lodge?: Eta }
         await sleep(300)
         if (stop) return
@@ -108,19 +124,22 @@ export default function PrintPlanPage() {
     return () => { stop = true }
   }, [model])
 
-  // Weather at the rally HQ (else service, else first venue) for each day of the plan.
+  // Weather per day: at the rally HQ (else service) on event days; on a travel day, where the day ends.
   useEffect(() => {
     if (!model) return
-    const at = model.hq || model.service || model.venues[0]
-    if (!at) return
+    const eventAt = model.hq || model.service || model.venues[0]
     const today = new Date(); today.setHours(0, 0, 0, 0)
     for (const d of model.days) {
       if (!d.date) continue
+      const stops: Any[] = (d.assignments || []).map((a: Any) => a.place || model.placeById.get(a.place_id)).filter((p: Any) => p?.lat != null)
+      const at = isTravelDay(d, d.assignments || [], model.placeById, model.centre) && stops.length ? stops[stops.length - 1] : eventAt
+      if (!at) continue
       const ahead = (new Date(d.date + 'T12:00:00').getTime() - today.getTime()) / 864e5
-      if (ahead < -1 || ahead > 15) { setWeather(w => ({ ...w, [d.date]: { unavailable: true } })); continue }
+      if (ahead < -1) { setWeather(w => ({ ...w, [d.date]: { state: 'past', where: at.name } })); continue }
+      if (ahead > 15) { setWeather(w => ({ ...w, [d.date]: { state: 'later', where: at.name } })); continue }
       apiClient.get('/weather', { params: { lat: at.lat, lng: at.lng, date: d.date, lang: 'en' } })
-        .then(r => setWeather(w => ({ ...w, [d.date]: r.data })))
-        .catch(() => setWeather(w => ({ ...w, [d.date]: { unavailable: true } })))
+        .then(r => setWeather(w => ({ ...w, [d.date]: { ...r.data, where: at.name } })))
+        .catch(() => setWeather(w => ({ ...w, [d.date]: { state: 'failed', where: at.name } })))
     }
   }, [model])
 
@@ -141,6 +160,11 @@ export default function PrintPlanPage() {
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const fuelIn = fuelInputs(kv)
   const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
+  // What the paper must say about the fuel plan: disagreeing totals, and Fuel-note lines it had to leave out.
+  const fuelNotes = fuelPlan ? [
+    ...crossCheck(kv, fuelPlan),
+    ...(schedule.skipped.length ? [`Fuel plan incomplete: ${schedule.skipped.length} Fuel note line(s) not understood and left out (${schedule.skipped.map(x => `line ${x.line}`).join(', ')})`] : []),
+  ] : []
   const stageMi = num(kv['stage miles']), transitMi = num(kv['transit miles']), mpg = num(kv['mpg']), tank = num(kv['tank (gal)'] ?? kv['tank'])
   const totalMi = stageMi != null || transitMi != null ? (stageMi || 0) + (transitMi || 0) : null
   const fuelGal = totalMi != null && mpg ? totalMi / mpg : null
@@ -157,7 +181,7 @@ export default function PrintPlanPage() {
   return (
     <div className="rmp-print">
       <div className="rmp-toolbar no-print">
-        <button onClick={() => window.print()}>Print / Save as PDF</button>
+        <button onClick={printWhenReady}>Print / Save as PDF</button>
         <label>Revision <input value={rev} placeholder="REV 01-01"
           onChange={e => { const p = new URLSearchParams(params); if (e.target.value) p.set('rev', e.target.value); else p.delete('rev'); setParams(p, { replace: true }) }} /></label>
         <label><input type="checkbox" checked={mine}
@@ -171,9 +195,8 @@ export default function PrintPlanPage() {
       <section className="rmp-page rmp-cover">
         <img src="/logo-dark.svg" alt="Radix Movement Plan" className="rmp-cover-logo" />
         <h1>{trip.title}</h1>
-        {car && <p className="rmp-car">Car {car}</p>}
         <p className="rmp-dates">{fmtDate(trip.start_date)} – {fmtDate(trip.end_date)}</p>
-        {trip.description && <p className="rmp-lede">{trip.description}</p>}
+        {publicDescription(trip.description) && <p className="rmp-lede">{publicDescription(trip.description)}</p>}
         <p className="rmp-rev">{rev ? <b>{rev}</b> : 'Movement Plan'}{mine && myName ? ` · ${myName}'s rows` : ''} · printed {new Date().toLocaleDateString('en-US')}</p>
       </section>
 
@@ -217,7 +240,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> over {fuelPlan.stops} stops{fuelPlan.warnings ? <span className="rmp-warn"> · {fuelPlan.warnings} warning{fuelPlan.warnings === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> over {fuelPlan.stops} stops{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
@@ -240,7 +263,7 @@ export default function PrintPlanPage() {
         <section className="rmp-page">
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
-          <div className="rmp-keep"><FuelSummary plan={fuelPlan} /></div>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} /></div>
           <FuelTable plan={fuelPlan} />
           <p className="rmp-sub">Burn at {fuelIn.stageMpg} mpg on stages and {fuelIn.transitMpg} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
         </section>
@@ -268,13 +291,26 @@ export default function PrintPlanPage() {
             </table>
           </div>
         ))}
-        <h2>Weather{model.hq || model.service ? <span className="rmp-sub"> at {(model.hq || model.service).name}</span> : null}</h2>
+        {(model.service || model.lodging) && model.resources.length > 0 &&
+          <p className="rmp-sub">Drive times to service: {model.service?.name || '—'} · to lodging: {model.lodging?.name || '—'}.</p>}
+        {model.enRoute.length > 0 && <div className="rmp-keep">
+          <h3>On the way</h3>
+          <table className="rmp-table">
+            <thead><tr><th>Type</th><th>Place</th><th>Address / phone</th><th>Hours</th></tr></thead>
+            <tbody>{model.enRoute.map(p => (
+              <tr key={p.id}><td>{p.rmpType}</td><td><b>{p.name}</b>{placeNotes(p) && <div className="rmp-sub">{placeNotes(p)}</div>}</td>
+                <td>{p.address}{p.phone && <div>{p.phone}</div>}</td><td>{placeHours(p)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>}
+        <h2>Weather</h2>
         <table className="rmp-table">
-          <thead><tr><th>Day</th><th>High / low</th><th>Conditions</th><th>Sunrise / sunset</th></tr></thead>
+          <thead><tr><th>Day</th><th>Where</th><th>High / low</th><th>Conditions</th><th>Sunrise / sunset</th></tr></thead>
           <tbody>{model.days.map(d => {
             const w = weather[d.date]
-            return <tr key={d.id}><td>{fmtDate(d.date)}</td>
-              {w?.unavailable || !w ? <td colSpan={3} className="rmp-sub">{w ? 'Forecast not available yet (16-day window)' : '…'}</td>
+            const msg = !w ? '…' : w.state === 'past' ? 'Past day' : w.state === 'later' ? 'Forecast opens 16 days ahead' : w.state === 'failed' ? 'Forecast unavailable (try again)' : null
+            return <tr key={d.id}><td>{fmtDate(d.date)}</td><td>{w?.where || ''}</td>
+              {msg ? <td colSpan={3} className="rmp-sub">{msg}</td>
                 : <><td>{W(w)}</td><td>{w.main}{w.precipitation_sum ? ` · ${(w.precipitation_sum / 25.4).toFixed(2)} in` : ''}</td><td>{[w.sunrise, w.sunset].filter(Boolean).join(' / ')}</td></>}
             </tr>
           })}</tbody>
@@ -311,9 +347,9 @@ export default function PrintPlanPage() {
       {/* Bookings */}
       <section className="rmp-page">
         <Header trip={trip} rev={rev} section="Bookings" />
-        <h2>Bookings: who stays where</h2>
+        <h2>Bookings</h2>
         <table className="rmp-table">
-          <thead><tr><th>Booking</th><th>Check-in</th><th>Check-out</th><th>Where</th><th>Conf.</th><th>Who</th></tr></thead>
+          <thead><tr><th>Booking</th><th>From / check-in</th><th>To / check-out</th><th>Where</th><th>Conf.</th><th>Who</th></tr></thead>
           <tbody>{reservations.map(r => {
             const acc = r.accommodation_id != null
             const inDate = acc ? `${fmtDate(dayDate(r.accommodation_start_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_in || ''}`
@@ -350,11 +386,24 @@ export default function PrintPlanPage() {
   )
 }
 
+/** The trip description without the internal line older `rmp branch` runs added ("Car 901 plan, branched from trip #7 (…)."). */
+export function publicDescription(d?: string | null): string {
+  return String(d || '').replace(/\n*\s*Car \S+ plan, branched from trip #\d+[^\n]*/g, '').trim()
+}
+
 const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'reserve', 'reserve %', 'reserve (%)', 'mpg', 'fuel economy', 'stage mpg', 'transit mpg', 'start fuel', 'start fuel (gal)', 'stage miles', 'transit miles']
 
 /** A Car-note value that is not a number yet ("(confirm for car 262)") prints as written, or "confirm". */
 function confirm(v?: string): string {
   return v && v.trim() ? v : 'confirm'
+}
+
+/** Print once the logos have loaded: a logo still loading when the print preview snapshots the page
+ *  prints as an empty box (seen at phone width). */
+async function printWhenReady() {
+  const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.rmp-print img'))
+  await Promise.all(imgs.map(i => (i.complete ? Promise.resolve() : i.decode().catch(() => undefined))))
+  window.print()
 }
 
 function eta(e: { svc?: Eta; lodge?: Eta } | undefined, k: 'svc' | 'lodge', hasTarget: boolean): string {

@@ -30,3 +30,59 @@ export function leadingClock(time: string | null | undefined): string | null {
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
   return `${m[1].padStart(2, '0')}:${m[2]}`;
 }
+
+/** Minutes since midnight of an "HH:MM" (or ISO date-time) clock, in rally-day order; null when none. */
+export function rallyClock(time: string | null | undefined): number | null {
+  if (!time) return null;
+  const m = /(?:^|T|\s)(\d{1,2}):(\d{2})/.exec(time);
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+  return rallyMinutes(Number(m[1]) * 60 + Number(m[2]));
+}
+
+/**
+ * RMP: crews write the zone of a time into the row when it isn't where the place is
+ * ("UA 1823 ORD → SEA 08:30 (CT)", "Dinner at home 19:30 · Eastern time"). An explicit tag
+ * wins over any guess; an IANA name ("America/Chicago") is taken as written.
+ */
+// An abbreviation counts only in brackets or right after a clock ("(CT)", "08:30 CT"): bare "MT tires",
+// BC's "PST" sales tax or "ET Motorsport" are not zones. The names ("Central time") count anywhere.
+const abbr = (codes: string) => new RegExp(`\\((?:${codes})\\)|\\d{1,2}:\\d{2}\\s*(?:${codes})\\b`)
+const ZONE_TAGS: [RegExp, RegExp, string][] = [
+  [abbr('ET|EST|EDT'), /\beastern time\b|\(eastern\)/i, 'America/New_York'],
+  [abbr('CT|CST|CDT'), /\bcentral time\b|\(central\)/i, 'America/Chicago'],
+  [abbr('MT|MST|MDT'), /\bmountain time\b|\(mountain\)/i, 'America/Denver'],
+  [abbr('PT|PST|PDT'), /\bpacific time\b|\(pacific\)/i, 'America/Los_Angeles'],
+  [abbr('AKT|AKST|AKDT'), /\balaska time\b|\(alaska\)/i, 'America/Anchorage'],
+];
+
+export function zoneFromText(text: string | null | undefined): string | null {
+  return zonesFromText(text)[0] ?? null
+}
+
+/**
+ * The zone a place-less row happens in: the zone of the place row at or before it that day
+ * (where the crew is), else the next place row after it. Stops are [rally minutes, zone].
+ */
+export function zoneAtTime(minutes: number | null, stops: [number, string | null][]): string | null {
+  const known = stops.filter((s): s is [number, string] => s[1] != null).sort((a, b) => a[0] - b[0]);
+  if (!known.length) return null;
+  if (minutes == null) return known[0][1];
+  const before = known.filter(s => s[0] <= minutes);
+  return before.length ? before[before.length - 1][1] : known[0][1];
+}
+
+/** Every zone written in a text, in order ("SEA 07:00 (PT) → MQT 18:05 (ET)" → [Los_Angeles, New_York]):
+ *  a booking that names two takes the first for its start and the last for its end. */
+export function zonesFromText(text: string | null | undefined): string[] {
+  if (!text) return []
+  const found: [number, string][] = []
+  for (const [abbrRe, nameRe, zone] of ZONE_TAGS) {
+    for (const re of [abbrRe, nameRe]) {
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g')
+      for (const m of text.matchAll(g)) found.push([m.index ?? 0, zone])
+    }
+  }
+  const iana = /\b((?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)\/[A-Za-z_]+(?:\/[A-Za-z_]+)?)\b/g
+  for (const m of text.matchAll(iana)) found.push([m.index ?? 0, m[1]])
+  return found.sort((a, b) => a[0] - b[0]).map(f => f[1])
+}

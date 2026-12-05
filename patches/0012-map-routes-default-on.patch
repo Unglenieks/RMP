@@ -1,3 +1,30 @@
+diff --git a/client/src/components/Map/RouteCalculator.ts b/client/src/components/Map/RouteCalculator.ts
+index 4c35c1b..56ed64b 100644
+--- a/client/src/components/Map/RouteCalculator.ts
++++ b/client/src/components/Map/RouteCalculator.ts
+@@ -9,6 +9,7 @@ import type { RouteAlternative } from './routeTypes'
+ import { valhallaAvailable, valhallaPlansDays, valhallaRoutesDays, type AvoidClass } from './valhallaRoute'
+ import { EXCLUDABLE_CLASSES, valhallaDayAlternatives, valhallaDayRoute, valhallaExcluding } from './valhallaDayRoute'
+ import { furthestFrom, sameRoad, type RouteUsageSurface } from '@trek/shared'
++import { rmpGatedFetch } from '../../rmp/routeGate' // RMP
+ 
+ // FOSSGIS hosts OSRM with real per-profile routing (car/foot/bike) — the
+ // project-osrm.org demo is car-only (it ignores the profile in the URL). Use
+@@ -109,12 +110,12 @@ async function routedFetch(
+   const sample = { profile, surface: kind, selfHosted, waypoints: waypoints.length, km }
+   const asked = withoutUTurnIfRefused(url)
+   try {
+-    const response = await fetch(asked, { signal })
++    const response = await rmpGatedFetch(asked, { signal }) // RMP: public OSRM one request at a time
+     countRoute({ ...sample, failed: !response.ok })
+     if (response.ok || !asked.includes(U_TURN_PARAM)) return response
+     const plain = await droppedUTurn(asked, response)
+     if (!plain) return response
+-    const second = await fetch(plain, { signal })
++    const second = await rmpGatedFetch(plain, { signal }) // RMP
+     countRoute({ ...sample, failed: !second.ok })
+     return second
+   } catch (err) {
 diff --git a/client/src/pages/tripPlanner/usePlannerMapView.ts b/client/src/pages/tripPlanner/usePlannerMapView.ts
 index 13f613f..e69e8ff 100644
 --- a/client/src/pages/tripPlanner/usePlannerMapView.ts
@@ -46,14 +73,14 @@ index cf5d8dd..39f84bb 100644
  }
  
 diff --git a/client/src/pages/tripPlanner/useTripPlanner.ts b/client/src/pages/tripPlanner/useTripPlanner.ts
-index 9d74f93..bc19f0a 100644
+index 9d74f93..02287f6 100644
 --- a/client/src/pages/tripPlanner/useTripPlanner.ts
 +++ b/client/src/pages/tripPlanner/useTripPlanner.ts
 @@ -72,6 +72,7 @@ import { useFlightLiveSync } from '../../components/Planner/flightLive/useFlight
  import { useMailPrefillLink } from '../../components/MailIngest/useMailPrefillLink'
  import { usePlannerAddons } from './usePlannerAddons'
  import { RMP_HIDDEN_TABS } from '../../rmp/hidden' // RMP
-+import { useRmpOverviewDays } from '../../rmp/overviewDays' // RMP
++import { useRmpOverview } from '../../rmp/overviewDays' // RMP
  
  /**
   * The trip's roster from the server: the owner and the members. Null offline
@@ -62,8 +89,8 @@ index 9d74f93..bc19f0a 100644
    const { route, routeWalking, routeSegments, routeVias, routeInfo, setRoute, setRouteInfo, updateRouteForDay } = useRouteCalculation({ assignments: assistantView.assignments, roadtripVias: roadtripVias.byDay, tourStageStops }, selectedDayId, routeShown, routeProfile, tripAccommodations)
    const overviewVias = useMemo(() => ({ storedAssignments, viasByDay: roadtripVias.byDay }), [storedAssignments, roadtripVias.byDay])
 -  const tripOverview = useTripRouteOverview(tripId, days, assignments, reservations, tripAccommodations, routeProfile, overviewActive, places, overviewVias, tourStageStops)
-+  const rmpEventDays = useRmpOverviewDays(days, assignments, places) // RMP: travel days stay off the overview
-+  const tripOverview = useTripRouteOverview(tripId, rmpEventDays, assignments, reservations, tripAccommodations, routeProfile, overviewActive, places, overviewVias, tourStageStops)
++  const rmpEvent = useRmpOverview(days, assignments, places) // RMP: travel days and far-off stops stay off the overview
++  const tripOverview = useTripRouteOverview(tripId, rmpEvent.days, rmpEvent.assignments, reservations, tripAccommodations, routeProfile, overviewActive, places, overviewVias, tourStageStops)
  
    // Called here so the road trip's effects keep their place, right after the overview's.
    const {
