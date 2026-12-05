@@ -613,10 +613,10 @@ def cmd_fill(api: Api, args) -> None:
             if has(rs, meal['match']):
                 continue
             at = mins(meal['time']) if meal.get('time') else wake_at[d['id']] + meal.get('after_wake', 30)
-            if meal.get('time'):
-                # A fixed-time meal moves to the nearest free slot in its window, or is left out: a rally day's
-                # rows (parc, service, a tow) are the plan, and a meal on top of one is noise.
-                w, step = meal.get('window_minutes', 0), gap['step']
+            if at is not None:
+                # A meal moves to the nearest free slot in its window, or is left out: a rally day's rows (parc,
+                # service, a tow, a booked flight) are the plan, and a meal on top of one is noise.
+                w, step = meal.get('window_minutes', 60), gap['step']
                 tries = sorted({rally(at) + k for k in range(-w, w + 1, step)}, key=lambda t: abs(t - rally(at)))
                 slot = next((t for t in tries if span[0] <= t <= span[1] and free(t)), None)
                 if slot is None:

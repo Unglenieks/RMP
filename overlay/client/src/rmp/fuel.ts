@@ -79,6 +79,7 @@ function toGal(s: string | undefined, keyUnit: 'gal' | 'l' = 'gal'): number | nu
   if (!m) return null
   const rest = String(s).slice(m[0].length).trim()
   if (rest && !m[2] && !/^[(#]/.test(rest)) return null
+  if (/\b(imperial|imp|uk|qt|quarts?)\b/i.test(rest)) return null  // "60 gal Imperial" is not 60 US gal
   const unit = m[2] ? (/^g/i.test(m[2]) ? 'gal' : 'l') : keyUnit
   return unit === 'l' ? Number(m[1]) / L_PER_GAL : Number(m[1])
 }

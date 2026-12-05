@@ -73,11 +73,14 @@ a = rmp.Api(); a.login(); t = sys.argv[1]; b = a.call('GET', f'/trips/{t}/bundle
 fri = next(d for d in b['days'] if d['date'] == '2026-02-06'); pid = b['places'][0]['id']
 a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke call 08:30 (CT)', 'type': 'other', 'place_id': pid, 'reservation_time': '2026-02-06T08:30'})
 a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night tow', 'type': 'other', 'day_id': fri['id'], 'end_day_id': fri['id'], 'reservation_time': '2026-02-07T00:30', 'reservation_end_time': '2026-02-07T01:15'})
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night call', 'type': 'other', 'day_id': fri['id'], 'reservation_time': '2026-02-07T00:20'})
 bad = rmp.misfiled_bookings(a.call('GET', f'/trips/{t}/bundle'))
 assert not bad, [r['title'] for r in bad]
 PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'DTSTART;TZID=America/Chicago:20260206T083000' <<<"$ics" || fail "zone written in a booking (CT) lost to its place"
+# a place-less night booking takes the zone of the night before (Friday's lodging, Eastern), on Saturday's date
+grep -A3 'SUMMARY:Smoke night call' <<<"$ics" | grep -q 'DTSTART;TZID=America/Detroit:20260207T002000' || fail "night booking not in the previous rally day's zone"
 # a booking naming two zones ends in the second; a row without an end is a 15-minute point, not TREK's hour
 python3 - "$c1" <<'PY' || fail "could not add the two-zone booking"
 import os, sys

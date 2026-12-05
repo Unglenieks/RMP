@@ -117,4 +117,6 @@ assert.deepEqual(parseFuelSchedule('Stage: SS 12\nTransit: TC 4\nStage: SS 12, 1
 assert.equal(fuelInputs({ 'stage l/100km': '12,5' }).stageMpg, null)
 assert.equal(fuelInputs({ 'mpg': '1,234' }).stageMpg, null)
 
+assert.equal(fuelInputs({ tank: '60 gal Imperial' }).tank, null)
+
 console.log('fuel: all checks passed')
