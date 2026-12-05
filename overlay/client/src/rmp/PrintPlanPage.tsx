@@ -255,7 +255,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> over {fuelPlan.stops} stops{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>

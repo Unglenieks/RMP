@@ -271,7 +271,7 @@ index 63c5f29..a5d333d 100644
      </MSheet>
    )
 diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
-index 63573f0..18f02f6 100644
+index 63573f0..07a1e7f 100644
 --- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
 @@ -37,6 +37,7 @@ import { useSettingsStore } from '../../../../store/settingsStore'
@@ -332,7 +332,7 @@ index 63573f0..18f02f6 100644
            dayNumber={dayNumber}
            onChange={(field, value) => handleChange(field, value)}
            t={t}
-@@ -414,11 +431,16 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+@@ -414,11 +431,17 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
              onEdit={item => onOpenExpense({ editItem: item })}
            />
          )}
@@ -343,7 +343,8 @@ index 63573f0..18f02f6 100644
 -        onDelete={sheetPlace ? handleDelete : undefined}
 -        deleteLabel={deleteArmed && sheetPlace && planner.isTourPlace(sheetPlace.id)
 +        // RMP: editing one row, the bin removes that row from its day, never the venue and its other rows (Panel FT2 R2).
-+        onDelete={sheetPlace ? (sheetAssignmentId && ctxAssignment ? () => {
++        // A row-context editor whose row is gone (removed elsewhere) offers no delete at all, never the venue's.
++        onDelete={sheetPlace && !(sheetAssignmentId && !ctxAssignment) ? (sheetAssignmentId && ctxAssignment ? () => {
 +          if (!deleteArmed) { setDeleteArmed(true); toast.warning('Tap again to remove this row from its day. The venue and its other rows stay.'); return }
 +          void planner.handleRemoveAssignment(ctxAssignment.day_id, sheetAssignmentId); handleClose()
 +        } : handleDelete) : undefined}

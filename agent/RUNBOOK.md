@@ -35,7 +35,8 @@ A person (Daniel, Liz or the crew chief) reads the JSON or a diff against last y
 rmp.py import plan.json
 rmp.py branch "<Event> <year> · Event plan" --car 262 --owner <chief e-mail>   # once per car
 rmp.py shift "<Event> <year> · Car 262" 2027-01-24 10 --match 'MTC|TC|SS|Service|Parc'   # car starts 10 min after the first car
-rmp.py fill "<Event> <year> · Car 262"                      # ⚙ rows; re-run after edits
+rmp.py fill "<Event> <year> · Car 262" --side-trips         # first fill: ⚙ rows, side trips off the route
+rmp.py fill "<Event> <year> · Car 262"                      # later fills: ⚙ rows only; the chief's route choices stay
 rmp.py share "<Event> <year> · Car 262" [--brief]           # link + calendar feed; --brief: contacts, fuel, people per row
 ```
 

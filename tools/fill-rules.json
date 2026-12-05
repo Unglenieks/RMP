@@ -38,7 +38,7 @@
     "tow_match": "\\btow(ing)?\\b|\\btrailer\\b|\\bhitch(ed|es|ing)?\\b",
     "tow_factor": 1.25,
     "_doc": "No leg when either end is a stage or parc place, or its row text names a control (competition: the time card sets transits). Legs from the first row matching tow_match until a row matching untow_match scale drive times by tow_factor. A leg starts from the earlier row's end time when it has one. The tow state follows the people of the row that sets it (a note row: everyone) and carries over to the next day.",
-    "untow_match": "\\bunhitch|\\bdrop(ped|s)? (off )?(the )?trailer|\\btrailer (parked|dropped|off)|\\bpark(ed|s)? (the )?trailer|\\btrailer parking\\b|\\bpark it\\b|\\b(move|put) (the )?trailer (to|in|into) "
+    "untow_match": "\\bunhitch|\\bdrop(ped|s)? (off )?(the )?trailer|\\btrailer (parked|dropped|off)|\\bpark(ed|s)? (the )?trailer|\\btrailer parking\\b|\\btrailer\\b[^.]*\\bpark it\\b|\\b(move|put) (the )?trailer (to|in|into) "
   },
   "bed": {
     "match": "\\bbed(time)?\\b",

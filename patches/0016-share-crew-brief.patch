@@ -50,7 +50,7 @@ index af9c12e..3b065b8 100644
          {legs.length > 1 ? (
            // A stopover booking lists each leg with its own carrier, number and route.
 diff --git a/client/src/pages/sharedTrip/SharedChrome.tsx b/client/src/pages/sharedTrip/SharedChrome.tsx
-index 664ce52..363552a 100644
+index 664ce52..8af45a1 100644
 --- a/client/src/pages/sharedTrip/SharedChrome.tsx
 +++ b/client/src/pages/sharedTrip/SharedChrome.tsx
 @@ -36,8 +36,11 @@ export function SharedTopBar({ title, locale, langOpen, onLangOpenChange }: TopB
@@ -67,12 +67,15 @@ index 664ce52..363552a 100644
          <span className="hidden text-content-faint sm:inline">/</span>
          <span className="hidden min-w-0 truncate font-medium text-content-muted sm:inline" style={fs(14, 'body')}>{title}</span>
          <div className="ms-auto flex flex-none items-center gap-2">
-@@ -117,7 +120,7 @@ export function SharedTabBar({ tabs, active, onChange }: { tabs: SharedTab[]; ac
+@@ -115,9 +118,9 @@ export function SharedTabBar({ tabs, active, onChange }: { tabs: SharedTab[]; ac
+       style={{ background: 'color-mix(in srgb, var(--bg-secondary) 86%, transparent)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' }}
+     >
        <div className="flex justify-center">
-         <div className="max-w-full rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm">
+-        <div className="max-w-full rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm">
++        <div className="max-w-full overflow-x-auto rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm [scrollbar-width:none]">
            <SlidingTabs
 -            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="hidden sm:inline">{tab.label}</span>, ariaLabel: tab.label, icon: tab.icon }))}
-+            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="text-[11px] sm:text-[length:inherit]">{tab.label}</span> /* RMP: named on phones too (crew brief) */, ariaLabel: tab.label, icon: tab.icon }))}
++            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="whitespace-nowrap text-[10.5px] tracking-tight sm:text-[length:inherit] sm:tracking-normal">{tab.label}</span> /* RMP: named on phones too (crew brief) */, ariaLabel: tab.label, icon: tab.icon }))}
              activeTab={active}
              onChange={onChange}
            />
@@ -153,7 +156,7 @@ index d6c17cf..3a6c200 100644
    ],
    controllers: [TripShareController, SharedController],
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index 0046621..15b6596 100644
+index 0046621..16f18d4 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -10,6 +10,13 @@ import { Reservations } from '../../db/entities/Reservations.entity';
@@ -188,22 +191,24 @@ index 0046621..15b6596 100644
 +        if (permissions.share_collab) {
 +          const names = await Promise.all(allAssignments.map(async (a) =>
 +            [a.id, (await this.rmpParticipants.listWithDisplayName(a.id)).map((p) => rmpPublicName(p.username)).filter(Boolean)] as const));
-+          const byId = new Map<number, string[]>(names);
-+          for (const list of Object.values(byDay)) for (const x of list) x.rmp_people = byId.get(x.id) ?? [];
++          const byId = new Map<number, string[]>(names.map(([k, v]) => [Number(k), v] as [number, string[]]));
++          for (const list of Object.values(byDay)) for (const x of list) x.rmp_people = byId.get(Number(x.id)) ?? [];
 +        }
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
-@@ -464,6 +481,23 @@ export class ShareService {
+@@ -464,6 +481,25 @@ export class ShareService {
        }));
  
        accommodations = await this.reservationsRepo.listPublicAccommodationsForShare(tripId);
 +      // RMP: a stay's booking carries its stay's days, as in the app, so the share page dates the cabins from
 +      // check-in, not from the day that was selected when the booking was made (field test 3, B1).
-+      const stayOf = new Map(accommodations.map((a: any) => [a.id, a]));
++      // Keys as numbers: a booking's accommodation_id can come back as "2.0" (Panel FT2 R3, Astra).
++      const stayOf = new Map(accommodations.map((a: any) => [Number(a.id), a]));
 +      reservations = reservations.map((r: any) => {
-+        const a: any = r.accommodation_id != null ? stayOf.get(r.accommodation_id) : null;
-+        return a ? { ...r, accommodation_start_day_id: a.start_day_id, accommodation_end_day_id: a.end_day_id,
++        const a: any = r.accommodation_id != null ? stayOf.get(Number(r.accommodation_id)) : null;
++        return a ? { ...r, accommodation_start_day_id: a.start_day_id == null ? null : Number(a.start_day_id),
++          accommodation_end_day_id: a.end_day_id == null ? null : Number(a.end_day_id),
 +          accommodation_check_in: a.check_in, accommodation_check_out: a.check_out } : r;
 +      });
 +      // RMP crew brief: who each booking is for, by name (field test 3, F12). Booking references stay off the link.
@@ -211,14 +216,14 @@ index 0046621..15b6596 100644
 +        const byRes = new Map<number, string[]>();
 +        for (const tr of await this.rmpTravelers.listForTrip(Number(tripId))) {
 +          const n = rmpPublicName(tr.username);
-+          if (n) byRes.set(tr.reservation_id, [...(byRes.get(tr.reservation_id) ?? []), n]);
++          if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
 +        }
-+        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(r.id) ?? [] }));
++        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(Number(r.id)) ?? [] }));
 +      }
      }
  
      // Packing — a public viewer is neither owner nor recipient, so only Common items
-@@ -480,7 +514,9 @@ export class ShareService {
+@@ -480,7 +516,9 @@ export class ShareService {
        : [];
  
      // Collab messages (only if owner chose to share)
@@ -229,7 +234,7 @@ index 0046621..15b6596 100644
        ? (await this.collabMessages.listPublicForShare(tripId)).map(publicCollabMessage)
        : [];
  
-@@ -533,6 +569,8 @@ export class ShareService {
+@@ -533,6 +571,8 @@ export class ShareService {
        packing,
        budget,
        collab: collabMessages,

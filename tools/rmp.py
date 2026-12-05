@@ -234,8 +234,9 @@ def cmd_import(api: Api, args) -> None:
             api.call('PUT', f"/trips/{tid}/days/{days[d['date']]['id']}", {'title': d['title']})
         # A day's note becomes an untimed note row: the chief can see and edit it in the day plan (TREK's own day
         # notes field has no editor in the app and went stale on the printout; field test 3, B2).
-        if d.get('notes'):
-            api.call('POST', f"/trips/{tid}/days/{days[d['date']]['id']}/notes", {'text': str(d['notes'])[:500], 'time': None})
+        # A row holds 500 characters; a longer note becomes several rows in order, split between sentences, never cut.
+        for part in note_parts(str(d.get('notes') or '')):
+            api.call('POST', f"/trips/{tid}/days/{days[d['date']]['id']}/notes", {'text': part, 'time': None})
 
     cats = {c['name']: c['id'] for c in unwrap(api.call('GET', '/categories'), 'categories')}
     P: dict[str, int] = {}
@@ -317,6 +318,18 @@ def cmd_import(api: Api, args) -> None:
                       'bookings': len(plan.get('bookings', []))}, ensure_ascii=False))
 
 
+def note_parts(text: str, limit: int = 500) -> list[str]:
+    """A note in pieces of at most `limit` characters, split after a sentence or line, else at a space."""
+    text = text.strip()
+    parts = []
+    while len(text) > limit:
+        cut = max(text.rfind('. ', 0, limit), text.rfind('\n', 0, limit), text.rfind('; ', 0, limit))
+        cut = cut + 1 if cut > limit // 3 else (text.rfind(' ', 0, limit) if text.rfind(' ', 0, limit) > 0 else limit)
+        parts.append(text[:cut].strip())
+        text = text[cut:].strip()
+    return parts + ([text] if text else [])
+
+
 def validate_plan(plan: dict) -> None:
     errs = []
     for k in ('event', 'days', 'venues', 'rows'):
@@ -330,6 +343,8 @@ def validate_plan(plan: dict) -> None:
             errs.append(f"rows[{i}] venue {r['venue']!r} unknown")
         if r.get('date') not in dates:
             errs.append(f"rows[{i}] date {r.get('date')!r} not in days")
+        if len(str(r.get('text') or '')) > 480:
+            errs.append(f"rows[{i}] text is {len(r['text'])} characters; a row holds about 480 (with its people): split it")
         for k in ('time', 'end'):
             if r.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', r[k]):
                 errs.append(f"rows[{i}] {k} {r[k]!r} is not a 24 h HH:MM time")
@@ -380,7 +395,7 @@ def fuel_schedule_problems(text: str) -> list[str]:
             errs.append(f'line {i} {raw.strip()!r}: start with Stage:, Transit: or Fuel:')
         elif m.group(1).lower() not in ('fuel', 'refuel') and not FUEL_MILES.search(fuel_bare(m.group(2))):
             errs.append(f'line {i} {raw.strip()!r}: miles go last ("…, 12.4")')
-        elif m.group(1).lower() not in ('fuel', 'refuel') and re.search(r'\b(SS|TC|MTC|ATC|RZ|PC|SR|Leg|Stage|Service|Section)\s+\d+(?:\.\d+)?\s*$', m.group(2), re.I):
+        elif m.group(1).lower() not in ('fuel', 'refuel') and re.search(r'\b(SS|TC|MTC|ATC|RZ|PC|SR|Leg|Stage|Service|Section)\s+\d+(?:\.\d+)?\s*$', fuel_bare(m.group(2)), re.I):
             errs.append(f'line {i} {raw.strip()!r}: a control number is not a distance; put the miles after a comma ("SS 12, 10.4")')
         else:
             items += 1
@@ -819,7 +834,7 @@ def cmd_fill(api: Api, args) -> None:
     # before and after it: it leaves the day's route line and drive times, which follow the team (field test 3,
     # B6). Only ever set, never cleared: a chief who puts it back keeps it.
     side = 0
-    for d in days:
+    for d in (days if getattr(args, 'side_trips', False) else []):
         st = [r for r in rows(d) if r['kind'] == 'stop' and r['who']]
         for a, x, c in zip(st, st[1:], st[2:]):
             if not x['route_excluded'] and x.get('id') and not (x['who'] & a['who']) and not (x['who'] & c['who']):
@@ -986,6 +1001,7 @@ def main() -> None:
     s = sub.add_parser('handover'); s.add_argument('trip'); s.add_argument('email')
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
     s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
+    s.add_argument('--side-trips', action='store_true', help="take side trips (a stop sharing no one with its neighbours) off the day's route; use on the first fill, a chief's later choice is kept by leaving it off")
     s = sub.add_parser('share'); s.add_argument('trip'); s.add_argument('--brief', action='store_true', help='also share the crew brief: contacts, car, fuel plan, people per row')
     s = sub.add_parser('shift'); s.add_argument('trip'); s.add_argument('date', help='YYYY-MM-DD')
     s.add_argument('minutes', type=int, help='+10 for a car that starts 10 minutes after the first car')

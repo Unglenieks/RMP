@@ -52,7 +52,7 @@ def run(bundle, drives):
     api = Fake(bundle)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        rmp.cmd_fill(api, SimpleNamespace(trip='1', rules=None, allow_partial=False))
+        rmp.cmd_fill(api, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=True))
     return api, json.loads(out.getvalue().strip().splitlines()[-1])
 
 
@@ -145,6 +145,13 @@ api, res = run(b, {('Walmart', 'Cabins'): (300, 3000)})
 check('side trip off the route', res.get('side_trips_off_route') == 1 and b['days'][0]['assignments'][1].get('route_excluded'), res)
 api, res = run(b, {('Walmart', 'Cabins'): (300, 3000)})
 check('side trip idempotent', res.get('side_trips_off_route') == 0, res)
+# Without --side-trips (later fills), a chief's choice to put it back on the route is kept (Panel FT2 R3, Astra).
+b['days'][0]['assignments'][1]['route_excluded'] = False
+rmp.drive = lambda a, c: {('Walmart', 'Cabins'): (300, 3000)}.get((a['name'], c['name']))
+api3 = Fake(b)
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_fill(api3, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
+check('chief route choice kept', not b['days'][0]['assignments'][1]['route_excluded'], b['days'][0]['assignments'][1])
 
 # 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
 #    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).

@@ -10,7 +10,7 @@ export function FuelSummary({ plan, jugGal, notes = [], sources = [] }: { plan: 
   // A jug is named in both units ("5 gal (19 L)"), and only the stops that add fuel count (field test 3, F10).
   const jugGalR = jugGal ? Math.round(jugGal * 10) / 10 : 0
   const jugName = jugGal ? (Math.abs(jugGalR - Math.round(jugGalR)) < 0.05 ? `${Math.round(jugGalR)} gal (${Math.round(jugGal * L_PER_GAL)} L)` : `${Math.round(jugGal * L_PER_GAL)} L`) : ''
-  const adding = plan.rows.filter(r => r.item.kind === 'fuel' && (r.add ?? 0) >= 0.05).length
+  const adding = plan.adding
   const cells: [string, React.ReactNode][] = [
     ['Stage distance', mk(plan.stageMiles)],
     ['Fuel burned', <b>{galL(plan.burnGal)}</b>],

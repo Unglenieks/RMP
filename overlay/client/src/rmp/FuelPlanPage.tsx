@@ -98,7 +98,13 @@ export default function FuelPlanPage() {
     // and the printout read the way the car sheet does; the other spellings of that figure are removed.
     const unitOf = (v: string) => (/l\s*\/\s*100/i.test(v) ? 'L/100km' : /\d\s*(l|litres?|liters?)\s*$/i.test(v) ? 'L' : /\d\s*gal(lons?)?\s*$/i.test(v) ? 'gal' : /\d\s*mpg\s*$/i.test(v) ? 'mpg' : '')
     // Only the figures changed here are rewritten; the others keep their key and text as written.
-    const values: [string, string | null, string[]][] = FIELDS.filter(f => fields[f.key].trim() !== saved.fields[f.key].trim()).map(f => {
+    // Stage and transit can share one "MPG:" line; saving either replaces it, so the other is written out under
+    // its own key too, or it would lose its figure (Panel FT2 R3, Astra).
+    const changed = new Set(FIELDS.filter(f => fields[f.key].trim() !== saved.fields[f.key].trim()).map(f => f.key))
+    for (const [a, b] of [['stageMpg', 'transitMpg'], ['transitMpg', 'stageMpg']] as const) {
+      if (changed.has(a) && fields[b].trim()) changed.add(b)
+    }
+    const values: [string, string | null, string[]][] = FIELDS.filter(f => changed.has(f.key)).map(f => {
       const v = fields[f.key].trim()
       const keys: [string, string][] = [[f.note, ''], ...f.aliases]
       const u = unitOf(v)

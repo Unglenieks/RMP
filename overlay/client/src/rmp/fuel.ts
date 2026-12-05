@@ -66,6 +66,8 @@ export interface FuelPlan {
   warnings: number
   /** Stage/transit lines whose distance is an estimate (`~14.2`, `14.2 est`), not from the itinerary. */
   estimated: number
+  /** Fuel stops that actually add fuel (a stop already full adds none); the one count paper and page show. */
+  adding: number
 }
 
 function toNum(s?: string | null): number | null {
@@ -204,7 +206,7 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
   const stageMiles = items.reduce((s, i) => s + (i.kind === 'stage' ? i.miles : 0), 0)
   const transitMiles = items.reduce((s, i) => s + (i.kind === 'transit' ? i.miles : 0), 0)
   const estimated = items.filter(i => i.kind !== 'fuel' && i.est).length
-  const empty: FuelPlan = { rows: [], missing, stageMiles, transitMiles, burnGal: 0, addGal: 0, stops: 0, reserveGal: 0, finishGal: 0, warnings: 0, estimated }
+  const empty: FuelPlan = { rows: [], missing, stageMiles, transitMiles, burnGal: 0, addGal: 0, stops: 0, reserveGal: 0, finishGal: 0, warnings: 0, estimated, adding: 0 }
   if (missing.length || items.length === 0) return empty
 
   const tank = inp.tank as number
@@ -275,7 +277,8 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
     flush()
   }
   warnings += rows.filter(r => r.warn && r.item.kind !== 'fuel').length
-  return { rows, missing, stageMiles, transitMiles, burnGal, addGal, stops, reserveGal: reserve, finishGal: fuel, warnings, estimated }
+  const adding = rows.filter(r => r.item.kind === 'fuel' && (r.add ?? 0) >= 0.05).length
+  return { rows, missing, stageMiles, transitMiles, burnGal, addGal, stops, reserveGal: reserve, finishGal: fuel, warnings, estimated, adding }
 }
 
 /** Replace or append "Key: value" lines in a note, keeping everything else as written. An empty value
