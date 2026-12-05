@@ -94,7 +94,7 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null }
 
 /** The zone of a place (IANA), from its coordinates; null without them. */
 export function placeZone(p: Any | null | undefined): string | null {
@@ -131,6 +131,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
       return {
         time: a.assignment_time || place.place_time || null,
         zone: zoneFromText(what) || placeZone(place),
+        geoZone: placeZone(place),
         end: a.assignment_end_time || null,
         where: place.name || '',
         what: what.replace(/^⚙\s*/, ''),
@@ -152,7 +153,8 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const sorted = rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
   // A row without a place or written zone is where the crew is, by the feed's rule (zoneAtTime): the zone of the
   // place stop at or before it that day, else the next one. Place stops only, never another note (Panel FT2 R4, Sol).
-  const stops: [number, string | null][] = sorted.filter(r => r.where && r.time != null).map(r => [rallyKey(r.time), r.zone ?? null])
+  // The venue's own zone (its coordinates), as the feed builds its stops; a zone written in a row is that row's only.
+  const stops: [number, string | null][] = sorted.filter(r => r.where && r.time != null).map(r => [rallyKey(r.time), r.geoZone ?? null])
   for (const r of sorted) if (!r.zone && !r.where && r.time != null) r.zone = zoneAtTime(rallyKey(r.time), stops)
   return sorted
 }
