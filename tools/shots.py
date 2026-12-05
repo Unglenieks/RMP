@@ -3,7 +3,9 @@
 
     python3 tools/shots.py BASE_URL EMAIL PASSWORD_FILE TRIP_ID OUT_DIR
 
-Needs Python Playwright with Chromium. Writes PNGs and print.pdf into OUT_DIR.
+Needs Python Playwright with Chromium. Writes PNGs, print.pdf (desktop width) and
+print-phone.pdf (phone width) into OUT_DIR, and fails if app chrome (the phone bottom bar
+or any other fixed element) shows on the printout or the fuel page.
 """
 import pathlib
 import sys
@@ -13,6 +15,21 @@ from playwright.sync_api import sync_playwright
 base, email, pwfile, trip, out = sys.argv[1].rstrip('/'), sys.argv[2], sys.argv[3], sys.argv[4], pathlib.Path(sys.argv[5])
 out.mkdir(parents=True, exist_ok=True)
 pw = pathlib.Path(pwfile).read_text().strip()
+
+
+CHROME_JS = """() => [...document.querySelectorAll('body *')].filter(e => {
+  if (e.closest('.rmp-print')) return false
+  const cs = getComputedStyle(e); if (cs.position !== 'fixed' || cs.display === 'none' || cs.visibility === 'hidden') return false
+  const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0
+}).map(e => e.tagName + '.' + String(e.className).slice(0, 40))"""
+
+
+def no_chrome(page, where):
+    for media in ('screen', 'print'):
+        page.emulate_media(media=media)
+        left = page.evaluate(CHROME_JS)
+        assert not left, f'{where} ({media}): app chrome visible: {left}'
+    page.emulate_media(media='screen')
 
 
 def shot(page, name, full=False, wait=2500):
@@ -32,7 +49,7 @@ with sync_playwright() as p:
     pg.wait_for_url('**/dashboard**', timeout=20000)
     shot(pg, '02-dashboard', wait=4000)
     pg.goto(f'{base}/trips/{trip}')
-    shot(pg, '03-trip', wait=6000)
+    shot(pg, '03-trip', wait=9000)  # route overview: every day's drive in its own colour
     try:
         pg.get_by_text('Friday · Leg 1').first.click()
         shot(pg, '04-friday', wait=3000)
@@ -48,8 +65,13 @@ with sync_playwright() as p:
     shot(pg, '08-admin', wait=3000)
     pg.goto(f'{base}/trips/{trip}/print?rev=REV%2001-01')
     shot(pg, '09-print', full=True, wait=8000)
+    no_chrome(pg, 'desktop print')
     pg.emulate_media(media='print')
     pg.pdf(path=str(out / 'print.pdf'), format='Letter', print_background=True)
+    pg.emulate_media(media='screen')
+    pg.goto(f'{base}/trips/{trip}/fuel')
+    shot(pg, '09b-fuel', full=True, wait=3000)
+    no_chrome(pg, 'desktop fuel')
     m = b.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark', is_mobile=True, has_touch=True,
                       storage_state=ctx.storage_state())
     mp = m.new_page()
@@ -62,5 +84,16 @@ with sync_playwright() as p:
         shot(mp, '12-phone-more', wait=2000)
     except Exception as e:  # noqa: BLE001
         print('more:', e)
+    # Printing from the phone (or a narrow print preview) lays the page out at phone width:
+    # that is where TREK's bottom bar used to land on every sheet.
+    mp.goto(f'{base}/trips/{trip}/print')
+    shot(mp, '13-phone-print', wait=8000)
+    no_chrome(mp, 'phone print')
+    mp.emulate_media(media='print')
+    mp.pdf(path=str(out / 'print-phone.pdf'), format='Letter', print_background=True)
+    mp.emulate_media(media='screen')
+    mp.goto(f'{base}/trips/{trip}/fuel')
+    shot(mp, '14-phone-fuel', full=True, wait=3000)
+    no_chrome(mp, 'phone fuel')
     b.close()
 print('shots in', out)

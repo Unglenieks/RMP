@@ -1,6 +1,6 @@
 # RMP: Radix Movement Plan
 
-Radix Racing Collective's movement-plan tool: venues, timed schedules, bookings (who stays where), Keep-style checklists and a Radix printout for each car at each rally. RMP is a **modified version of [TREK](https://github.com/liketrek/TREK)** (AGPL-3.0), built from a pinned TREK release with a small, scripted set of changes. See [NOTICE.md](NOTICE.md).
+Radix Racing Collective's movement-plan tool: venues, timed schedules with each day's route on the map, bookings (who stays where), Keep-style checklists, a fuel planner and a Radix printout for each car at each rally. RMP is a **modified version of [TREK](https://github.com/liketrek/TREK)** (AGPL-3.0), built from a pinned TREK release with a small, scripted set of changes. See [NOTICE.md](NOTICE.md).
 
 - Production: <https://rmp.home.unglenieks.com> (LAN and tailnet only), Oceanus VM 453. Runbook: Fleet `services/rmp/README.md`.
 - Plan and decisions: RadixRacing `plans/rmp-mvp-plan.html` and `plans/rmp-feature-review.html`.
@@ -53,13 +53,16 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 - Place categories (created by `bootstrap`): venues are Rally HQ, Service park, Parc exposé/fermé, Tech, Lodging, Stage/recce; local resources are Fuel, Parts, Tires, Grocery, Hardware, Medical, Food.
 - A place-less day note may end with `[Crew]` to name its personnel.
 - Collab note **Contacts**: one `Role: details` per line. Personal phone numbers go on paper, not in Git.
-- Collab note **Car**: `Car:`, `Stage miles:`, `Transit miles:`, `Tank (gal):`, `MPG:` lines.
+- Collab note **Car**: `Car:`, `Stage miles:`, `Transit miles:`, `Tank (gal):`, `Reserve %:` (default 15), `Stage MPG:`, `Transit MPG:` (a plain `MPG:` stands in for either), optional `Start fuel (gal):` (default a full tank).
+- Collab note **Fuel**: the stage and transit schedule in running order, one line each: `Stage: SS1 name, 11.8`, `Transit: Service A → SS1, 14.2` (miles last), and fuel stops `Fuel: Service A` (adds what the next stretch needs plus the reserve), `Fuel: place, full` or `Fuel: place, splash 5` (gallons). Lines starting `#` are comments. The **Fuel** page (`/trips/:id/fuel`, header pill and phone More sheet) shows the stop-by-stop plan, lets you try other figures without saving and writes them back on request; the printout prints the same table.
+- Map: each day's route and the whole-trip route overview (each day in its own colour) are on by default (`0012`); routes come from the public OSRM router, like the printout's drive times.
 - Times 00:00–03:59 belong to the night before (they sort after 23:59 and print as `+1`).
 
 ## Tests
 
-- `tools/smoke.sh IMAGE`: boots the image with throwaway volumes and checks branding, the agent path (import, two branches with people intact, fill idempotent), overnight order, share link, calendar feed and the print route.
-- `tools/shots.py`: desktop and phone screenshots plus the printout PDF, for the visual pass.
+- `tools/smoke.sh IMAGE`: boots the image with throwaway volumes and checks branding, the agent path (import, two branches with people intact, fill idempotent), overnight order, share link, calendar feed, the print and fuel routes and car 262's fuel plan.
+- `node --experimental-strip-types tools/test_fuel.mts`: unit checks of the fuel calculator (no dependencies).
+- `tools/shots.py`: desktop and phone screenshots plus the printout PDF at desktop and phone width, for the visual pass; fails if app chrome (the phone bottom bar) shows on the printout or the fuel page.
 - CI (`.forgejo/workflows/ci.yml`) runs prepare → typecheck → build → smoke, by manual dispatch only (runner starts go through Infra admission).
 
 ## Deploying

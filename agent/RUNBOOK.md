@@ -16,7 +16,10 @@ Target: an event plan in RMP within about 30 minutes of agent time, including re
 - `rows`: one per line of the official itinerary (registration, recce, tech, parc, FCO/FCI, service in/out, awards), plus crew rows you can read from the documents. Times are 24 h `HH:MM`; anything after midnight stays on the evening's date with its real clock time (`00:45`). `venue: null` for things without a place (Breakfast, FCO Leg 1). Put the document reference in `source` (`"Supps p.4"`).
 - `bookings`: known lodging only. Confirmation numbers and door codes come from the booking, never invented.
 - `checklists`: start from the previous event's lists.
-- `notes`: `Car` in the **event** plan holds event distances only (stage and transit miles); `rmp branch` sets the car number and marks tank/MPG "(confirm for car N)" so each car plan gets its own values. `Contacts` (`Role: where to find it`, no personal phone numbers in files that go to Git) and `Car` (stage miles, transit miles from the itinerary; tank and MPG from the client's car sheet).
+- `notes`:
+  - `Contacts`: `Role: where to find it`, no personal phone numbers in files that go to Git.
+  - `Car` in the **event** plan holds event distances (stage and transit miles) and the team's `Reserve %`, with `Tank (gal)`, `Stage MPG` and `Transit MPG` as `(per car)`. `rmp branch` sets the car number and marks the per-car lines "(confirm for car N)"; each car's values come from the client's car sheet.
+  - `Fuel`: the itinerary's stages and road sections in running order with their miles (`Stage: SS1 name, 11.8`, `Transit: from → to, 14.2`), plus a `Fuel: place` line at each service or refuel the supps allow (`, splash 5` for a fixed amount at a remote refuel). Copy the distances from the supps itinerary table; do not estimate them. Car plans inherit it.
 - Leave out what you cannot source. Do not invent times.
 
 `python3 tools/rmp.py validate plan.json` must pass.
@@ -36,7 +39,7 @@ rmp.py share "<Event> <year> · Car 262"                     # link + calendar f
 
 `fill` replaces only rows that still start with ⚙ and changes nothing if any drive-time lookup fails (retry later or `--allow-partial`). A crew member who edits an assumption row and wants to keep it removes the ⚙; a later `fill` then leaves it alone. Drive legs are added only between stops whose people are named and overlap, and not where the plan already states a departure.
 
-Then open the car plan, set crew names on the guests (Trip settings → people), adjust car-specific rows, and print a draft (`Print plan`, revision `REV 01-01`).
+Then open the car plan, set crew names on the guests (Trip settings → people), adjust car-specific rows, enter the car's tank and MPG on the **Fuel** page (Save figures to Car note), and print a draft (`Print plan`, revision `REV 01-01`).
 
 ## Login and limits
 

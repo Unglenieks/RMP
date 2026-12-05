@@ -10,6 +10,9 @@ import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
   isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType,
 } from './printModel'
+import { fuelInputs, parseFuelSchedule, planFuel } from './fuel'
+import FuelTable, { FuelSummary } from './FuelTable'
+import { useMemoState } from './memoState'
 import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
@@ -51,11 +54,12 @@ export default function PrintPlanPage() {
   const mine = params.get('mine') === '1'
   const rev = params.get('rev') || ''
   const me = useAuthStore(s => s.user)
-  const [b, setB] = useState<Any | null>(null)
-  const [notes, setNotes] = useState<Any[]>([])
+  // Kept across remounts (see memoState): a print preview can remount the page.
+  const [b, setB] = useMemoState<Any | null>(`print:${id}:bundle`, null)
+  const [notes, setNotes] = useMemoState<Any[]>(`print:${id}:notes`, [])
   const [err, setErr] = useState<string | null>(null)
-  const [weather, setWeather] = useState<Record<string, Any>>({})
-  const [etas, setEtas] = useState<Record<string, { svc?: Eta; lodge?: Eta }>>({})
+  const [weather, setWeather] = useMemoState<Record<string, Any>>(`print:${id}:weather`, {})
+  const [etas, setEtas] = useMemoState<Record<string, { svc?: Eta; lodge?: Eta }>>(`print:${id}:etas`, {})
 
   useEffect(() => {
     tripsApi.bundle(id!).then(setB).catch(e => setErr(String(e?.message || e)))
@@ -86,15 +90,20 @@ export default function PrintPlanPage() {
     ;(async () => {
       const out: Record<string, { svc?: Eta; lodge?: Eta }> = {}
       for (const p of model.resources) {
+        // Already worked out for this place where it stands now (a remount, or the page reopened).
+        const had = etas[p.id]
+        if (had && (had as Any).at === `${p.lat},${p.lng}` && had.svc !== null && had.lodge !== null) { out[p.id] = had; continue }
         // From the resource TO service / lodging, as the column headings say.
         out[p.id] = {
           svc: model.service ? await drive(p, model.service) : undefined,
           lodge: model.lodging ? await drive(p, model.lodging) : undefined,
-        }
+          at: `${p.lat},${p.lng}`,
+        } as { svc?: Eta; lodge?: Eta }
         await sleep(300)
         if (stop) return
-        setEtas({ ...out })
+        setEtas(prev => ({ ...prev, ...out }))
       }
+      setEtas(prev => ({ ...prev, ...out }))
     })()
     return () => { stop = true }
   }, [model])
@@ -128,6 +137,10 @@ export default function PrintPlanPage() {
   const contacts = noteTitled(/^contacts?\b/i)
   const carNote = noteTitled(/^car\b/i)
   const kv = keyValues(carNote?.content || '')
+  const fuelNote = noteTitled(/^fuel\b/i)
+  const schedule = parseFuelSchedule(fuelNote?.content || '')
+  const fuelIn = fuelInputs(kv)
+  const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
   const stageMi = num(kv['stage miles']), transitMi = num(kv['transit miles']), mpg = num(kv['mpg']), tank = num(kv['tank (gal)'] ?? kv['tank'])
   const totalMi = stageMi != null || transitMi != null ? (stageMi || 0) + (transitMi || 0) : null
   const fuelGal = totalMi != null && mpg ? totalMi / mpg : null
@@ -184,7 +197,29 @@ export default function PrintPlanPage() {
           : <p className="rmp-sub">No collab note titled “Contacts” yet. Team: {members.filter(m => m.is_guest).map(m => m.username).join(' · ')}</p>}
 
         <h2>Car, route &amp; fuel</h2>
-        {carNote
+        {fuelPlan
+          ? <>
+              <table className="rmp-table rmp-kv"><tbody>
+                {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
+                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${fuelIn.tank} gal` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
+                <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
+                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg ?? confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
+                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg ?? confirm(kv['transit mpg'] ?? kv['mpg'])}</td></tr>
+                {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{fuelIn.startGal} gal</td></tr>}
+                {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
+              </tbody></table>
+              {fuelPlan.missing.length > 0
+                ? <>
+                    <table className="rmp-table rmp-kv"><tbody>
+                      <tr><td>Stage miles</td><td>{fuelPlan.stageMiles.toFixed(1)}</td></tr>
+                      <tr><td>Transit miles</td><td>{fuelPlan.transitMiles.toFixed(1)}</td></tr>
+                      <tr><td>Total competitive + transit</td><td><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b></td></tr>
+                    </tbody></table>
+                    <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
+                  </>
+                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> over {fuelPlan.stops} stops{fuelPlan.warnings ? <span className="rmp-warn"> · {fuelPlan.warnings} warning{fuelPlan.warnings === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+            </>
+          : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
               {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
               {stageMi != null && <tr><td>Stage miles</td><td>{stageMi}</td></tr>}
@@ -195,9 +230,21 @@ export default function PrintPlanPage() {
               {fuelGal == null && totalMi != null && <tr><td>Estimated fuel</td><td className="rmp-sub">needs this car's MPG (and tank) in the Car note</td></tr>}
               {fuelGal != null && <tr><td>Estimated fuel</td><td><b>{fuelGal.toFixed(1)} gal</b>{tank ? ` (${(fuelGal / tank).toFixed(1)} tanks)` : ''}</td></tr>}
               {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)'].includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
+              <tr className="no-print"><td>Fuel plan</td><td className="rmp-sub">add a “Fuel” note with the stage and transit schedule (or use the Fuel page) for stop-by-stop fuel</td></tr>
             </tbody></table>
           : <p className="rmp-sub">No collab note titled “Car” yet (lines like “Stage miles: 98.4”, “Transit miles: 152”, “MPG: 14”, “Tank (gal): 15”).</p>}
       </section>
+
+      {/* Stop-by-stop fuel plan */}
+      {fuelPlan && fuelPlan.missing.length === 0 && (
+        <section className="rmp-page">
+          <Header trip={trip} rev={rev} section="Fuel plan" />
+          <h2>Fuel plan</h2>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} /></div>
+          <FuelTable plan={fuelPlan} />
+          <p className="rmp-sub">Burn at {fuelIn.stageMpg} mpg on stages and {fuelIn.transitMpg} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
+        </section>
+      )}
 
       {/* Local resources + weather */}
       <section className="rmp-page">
@@ -301,6 +348,13 @@ export default function PrintPlanPage() {
       )}
     </div>
   )
+}
+
+const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'reserve', 'reserve %', 'reserve (%)', 'mpg', 'fuel economy', 'stage mpg', 'transit mpg', 'start fuel', 'start fuel (gal)', 'stage miles', 'transit miles']
+
+/** A Car-note value that is not a number yet ("(confirm for car 262)") prints as written, or "confirm". */
+function confirm(v?: string): string {
+  return v && v.trim() ? v : 'confirm'
 }
 
 function eta(e: { svc?: Eta; lodge?: Eta } | undefined, k: 'svc' | 'lodge', hasTarget: boolean): string {

@@ -80,7 +80,7 @@
     "packing": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } },
       "description": "Category → items for the trailer load-out." },
     "notes": {
-      "type": "array", "description": "Collab notes. The printout reads \"Contacts\" (Role: details per line) and \"Car\" (Stage miles, Transit miles, Tank (gal), MPG).",
+      "type": "array", "description": "Collab notes. The printout reads \"Contacts\" (Role: details per line), \"Car\" (Stage miles, Transit miles, Reserve %, Tank (gal), Stage MPG, Transit MPG) and \"Fuel\" (Stage:/Transit: lines with miles last, Fuel: stops; see README).",
       "items": { "type": "object", "required": ["title"], "additionalProperties": false,
         "properties": { "title": { "type": "string" }, "content": { "type": "string" } } }
     }

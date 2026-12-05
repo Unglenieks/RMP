@@ -19,6 +19,7 @@
 .rmp-table td { border-bottom:1px solid #cbd5e0; padding:4px 6px; vertical-align:top; }
 .rmp-table tr:nth-child(even) td { background:#f2f5f9; }
 .rmp-kv td:first-child { width:40%; font-weight:600; }
+.rmp-fuelsum td:nth-child(odd) { font-weight:600; width:22%; }
 .rmp-time { font-variant-numeric: tabular-nums; font-weight:700; white-space:nowrap; }
 .rmp-schedule td:nth-child(1) { width:0.95in; }
 .rmp-schedule td { padding:3px 6px; }
@@ -34,6 +35,21 @@
 .rmp-toolbar button { background:#1676d6; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
 .rmp-toolbar input:not([type]) { border:1px solid #cbd5e0; border-radius:6px; padding:4px 8px; width:9em; margin-left:6px; color:#0b1220; background:#fff; }
 .rmp-toolbar a { color:#1676d6; }
+.rmp-warn { color:#b42318; font-weight:600; font-size:11px; }
+.rmp-tag { display:inline-block; font-size:9px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; border:1.5px solid #0b1220; border-radius:3px; padding:0 3px; vertical-align:1px; }
+.rmp-num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+.rmp-fuel th:nth-child(n+2):nth-child(-n+5) { text-align:right; }
+.rmp-print .rmp-fuel tr.rmp-fuelstop td { background:#e6f0fb; border-top:2px solid #0b1220; }
+.rmp-fuel-inputs { display:grid; grid-template-columns:repeat(auto-fill, minmax(8.5em, 1fr)); gap:10px; margin:10px 0; }
+.rmp-fuel-inputs label { display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.03em; }
+.rmp-print .rmp-fuel-inputs input { font:inherit; font-size:15px; font-weight:600; text-transform:none; letter-spacing:0; border:1px solid #cbd5e0; border-radius:6px; padding:6px 8px; color:#0b1220; background:#fff; width:100%; box-sizing:border-box; }
+.rmp-fuel-inputs input::placeholder { font-size:11px; font-weight:400; color:#8a94a6; }
+.rmp-print textarea.rmp-fuel-schedule { display:block; width:100%; box-sizing:border-box; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:#0b1220 !important; background:#fff !important; border:1px solid #cbd5e0; border-radius:6px; padding:8px; color-scheme:light; }
+.rmp-fuel-actions { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; }
+.rmp-print button { background:#1676d6; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; font-size:13px; cursor:pointer; }
+.rmp-print button.rmp-secondary { background:#e2e8f0; color:#0b1220; }
+.rmp-print button:disabled { opacity:0.45; cursor:default; }
+.rmp-print code { font-size:11px; background:#f2f5f9; padding:0 3px; border-radius:3px; }
 @page { size: letter; margin: 0.45in; }
 @media print {
   .no-print { display:none !important; }
@@ -47,3 +63,7 @@
 /* Paper is white: the app's dark scheme must not reach the page or the @page margin area. */
 html:has(.rmp-print), body:has(.rmp-print), #root:has(.rmp-print) { background:#fff !important; color-scheme: light; }
 @media print { :root, html, body { background:#fff !important; color-scheme: light; } }
+/* The app's fixed chrome (phone bottom bar with the + button, toasts, floating buttons) is not part
+   of the paper: print preview lays the page out at phone width, which brought the bottom bar onto every sheet. */
+body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
+@media print { body:has(.rmp-print) .fixed:not(.rmp-print .fixed), body:has(.rmp-print) nav { display:none !important; } }

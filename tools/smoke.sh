@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test an RMP image: boot it with throwaway volumes, run the agent path end to end,
-# and check branding, the print route, overnight order and the hidden features' APIs.
+# and check branding, the print and fuel routes, the fuel plan, overnight order and the hidden features' APIs.
 # Usage: tools/smoke.sh IMAGE [PORT]      (needs docker, python3, curl; OSRM/Overpass reachable for fill)
 set -euo pipefail
 img=${1:?usage: smoke.sh IMAGE [PORT]}; port=${2:-18794}
@@ -68,7 +68,31 @@ sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
 a = rmp.Api(); a.login(); notes = rmp.unwrap(a.call('GET', f'/trips/{sys.argv[1]}/collab/notes'), 'notes')
 car = next(n for n in notes if n['title'] == 'Car'); assert 'Car: 985' in car['content'] and '15.9' not in car['content'], car['content']
 PY
-# print route is served (client-rendered page)
+# print and fuel routes are served (client-rendered pages)
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/trips/$c1/print)" = 200 ] || fail "print route"
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/trips/$c1/fuel)" = 200 ] || fail "fuel route"
+# fuel plan: the branch keeps the Fuel note and marks per-car figures; with car 262's figures the
+# schedule adds up to the event totals and needs no warnings (computed by the same fuel.ts the page uses)
+python3 - "$c1" "$c2" > "$tmp/notes.json" <<'PY' || fail "fuel notes on the branches"
+import json, os, re, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login()
+n2 = rmp.unwrap(a.call('GET', f'/trips/{sys.argv[2]}/collab/notes'), 'notes')
+car2 = next(n for n in n2 if n['title'] == 'Car')['content']
+assert 'Stage MPG: (confirm for car 985)' in car2 and 'Reserve %: 15' in car2, car2
+assert any(n['title'] == 'Fuel' for n in n2), 'Fuel note not copied'
+n1 = rmp.unwrap(a.call('GET', f'/trips/{sys.argv[1]}/collab/notes'), 'notes')
+car = next(n for n in n1 if n['title'] == 'Car')
+content = car['content']
+for k, v in (('Tank (gal)', '15'), ('Stage MPG', '6'), ('Transit MPG', '16')):
+    content = re.sub(rf'^{re.escape(k)}:.*$', f'{k}: {v}', content, flags=re.M)
+a.call('PUT', f"/trips/{sys.argv[1]}/collab/notes/{car['id']}", {'content': content})
+print(json.dumps({'notes': rmp.unwrap(a.call('GET', f'/trips/{sys.argv[1]}/collab/notes'), 'notes')}))
+PY
+fuel=$(docker run --rm -i -v "$here":/w:ro --entrypoint node "$img" --experimental-strip-types --no-warnings /w/tools/fuel_check.mts < "$tmp/notes.json") || fail "fuel check did not run"
+python3 - "$fuel" <<'PY' || fail "fuel plan of car 262: $fuel"
+import json, sys; f = json.loads(sys.argv[1])
+assert f['missing'] == [] and f['skipped'] == 0 and f['stage'] == 98.4 and f['transit'] == 152.6 and f['stops'] == 6 and f['warnings'] == 0, f
+PY
 rmp check "$c2" >/dev/null
-echo "SMOKE OK: event $ev, cars $c1 $c2"
+echo "SMOKE OK: event $ev, cars $c1 $c2; fuel $fuel"

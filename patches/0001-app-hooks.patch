@@ -1,5 +1,5 @@
 diff --git a/client/src/App.tsx b/client/src/App.tsx
-index f603633..7ba7008 100644
+index f603633..8337fa6 100644
 --- a/client/src/App.tsx
 +++ b/client/src/App.tsx
 @@ -20,6 +20,7 @@ import ErrorBoundary from './components/shared/ErrorBoundary'
@@ -10,15 +10,16 @@ index f603633..7ba7008 100644
  import { reconcileAppVersion } from './utils/versionHandover'
  import { useServerVersionStore } from './store/serverVersionStore'
  import { useIsPhone } from './mobile/useIsPhone'
-@@ -59,6 +60,7 @@ const NativeHandoffPage = lazyWithRetry(() => import('./pages/NativeHandoffPage'
+@@ -59,6 +60,8 @@ const NativeHandoffPage = lazyWithRetry(() => import('./pages/NativeHandoffPage'
  const ResetPasswordPage = lazyWithRetry(() => import('./pages/ResetPasswordPage'))
  const DashboardPage = lazyWithRetry(() => import('./pages/DashboardPage'))
  const TripPlannerPage = lazyWithRetry(() => import('./pages/TripPlannerPage'))
 +const RmpPrintPlanPage = lazyWithRetry(() => import('./rmp/PrintPlanPage')) // RMP
++const RmpFuelPlanPage = lazyWithRetry(() => import('./rmp/FuelPlanPage')) // RMP
  const FilesPage = lazyWithRetry(() => import('./pages/FilesPage'))
  const AdminPage = lazyWithRetry(() => import('./pages/AdminPage'))
  const SettingsPage = lazyWithRetry(() => import('./pages/SettingsPage'))
-@@ -451,8 +453,9 @@ export default function App() {
+@@ -451,8 +454,9 @@ export default function App() {
  
    return (
      <TranslationProvider>
@@ -30,7 +31,7 @@ index f603633..7ba7008 100644
        <ErrorBoundary boundaryId="widget:toast" fallback={null}><ToastContainer /></ErrorBoundary>
        {!hideAuthedWidgets && <ErrorBoundary boundaryId="widget:background-tasks" fallback={null}><BackgroundTasksWidget /></ErrorBoundary>}
        {!hideAuthedWidgets && (isPhone ? <MSaveToCollectionSheet /> : <SaveToCollectionModal />)}
-@@ -509,7 +512,7 @@ export default function App() {
+@@ -509,7 +513,7 @@ export default function App() {
              path="/help"
              element={
                <ProtectedRoute>
@@ -39,7 +40,7 @@ index f603633..7ba7008 100644
                </ProtectedRoute>
              }
            />
-@@ -517,7 +520,15 @@ export default function App() {
+@@ -517,7 +521,23 @@ export default function App() {
              path="/help/:slug"
              element={
                <ProtectedRoute>
@@ -53,6 +54,14 @@ index f603633..7ba7008 100644
 +            element={
 +              <ProtectedRoute>
 +                <RmpPrintPlanPage />
++              </ProtectedRoute>
++            }
++          />
++          <Route
++            path="/trips/:id/fuel"
++            element={
++              <ProtectedRoute>
++                <RmpFuelPlanPage />
                </ProtectedRoute>
              }
            />
