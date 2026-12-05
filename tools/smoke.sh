@@ -80,7 +80,11 @@ PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'DTSTART;TZID=America/Chicago:20260206T083000' <<<"$ics" || fail "zone written in a booking (CT) lost to its place"
 # a place-less night booking takes the zone of the night before (Friday's lodging, Eastern), on Saturday's date
-grep -A3 'SUMMARY:Smoke night call' <<<"$ics" | grep -q 'DTSTART;TZID=America/Detroit:20260207T002000' || fail "night booking not in the previous rally day's zone"
+python3 - "$ics" <<'PY' || fail "night booking not in the previous rally day's zone"
+import sys
+ev = [e for e in sys.argv[1].split('BEGIN:VEVENT') if 'SUMMARY:Smoke night call' in e]
+assert ev and 'DTSTART;TZID=America/Detroit:20260207T002000' in ev[0], ev
+PY
 # a booking naming two zones ends in the second; a row without an end is a 15-minute point, not TREK's hour
 python3 - "$c1" <<'PY' || fail "could not add the two-zone booking"
 import os, sys
