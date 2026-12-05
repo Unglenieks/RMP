@@ -16,8 +16,8 @@ type Fields = Record<Exclude<keyof FuelInputs, 'jugGal'>, string> & { jugL: stri
 const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; aliases: string[] }[] = [
   { key: 'tank', label: 'Tank (gal)', note: 'Tank (gal)', hint: 'required', aliases: ['Tank (L)', 'Tank'] },
   { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}`, aliases: ['Reserve (%)', 'Reserve'] },
-  { key: 'stageMpg', label: 'Stage MPG', note: 'Stage MPG', hint: 'on stages', aliases: ['Stage L/100km', 'Stage L/100 km'] },
-  { key: 'transitMpg', label: 'Transit MPG', note: 'Transit MPG', hint: 'on road sections', aliases: ['Transit L/100km', 'Transit L/100 km'] },
+  { key: 'stageMpg', label: 'Stage MPG', note: 'Stage MPG', hint: 'on stages', aliases: ['Stage L/100km', 'Stage L/100 km', 'MPG', 'Fuel economy', 'L/100km', 'L/100 km'] },
+  { key: 'transitMpg', label: 'Transit MPG', note: 'Transit MPG', hint: 'on road sections', aliases: ['Transit L/100km', 'Transit L/100 km', 'MPG', 'Fuel economy', 'L/100km', 'L/100 km'] },
   { key: 'startGal', label: 'Start fuel (gal)', note: 'Start fuel (gal)', hint: 'default full tank', aliases: ['Start fuel (L)', 'Start fuel'] },
   { key: 'jugL', label: 'Jug (L)', note: 'Jug (L)', hint: 'for jug count', aliases: ['Jug (gal)', 'Jug', 'Jugs (L)', 'Jugs (gal)'] },
 ]

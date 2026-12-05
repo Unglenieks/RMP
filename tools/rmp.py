@@ -351,7 +351,7 @@ def validate_plan(plan: dict) -> None:
 
 # The Fuel note's grammar, as the Fuel page and printout read it (overlay/client/src/rmp/fuel.ts).
 FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$', re.I)
-FUEL_MILES = re.compile(r',?\s*(?<![-\d.])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
+FUEL_MILES = re.compile(r'(?:,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
 
 
 def fuel_schedule_problems(text: str) -> list[str]:
@@ -374,7 +374,7 @@ def fuel_schedule_problems(text: str) -> list[str]:
 
 # Car-note keys that belong to one car; a branched car plan marks them "(confirm for car N)".
 # Distances and the team's reserve % stay from the event plan.
-VEHICLE_KEYS = ('tank', 'mpg', 'stage mpg', 'transit mpg', 'start fuel', 'fuel economy', 'tires', 'tyres', 'vin', 'plate')
+VEHICLE_KEYS = ('tank', 'mpg', 'stage mpg', 'transit mpg', 'stage l/', 'transit l/', 'l/100', 'start fuel', 'fuel economy', 'tires', 'tyres', 'vin', 'plate')
 
 
 def car_note_for(content: str, car: str) -> str:
@@ -577,10 +577,15 @@ def cmd_fill(api: Api, args) -> None:
             plan[d['id']].append((w, rules['wake']['text']))
         span = (rally(rs[0]['t']), rally(rs[-1]['t']))
         gap = rules.get('meal_gap', {'before': 20, 'after': 40, 'step': 15})
-        busy = [rally(r['t']) for r in rs]
+        # Each row is busy from its start to its end (a recce window 10:00-14:00 is busy all along).
+        busy = []
+        for r in rs:
+            s0 = rally(r['t'])
+            e0 = rally(r['end']) if r.get('end') is not None else s0
+            busy.append((s0, e0 if e0 >= s0 else e0 + 1440))
 
         def free(t: int) -> bool:
-            return not any(t - gap['before'] <= b <= t + gap['after'] for b in busy)
+            return not any(t - gap['before'] <= e and s <= t + gap['after'] for s, e in busy)
         for meal in rules['meals']:
             if has(rs, meal['match']):
                 continue

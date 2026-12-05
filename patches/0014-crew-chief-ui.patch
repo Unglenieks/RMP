@@ -156,6 +156,31 @@ index 9f1409a..27595c5 100644
                          </div>
                        )}
                      </div>
+diff --git a/client/src/pages/admin/TrekApiCard.tsx b/client/src/pages/admin/TrekApiCard.tsx
+index 70c8252..15ebaa0 100644
+--- a/client/src/pages/admin/TrekApiCard.tsx
++++ b/client/src/pages/admin/TrekApiCard.tsx
+@@ -6,6 +6,7 @@ import ServiceIdentityPanel from '../../components/Admin/ServiceIdentityPanel'
+ import PlaceContribPanel from '../../components/Admin/PlaceContribPanel'
+ import type { TranslationFn } from '../../types'
+ import { TREK_API_SOURCES as SOURCES, trekApiFacts } from '../../components/Admin/trekApiModel'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ 
+ interface TrekApiCardProps {
+   t: TranslationFn
+@@ -38,10 +39,10 @@ export default function TrekApiCard({ t, managed = false }: TrekApiCardProps): R
+             point of the block: a key should be the exception, not the default.
+             A pill beside the mark rather than a banner, so it does not shout
+             over the settings around it. */}
+-        <div className="flex flex-wrap items-center justify-between gap-2">
++        {!rmpHidden('admin:trek-api-mark') /* RMP: no upstream promotion; status and sources below stay */ && <div className="flex flex-wrap items-center justify-between gap-2">
+           <TrekMark className="h-7 w-auto text-content" aria-label="TREK API" />
+           <StatusPill tone="accent">{t('admin.trekApi.badgeDefault')}</StatusPill>
+-        </div>
++        </div>}
+ 
+         <p className="m-0 leading-relaxed text-content-secondary" style={fs(13, 'body')}>
+           {t('admin.trekApi.tagline')}
 diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/sharedTrip/SharedMap.tsx
 index 1f34e57..c379a4d 100644
 --- a/client/src/pages/sharedTrip/SharedMap.tsx

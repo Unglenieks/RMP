@@ -95,4 +95,13 @@ assert.equal(crossCheck({ 'stage miles': '98.4' }, { stageMiles: 98.4, transitMi
 assert.equal(setNoteValues('Car: 262\nStart fuel (gal): 4\nTank (L): 60', [['Start fuel (gal)', null], ['Tank (gal)', '15.85', ['Tank (L)', 'Tank']]]),
   'Car: 262\nTank (gal): 15.85')
 
+// Ambiguous input is never read as a figure (Panel FT round 2)
+assert.equal(fuelInputs({ tank: '60 qt' }).tank, null)
+assert.equal(fuelInputs({ tank: '15.9 gal stock' }).tank, 15.9)
+assert.equal(fuelInputs({ tank: '15.9 (stock)' }).tank, 15.9)
+const amb = parseFuelSchedule('Stage: SS12\nStage: SS12, 10,5 km\nStage: SS12 Bullet, 10.5 km\nTransit: Service A to SS1 12.4')
+assert.deepEqual(amb.skipped.map(x => x.line), [1, 2])
+near((amb.items[0] as any).miles, 6.52, 'SS12 10.5 km'); assert.equal(amb.items[0].label, 'SS12 Bullet')
+near((amb.items[1] as any).miles, 12.4, 'space-separated miles')
+
 console.log('fuel: all checks passed')

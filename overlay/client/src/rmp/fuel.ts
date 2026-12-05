@@ -72,8 +72,12 @@ function toNum(s?: string | null): number | null {
 /** A volume value in gallons: "15", "15 gal", "60 L"; `keyUnit` is the unit named in the key ("Tank (L)"). */
 function toGal(s: string | undefined, keyUnit: 'gal' | 'l' = 'gal'): number | null {
   if (s == null) return null
-  const m = /^\s*(\d+(?:\.\d+)?)\s*(gal(?:lons?)?|l|litres?|liters?)?\b/i.exec(String(s).replace(/,/g, ''))
+  // The number, an optional known unit, then the end, a note in brackets or another word only after a known
+  // unit ("15.9 gal stock"). "60 qt" or "10,5" are not read as gallons.
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(gal(?:lons?)?|l|litres?|liters?)?(?![\w,.])/i.exec(String(s))
   if (!m) return null
+  const rest = String(s).slice(m[0].length).trim()
+  if (rest && !m[2] && !/^[(#]/.test(rest)) return null
   const unit = m[2] ? (/^g/i.test(m[2]) ? 'gal' : 'l') : keyUnit
   return unit === 'l' ? Number(m[1]) / L_PER_GAL : Number(m[1])
 }
@@ -102,7 +106,8 @@ export function parseFuelSchedule(text: string): FuelSchedule {
     }
     // The distance is the last number on the line ("…, 14.2", "… 14.2 mi", "… 22.9 km"); a negative
     // number or another unit is not a distance we can use.
-    const mm = /,?\s*(?<![-\d.])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(body)
+    // The distance stands on its own ("SS12" is a name, not 12 miles; "10,5" is not 5).
+    const mm = /(?:,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(body)
     if (!mm) { skipped.push({ line: i + 1, text: raw.trim() }); return }
     const kind: Kind = head === 'stage' || head === 'ss' ? 'stage' : 'transit'
     const miles = Number(mm[1]) / (mm[2] && /^k/i.test(mm[2]) ? KM_PER_MI : 1)

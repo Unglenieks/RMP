@@ -19,6 +19,7 @@ const HIDDEN = new Set<string>([
   'admin:update',         // TREK's "update available" banner + how-to (would replace RMP with stock TREK)
   'login:forgot',         // password reset needs e-mail, and RMP sends none (ask an admin for a reset)
   'menu:community',       // TREK's Discord and donation links in the user menu (About credits TREK)
+  'admin:trek-api-mark',  // Admin → Services: TREK API wordmark and "Recommended default" pill (status and sources stay)
   'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
 ])
 
