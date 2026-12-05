@@ -99,6 +99,15 @@ leave = next(t for x, t in rows.items() if x.startswith('Leave for'))
 check('check-out before inferred leave', rows.get('Check out: Lodge', '99') < leave, rows)
 check('breakfast before inferred leave or left out, never on the road', rows.get('Breakfast', '00') < leave and 'Breakfast on the road' not in rows, rows)
 
+# 1c. A timetable row with nobody on it doesn't end the crew's drive (Opus N2): lunch is on the road.
+b = {'places': [lodge, service, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-19', 'notes_items': [],
+               'assignments': [stop('07:30', lodge, 'Crew departs towing'), stop('12:00', service, 'Service park opens', who=()),
+                               stop('13:30', hq, 'Crew arrives at HQ')]}]}
+api, res = run(b, {('Lodge', 'HQ'): (21600, 500000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+check('lunch on the road during the tow', 'Lunch on the road' in rows and 'Lunch' not in rows, rows)
+
 # 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
 #    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).
 b = {'places': [motel, bridge, home], 'reservations': [],

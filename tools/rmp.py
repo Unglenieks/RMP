@@ -539,7 +539,7 @@ def first_leave(rs: list, after: int, depart_re) -> int | None:
         if depart_re.search(r['text']) and not r['text'].startswith(AUTO):
             return t
         if base and r['kind'] == 'stop' and (km_between(base['place'], r['place']) or 0) >= 0.3 \
-                and (not base['who'] or not r['who'] or base['who'] & r['who']):
+                and (not base['who'] or (r['who'] and base['who'] & r['who'])):
             return t
     return None
 
@@ -647,7 +647,10 @@ def cmd_fill(api: Api, args) -> None:
         depart_re = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
         drives = []
         for k, r in enumerate(rs):
-            nxt = next((x for x in rs[k + 1:] if x['kind'] == 'stop' and (not r['who'] or not x['who'] or r['who'] & x['who'])), None)
+            # The drive ends at the next stop of the same people; a timetable row with nobody on it ("12:00 Service
+            # park opens") is not where they arrive (Panel FT2 R2, Opus N2).
+            nxt = next((x for x in rs[k + 1:] if x['kind'] == 'stop' and (x['who'] if r['who'] else True)
+                        and (not r['who'] or r['who'] & x['who'])), None)
             if depart_re.search(r['text']):
                 drives.append((rally(r['t']), rally(nxt['t']) if nxt else span[1]))
             elif r['kind'] == 'stop' and nxt and (km_between(r['place'], nxt['place']) or 0) > 30:

@@ -49,6 +49,7 @@ replace(EN + 'dashboard.ts', [
 ])
 replace(EN + 'reservations.ts', [
     ("'reservations.type.tour': 'Guided tour'", "'reservations.type.tour': 'Entry, permits & tickets'"),
+    ("'reservations.type.hotel': 'Accommodation'", "'reservations.type.hotel': 'Lodging'"),
     ("'reservations.titlePlaceholder': 'e.g. Lufthansa LH123, Hotel Adlon, ...'",
      "'reservations.titlePlaceholder': 'e.g. Crew lodging, Service bay 14, Light tower rental'"),
     ("'reservations.locationPlaceholder': 'Address, Airport, Hotel...'",

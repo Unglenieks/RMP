@@ -156,6 +156,19 @@ index 34d6839..78c32b2 100644
  
    // No Google identifier of any kind. Coordinates alone drop a pin on a spot
    // with no name attached, which is what #1278 reported: the map opens, but not
+diff --git a/client/src/components/Settings/DisplaySettingsTab.tsx b/client/src/components/Settings/DisplaySettingsTab.tsx
+index 1b46a18..c21e8a0 100644
+--- a/client/src/components/Settings/DisplaySettingsTab.tsx
++++ b/client/src/components/Settings/DisplaySettingsTab.tsx
+@@ -292,7 +292,7 @@ export default function DisplaySettingsTab(): React.ReactElement {
+           <OnOffSetting label={t('settings.blurBookingCodes')} on={!!settings.blur_booking_codes} onChange={value => saveOnOff('blur_booking_codes', value)} />
+ 
+           {/* Optimize route from accommodation */}
+-          <OnOffSetting label={t('settings.optimizeFromAccommodation')} hint={t('settings.optimizeFromAccommodationHint')} on={settings.optimize_from_accommodation !== false} onChange={value => saveOnOff('optimize_from_accommodation', value)} />
++          {!rmpHidden('optimize') && <OnOffSetting label={t('settings.optimizeFromAccommodation')} hint={t('settings.optimizeFromAccommodationHint')} on={settings.optimize_from_accommodation !== false} onChange={value => saveOnOff('optimize_from_accommodation', value)} />}
+         </SettingRows>
+       </Section>
+       }
 diff --git a/client/src/components/Todo/TodoListPanel.tsx b/client/src/components/Todo/TodoListPanel.tsx
 index 01302dc..57d75dd 100644
 --- a/client/src/components/Todo/TodoListPanel.tsx
@@ -179,6 +192,37 @@ index 01302dc..57d75dd 100644
            {/* Sort order: priority or due date, neither means the manual order */}
            <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
              <button type="button" aria-pressed={sortByPrio} title={t('todo.priority')} onClick={() => toggleSort('priority')} style={sortSegment(sortByPrio)}>
+diff --git a/client/src/mobile/screens/settings/MSettingsGeneral.tsx b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+index 0370d6f..ae150ad 100644
+--- a/client/src/mobile/screens/settings/MSettingsGeneral.tsx
++++ b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+@@ -16,6 +16,7 @@ import MHintLabel from '../../components/MHintLabel'
+ import { preferredNavAppOptions } from '../../../components/Planner/placeNavigation'
+ import DemoLock from '../../../components/Demo/DemoLock'
+ import { useDemoAccountLock } from '../../../components/Demo/useDemoLock'
++import { rmpHidden } from '../../../rmp/hidden'
+ import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ /**
+@@ -92,13 +93,14 @@ export default function MSettingsGeneral() {
+       on: !!settings.blur_booking_codes,
+       value: (on) => on,
+     },
+-    {
+-      key: 'optimize_from_accommodation',
++    // RMP: route Optimize is hidden, so its setting is too.
++    ...(rmpHidden('optimize') ? [] : [{
++      key: 'optimize_from_accommodation' as const,
+       label: t('settings.optimizeFromAccommodation'),
+       sub: t('settings.optimizeFromAccommodationHint'),
+       on: settings.optimize_from_accommodation !== false,
+-      value: (on) => on,
+-    },
++      value: (on: boolean) => on,
++    }]),
+   ]
+ 
+   return (
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 index 7b4d292..c1925dc 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
@@ -446,9 +490,15 @@ index 1147a8a..893bdb2 100644
        {/* ── Task cards (spec §4.7) ── */}
        {items.length === 0 ? (
 diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
-index 3766ae7..7f64a33 100644
+index 3766ae7..1a29157 100644
 --- a/client/src/pages/SharedTripPage.tsx
 +++ b/client/src/pages/SharedTripPage.tsx
+@@ -1,4 +1,4 @@
+-import { Map, MessageCircle, PackageCheck, Ticket, Wallet } from 'lucide-react';
++import { ClipboardList, Map, MessageCircle, PackageCheck, Ticket, Wallet } from 'lucide-react';
+ import { useTranslation } from '../i18n';
+ import { useSharedTrip } from './sharedTrip/useSharedTrip';
+ import { SharedTripErrorScreen } from './sharedTrip/SharedTripErrorScreen';
 @@ -14,6 +14,7 @@ import {
  } from './sharedTrip/SharedChrome';
  import { SharedPlanView } from './sharedTrip/SharedPlanView';
@@ -457,6 +507,15 @@ index 3766ae7..7f64a33 100644
  import { SharedChatView, SharedCostsView, SharedPackingView } from './sharedTrip/SharedListsViews';
  
  export default function SharedTripPage() {
+@@ -48,7 +49,7 @@ export default function SharedTripPage() {
+     ...(permissions?.share_bookings ? [{ id: 'bookings', label: t('shared.tabBookings'), icon: Ticket }] : []),
+     ...(permissions?.share_packing ? [{ id: 'packing', label: t('shared.tabPacking'), icon: PackageCheck }] : []),
+     ...(permissions?.share_budget ? [{ id: 'budget', label: t('shared.tabBudget'), icon: Wallet }] : []),
+-    ...(permissions?.share_collab ? [{ id: 'collab', label: t('shared.tabChat'), icon: MessageCircle }] : []),
++    ...(permissions?.share_collab ? [{ id: 'collab', label: t('shared.tabChat'), icon: data.rmp_brief ? ClipboardList : MessageCircle }] : []), // RMP: the crew brief
+   ];
+ 
+   const stats: HeroStat[] = [
 @@ -88,7 +89,7 @@ export default function SharedTripPage() {
                convert={convert}
              />
@@ -467,7 +526,7 @@ index 3766ae7..7f64a33 100644
        </main>
  
 diff --git a/client/src/pages/sharedTrip/SharedChrome.tsx b/client/src/pages/sharedTrip/SharedChrome.tsx
-index 664ce52..a4ada03 100644
+index 664ce52..363552a 100644
 --- a/client/src/pages/sharedTrip/SharedChrome.tsx
 +++ b/client/src/pages/sharedTrip/SharedChrome.tsx
 @@ -36,8 +36,11 @@ export function SharedTopBar({ title, locale, langOpen, onLangOpenChange }: TopB
@@ -484,6 +543,15 @@ index 664ce52..a4ada03 100644
          <span className="hidden text-content-faint sm:inline">/</span>
          <span className="hidden min-w-0 truncate font-medium text-content-muted sm:inline" style={fs(14, 'body')}>{title}</span>
          <div className="ms-auto flex flex-none items-center gap-2">
+@@ -117,7 +120,7 @@ export function SharedTabBar({ tabs, active, onChange }: { tabs: SharedTab[]; ac
+       <div className="flex justify-center">
+         <div className="max-w-full rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm">
+           <SlidingTabs
+-            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="hidden sm:inline">{tab.label}</span>, ariaLabel: tab.label, icon: tab.icon }))}
++            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="text-[11px] sm:text-[length:inherit]">{tab.label}</span> /* RMP: named on phones too (crew brief) */, ariaLabel: tab.label, icon: tab.icon }))}
+             activeTab={active}
+             onChange={onChange}
+           />
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
 index 1c123f8..41fd998 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
