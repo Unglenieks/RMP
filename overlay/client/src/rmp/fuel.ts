@@ -201,13 +201,17 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
   return { rows, missing, stageMiles, transitMiles, burnGal, addGal, stops, reserveGal: reserve, finishGal: fuel, warnings }
 }
 
-/** Replace or append "Key: value" lines in a note, keeping everything else as written. */
-export function setNoteValues(content: string, values: [string, string | null][]): string {
-  const lines = String(content || '').split('\n')
-  for (const [key, value] of values) {
-    if (value == null || value === '') continue
-    const re = new RegExp('^(\\s*[-*]?\\s*)' + key.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\s*:', 'i')
+/** Replace or append "Key: value" lines in a note, keeping everything else as written. An empty value
+ *  removes the line (a cleared figure must not come back on reload), and so do the key's other spellings
+ *  (`aliases`, e.g. "Tank (L)" when saving "Tank (gal)"), so one figure never has two lines. */
+export function setNoteValues(content: string, values: ([string, string | null] | [string, string | null, string[]])[]): string {
+  let lines = String(content || '').split('\n')
+  const keyRe = (key: string) => new RegExp('^(\\s*[-*]?\\s*)' + key.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\s*:', 'i')
+  for (const [key, value, aliases = []] of values) {
+    for (const alias of aliases) { const re = keyRe(alias); lines = lines.filter(l => !re.test(l)) }
+    const re = keyRe(key)
     const at = lines.findIndex(l => re.test(l))
+    if (value == null || value === '') { if (at >= 0) lines.splice(at, 1); continue }
     if (at >= 0) lines[at] = lines[at].replace(new RegExp(re.source + '.*$', 'i'), `$1${key}: ${value}`)
     else lines.push(`${key}: ${value}`)
   }

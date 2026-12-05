@@ -13,13 +13,13 @@ import './print.css'
 type Any = Record<string, any>
 type Fields = Record<Exclude<keyof FuelInputs, 'jugGal'>, string> & { jugL: string }
 
-const FIELDS: { key: keyof Fields; label: string; note: string; hint: string }[] = [
-  { key: 'tank', label: 'Tank (gal)', note: 'Tank (gal)', hint: 'required' },
-  { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}` },
-  { key: 'stageMpg', label: 'Stage MPG', note: 'Stage MPG', hint: 'on stages' },
-  { key: 'transitMpg', label: 'Transit MPG', note: 'Transit MPG', hint: 'on road sections' },
-  { key: 'startGal', label: 'Start fuel (gal)', note: 'Start fuel (gal)', hint: 'default full tank' },
-  { key: 'jugL', label: 'Jug (L)', note: 'Jug (L)', hint: 'for jug count' },
+const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; aliases: string[] }[] = [
+  { key: 'tank', label: 'Tank (gal)', note: 'Tank (gal)', hint: 'required', aliases: ['Tank (L)', 'Tank'] },
+  { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}`, aliases: ['Reserve (%)', 'Reserve'] },
+  { key: 'stageMpg', label: 'Stage MPG', note: 'Stage MPG', hint: 'on stages', aliases: ['Stage L/100km', 'Stage L/100 km'] },
+  { key: 'transitMpg', label: 'Transit MPG', note: 'Transit MPG', hint: 'on road sections', aliases: ['Transit L/100km', 'Transit L/100 km'] },
+  { key: 'startGal', label: 'Start fuel (gal)', note: 'Start fuel (gal)', hint: 'default full tank', aliases: ['Start fuel (L)', 'Start fuel'] },
+  { key: 'jugL', label: 'Jug (L)', note: 'Jug (L)', hint: 'for jug count', aliases: ['Jug (gal)', 'Jug', 'Jugs (L)', 'Jugs (gal)'] },
 ]
 
 const EXAMPLE = `Transit: Service A → SS1, 14.2
@@ -80,7 +80,7 @@ export default function FuelPlanPage() {
   async function saveFigures() {
     if (!fields) return
     setStatus('Saving…')
-    const values: [string, string | null][] = FIELDS.map(f => [f.note, fields[f.key].trim() || null])
+    const values: [string, string | null, string[]][] = FIELDS.map(f => [f.note, fields[f.key].trim() || null, f.aliases])
     try {
       if (carNote) await apiClient.put(`/trips/${id}/collab/notes/${carNote.id}`, { content: setNoteValues(carNote.content || '', values) })
       else await apiClient.post(`/trips/${id}/collab/notes`, { title: 'Car', content: setNoteValues('', values) })

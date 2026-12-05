@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..72ca093 100644
+index e991e11..6c45326 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -34,7 +34,7 @@ index e991e11..72ca093 100644
      };
  
      // Per stay, the booking whose all-day block its two markers replace. Decided
-@@ -601,13 +607,21 @@ export class CalendarService {
+@@ -601,13 +607,23 @@ export class CalendarService {
        const untimed = assignments.filter((a) => !a.effective_time);
  
        // Timed assignments → individual events
@@ -50,7 +50,9 @@ index e991e11..72ca093 100644
 +        // RMP: a rally day runs past midnight; 00:00-03:59 happens on the next calendar day.
 +        const onDate = isAfterMidnight(a.effective_time) ? addDays(day.date, 1) : day.date;
 +        ev += dtLine('DTSTART', a.effective_time, zone, onDate + 'T00:00');
-+        const end = stopEnd(a, onDate);
++        // RMP: a row with no end is a moment on the plan (a control, a call time), not an hour-long block:
++        // 15 minutes, like a timed note, so phones don't show the night stages overlapping.
++        const end = stopEnd(a, onDate) ?? (/^\d{2}:\d{2}/.test(String(a.effective_time)) ? plusMinutes(onDate, String(a.effective_time).slice(0, 5), 15) : null);
 +        // RMP: an end clock earlier than the start (service 23:50-00:10) is on the next calendar day.
 +        if (end && end.date === onDate && end.time.slice(0, 5) < String(a.effective_time).slice(0, 5)) end.date = addDays(onDate, 1);
          if (end) ev += dtLine('DTEND', end.time, zone, end.date + 'T00:00');
@@ -60,7 +62,7 @@ index e991e11..72ca093 100644
          let desc = '';
          if (a.notes) desc += a.notes;
          if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
-@@ -617,6 +631,28 @@ export class CalendarService {
+@@ -617,6 +633,28 @@ export class CalendarService {
          events.push(ev);
        }
  

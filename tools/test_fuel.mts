@@ -91,4 +91,8 @@ assert.equal(crossCheck({ 'stage miles': '103.51', 'transit miles': '105.33' }, 
 assert.equal(crossCheck({ 'stage miles': '90', 'transit miles': '105.33' }, { stageMiles: 105.3, transitMiles: 105.3 }).length, 1)
 assert.equal(crossCheck({ 'stage miles': '98.4' }, { stageMiles: 98.4, transitMiles: 0 }).length, 0)
 
+// A cleared figure is removed (it must not come back on reload), and so are its other spellings
+assert.equal(setNoteValues('Car: 262\nStart fuel (gal): 4\nTank (L): 60', [['Start fuel (gal)', null], ['Tank (gal)', '15.85', ['Tank (L)', 'Tank']]]),
+  'Car: 262\nTank (gal): 15.85')
+
 console.log('fuel: all checks passed')

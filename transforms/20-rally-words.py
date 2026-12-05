@@ -77,6 +77,10 @@ replace(EN + 'settings.ts', [
     ("'Automatically draw the route for every flight, train and other booking on the map, no need to switch it on per item.'",
      "'Automatically draw the route for every travel booking on the map, no need to switch it on per item.'"),
 ])
+replace(EN + 'todo.ts', [
+    ("'todo.newCategory': 'List name'", "'todo.newCategory': 'List name, or the whole list: Every service: Wheel nuts; Brake fluid; Tires'"),
+    ("'todo.newItem': 'New task'", "'todo.newItem': 'First task'"),
+])
 replace(EN + 'mobileTrip.ts', [
     ("'mobileTrip.travel': 'Travel'", "'mobileTrip.travel': 'Today'"),
 ])

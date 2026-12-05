@@ -180,7 +180,7 @@ export default function PrintPlanPage() {
   return (
     <div className="rmp-print">
       <div className="rmp-toolbar no-print">
-        <button onClick={() => window.print()}>Print / Save as PDF</button>
+        <button onClick={printWhenReady}>Print / Save as PDF</button>
         <label>Revision <input value={rev} placeholder="REV 01-01"
           onChange={e => { const p = new URLSearchParams(params); if (e.target.value) p.set('rev', e.target.value); else p.delete('rev'); setParams(p, { replace: true }) }} /></label>
         <label><input type="checkbox" checked={mine}
@@ -395,6 +395,14 @@ const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'reserve', 'reserve %', 'reserve
 /** A Car-note value that is not a number yet ("(confirm for car 262)") prints as written, or "confirm". */
 function confirm(v?: string): string {
   return v && v.trim() ? v : 'confirm'
+}
+
+/** Print once the logos have loaded: a logo still loading when the print preview snapshots the page
+ *  prints as an empty box (seen at phone width). */
+async function printWhenReady() {
+  const imgs = Array.from(document.querySelectorAll<HTMLImageElement>('.rmp-print img'))
+  await Promise.all(imgs.map(i => (i.complete ? Promise.resolve() : i.decode().catch(() => undefined))))
+  window.print()
 }
 
 function eta(e: { svc?: Eta; lodge?: Eta } | undefined, k: 'svc' | 'lodge', hasTarget: boolean): string {

@@ -12,7 +12,8 @@ upstream        pinned TREK tag + commit (v5.2.2)
 overlay/        NEW files copied over the source: logos/icons, client/src/rmp/* (theme, hide list,
                 print module, explore pills, About text), shared/src/rmp/rally.ts
 transforms/     scripts that rewrite upstream text: 10-rename (TREK → RMP in English strings,
-                page title, PWA manifest, e-mails), 30-assets (drop TREK GIFs, swap e-mail logo)
+                page title, PWA manifest, e-mails), 20-rally-words (holiday wording and examples →
+                rally crew), 30-assets (drop TREK GIFs, swap e-mail logo)
 patches/        small diffs that only add hooks (see patches/README.md)
 build.sh        fetch tag → overlay → transforms → patches → import precheck → docker build
 ```
@@ -43,7 +44,8 @@ rmp.py import plan.json              # event plan from a reviewed notice-board e
 rmp.py branch "Sno*Drift 2027 · Event plan" --car 262
 rmp.py fill "Sno*Drift 2027 · Car 262"   # ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out); re-runnable
 rmp.py share "Sno*Drift 2027 · Car 262"  # read-only share link + calendar feed for crew without logins
-rmp.py check "Sno*Drift 2027 · Car 262"
+rmp.py handover "Sno*Drift 2027 · Car 262" chief@example.com   # the crew chief owns their car plan
+rmp.py check "Sno*Drift 2027 · Car 262" [--fix]        # --fix refiles bookings dated on another day
 ```
 
 The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the format is [agent/plan.schema.json](agent/plan.schema.json) with a worked example in `agent/examples/`. Fill rules are in [tools/fill-rules.json](tools/fill-rules.json).
@@ -57,6 +59,9 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 - Collab note **Fuel**: the stage and transit schedule in running order, one line each: `Stage: SS1 name, 11.8`, `Transit: Service A → SS1, 14.2` (miles last), and fuel stops `Fuel: Service A` (adds what the next stretch needs plus the reserve), `Fuel: place, full` or `Fuel: place, splash 5` (gallons). Lines starting `#` are comments. The **Fuel** page (`/trips/:id/fuel`, header pill and phone More sheet) shows the stop-by-stop plan, lets you try other figures without saving and writes them back on request; the printout prints the same table.
 - Map: each day's route and the whole-trip route overview (each day in its own colour) are on by default (`0012`). The overview leaves out travel days to and from the event: a day titled with "Travel", or with a stop more than 120 km from the Rally HQ/Service park places; selecting such a day still draws its route; routes come from the public OSRM router, like the printout's drive times.
 - Times 00:00–03:59 belong to the night before (they sort after 23:59 and print as `+1`).
+- Time zones: a row or booking is in the zone of its place. Write the zone in the text when it isn't (`UA 1823 ORD → SEA 08:30 (CT)`, `Pacific time`, or an IANA name); a row without a place otherwise takes the zone of where the crew is at that time. The calendar feed uses this.
+- Fuel figures may be metric: `Tank (L): 60`, `Stage L/100km: 47`, `Jug (L): 20`, and `km` / `L` on Fuel lines (`Stage: SS1, 22.9 km`, `Fuel: RZ 1, splash 20 L`). Unknown units are listed as not understood, never guessed; the printout says the plan is incomplete, and flags Car-note totals that disagree with the schedule.
+- Checklists: `Every service: Wheel nuts; Brake fluid; Tire pressures` in Add list makes the whole list at once.
 
 ## Tests
 

@@ -69,6 +69,13 @@ for rel in [
     'server/src/nest/notifications/mailer/mailer.service.ts',
     'server/src/nest/notifications/transports/webhook.service.ts',
     'server/src/nest/notifications/transports/ntfy.service.ts',
+    # Panel FT-R1: wordmark alt text in the user menus, the MFA backup-code printout, the passkey prompt
+    # (rpName) and the share-sheet title.
+    'client/src/components/Layout/UserMenuFooter.tsx',
+    'client/src/mobile/screens/dashboard/MUserMenu.tsx',
+    'client/src/components/Settings/useAccountSettings.ts',
+    'server/src/nest/auth/webauthn-config.service.ts',
+    'client/src/utils/fileShare.ts',
 ]:
     rename_literals(root / rel, jsx=rel.endswith('.tsx') or rel.endswith('email-html.ts'))
 

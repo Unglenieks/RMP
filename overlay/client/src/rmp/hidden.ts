@@ -18,6 +18,7 @@ const HIDDEN = new Set<string>([
   'admin:plugins',        // no plugins in RMP
   'admin:update',         // TREK's "update available" banner + how-to (would replace RMP with stock TREK)
   'login:forgot',         // password reset needs e-mail, and RMP sends none (ask an admin for a reset)
+  'menu:community',       // TREK's Discord and donation links in the user menu (About credits TREK)
   'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
 ])
 

@@ -55,6 +55,16 @@ a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: 
 PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'SUMMARY:Smoke: trailer check' <<<"$ics" && grep -q 'DTSTART;TZID=America/Detroit:20260207T002500' <<<"$ics" || fail "timed note with detail missing from the calendar or on the wrong day"
+# a zone written in the row wins (crew calling home from the event)
+python3 - "$c1" <<'PY' || fail "could not add a zoned note"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); b = a.call('GET', f'/trips/{sys.argv[1]}/bundle')
+fri = next(d for d in b['days'] if d['date'] == '2026-02-06')
+a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: call the shop (CT)', 'time': '20:00'})
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -A2 'SUMMARY:Smoke: call the shop (CT)' <<<"$ics" >/dev/null && grep -q 'DTSTART;TZID=America/Chicago:20260206T200000' <<<"$ics" || fail "zone written in a note (CT) not used by the calendar feed"
 # hidden features keep their API: Transports is only a hidden tab, its reservations API must still answer
 python3 - "$c1" <<'PY' || fail "reservations API (hidden Transports tab) does not answer"
 import os, sys, pathlib
