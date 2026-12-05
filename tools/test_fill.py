@@ -398,7 +398,9 @@ for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Ar
                'Drive 717 over, no trailer', 'Unhitch at service']:
     check(f'parked: {phrase}', _state(phrase) is False, phrase)
 for phrase in ['Hitch the trailer, crew departs towing', 'Hitch trailer in the hotel lot, depart', 'Pick up the trailer at the storage yard, depart towing',
-               "Tech, slot 10:20: 141 on Andrew's trailer", 'Depart Marquette towing']:
+               "Tech, slot 10:20: 141 on Andrew's trailer", 'Depart Marquette towing',
+               'Load 141 onto the trailer, depart', 'Leave the shop with the trailer', 'Truck and trailer leave', 'Hook up the trailer',
+               'Trailer hooked up, lights checked', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
     check(f'towing: {phrase}', _state(phrase) is True, phrase)
 for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)']:
     check(f'no change: {phrase}', _state(phrase) is None, phrase)
@@ -493,6 +495,59 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
 api, res = run(b, {('Lodge', 'Shop'): (3600, 60000)})
 lv = [x for x in api.added if 'Leave for Shop' in x['text']]
 check('leave a stop with an end time when it ends', lv and lv[0]['time'] == '10:55', lv)
+
+# No dinner row at all, one person busy through the window (or on a booking): the free one still eats (Astra R3).
+b = {'places': [service, hq], 'accommodations': [],
+     'reservations': [{'id': 80, 'title': 'Refuel crew at Bataram', 'type': 'other', 'reservation_time': '2026-10-31T16:00', 'reservation_end_time': '2026-10-31T21:00', 'travelers': [{'user_id': 3}]}],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('08:00', service, 'Service open', who=(2, 3)), stop('21:30', service, 'Service closes', who=(2, 3))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': [stop('08:00', service, 'Service open', who=(2, 3))]}]}
+api, res = run(b, {})
+din = [x for x in api.added if x['text'].endswith(' Dinner')]
+check('dinner for the free person while the other is on a booking', din and any(x.get('rmp_people') == [2] for x in din), din)
+
+# check --fix: a booking moved to a date before the trip loses both stale day links (Panel FT3 R3, Sol).
+_b = {'days': [{'id': 1, 'date': '2026-10-26'}, {'id': 2, 'date': '2026-10-31'}],
+      'reservations': [{'id': 5, 'type': 'other', 'reservation_time': '2026-10-20T09:00', 'reservation_end_time': '2026-10-20T10:00', 'day_id': 2, 'end_day_id': 2},
+                       {'id': 6, 'type': 'other', 'reservation_time': '2026-10-20T09:00', 'reservation_end_time': '2026-10-20T10:00', 'day_id': None, 'end_day_id': 2},
+                       {'id': 7, 'type': 'other', 'reservation_time': '2026-10-31T00:30', 'day_id': 2}]}
+bad = {r['id']: r for r in rmp.misfiled_bookings(_b)}
+_b2 = {'days': [{'id': 1, 'date': '2026-11-03'}], 'reservations': [{'id': 12, 'type': 'other', 'reservation_time': '2026-11-04T01:30', 'day_id': None}]}
+check('in-trip booking on no day is filed', [r['_rally_day'] for r in rmp.misfiled_bookings(_b2)] == [1], rmp.misfiled_bookings(_b2))
+check('off-trip booking with stale start and end links is repaired', 5 in bad and 6 in bad and bad[6]['_clear_end'], sorted(bad))
+class _Put:
+    def __init__(self): self.puts = []
+    def call(self, m, p, b=None, **_): self.puts.append(b)
+_p = _Put(); rmp.refile_bookings(_p, 1, [bad[5], bad[6]])
+check('refile clears both links', all(x['day_id'] is None and x.get('end_day_id', 'x') is None for x in _p.puts), _p.puts)
+
+# Arriving 02:10 CST on the fall-back night after 30 min + 10 buffer is leaving 01:30, flagged (Panel FT3 R3, Sol).
+_x, _y = stop('00:50', lodge, 'Late service', who=(2,)), stop('02:10', shop, 'Arrive', who=(2,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261101T005000\r\nEND:VEVENT\r\n"
+             f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261101T021000\r\nEND:VEVENT\r\n",
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
+lv = [x for x in api.added if 'Leave for Shop' in x['text']]
+check('fall-back departure is 01:30 and flagged', lv and lv[0]['time'] == '01:30' and any('clocks change' in t for t in res.get('too_tight', [])), (lv, res.get('too_tight')))
+
+# Person 2's appointment between person 1's two stops doesn't hide person 1's drive (Panel FT3 R3, Sol).
+b = {'places': [lodge, shop, motel], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [],
+               'assignments': [stop('16:00', lodge, 'At the shop', who=(1,)), stop('18:00', shop, 'Dentist', who=(2,)), stop('20:00', motel, 'Arrive lodge', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Motel'): (3600, 60000)})
+check("each crew's own next stop makes the leg", any('Leave for Motel' in x['text'] and x.get('rmp_people') == [1] for x in api.added), api.added)
+
+# A row partway through a leg that leaves the trailer behind counts for that leg (Panel FT3 R3, Opus R3-1).
+b = {'places': [lodge, motel], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [{'id': 980, 'text': 'Crew truck only; the trailer stays at service', 'time': '20:40'}],
+               'assignments': [stop('08:00', lodge, 'Depart towing', who=(1,)), stop('19:30', lodge, 'Ceremonial start', who=(1,)), stop('21:00', motel, 'Riviera', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Motel'): (660, 6000)})
+legs = [x['text'] for x in api.added if 'Leave for Motel' in x['text']]
+check('trailer left behind mid-leg: not towing', legs and all('towing' not in t for t in legs), legs)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

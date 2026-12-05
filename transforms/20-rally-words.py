@@ -257,6 +257,13 @@ replace(EN + 'trip.ts', [
 ])
 # The dashboard lists only upcoming bookings; a past event's bookings are not "nothing booked".
 replace(EN + 'dashboard.ts', [("'dashboard.upcoming.empty': 'Nothing booked yet.'", "'dashboard.upcoming.empty': 'No upcoming bookings.'")])
+# CARTO: one statement of what a key does and what happens without one (Panel FT3 R3, Sol).
+replace(EN + 'settings.ts', [
+    ("'settings.mapCartoKeyHint': 'CARTO basemaps show a watermark without a key. Free, no account needed, from'",
+     "'settings.mapCartoKeyHint': 'Only for a CARTO map style. Get a free key (no account) from'"),
+    ("    'This template is a CARTO basemap. Without a key CARTO stamps \"API KEY REQUIRED\" onto every tile. Until you enter one, RMP shows the default basemap instead.',",
+     "    'This style is a CARTO map and needs a key. Until you enter one, RMP shows its default map.',"),
+])
 # The KML export is the venues for Google Earth or My Maps, not holiday places (Panel FT3 R1, Sol).
 replace(EN + 'dayplan.ts', [("'dayplan.kmlPlaces': 'Places for Google My Maps'", "'dayplan.kmlPlaces': 'Venues as KML (Google Earth, My Maps)'")])
 # Phone numbers: RRC works in North America.

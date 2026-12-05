@@ -34,3 +34,22 @@ describe('RMP leg slack between different people', () => {
     expect(slack.has(7)).toBe(false)
   })
 })
+
+describe('RMP leg slack with a written zone', () => {
+  it('reads "(ET)" on a Chicago row as Eastern, like the feed', () => {
+    const slack = rmpLegSlack([day], { '10': [{ ...a(1, '08:00', chicago, 0), notes: 'Call from the shop 08:00 (ET)' }, a(2, '09:20', detroit, 1)] })
+    expect(slack.get(1)).toBe(80)
+  })
+})
+
+describe('RMP towing chips', () => {
+  it('reads the tow state just before arrival', async () => {
+    const { rmpTowingStops } = await import('./tow')
+    const p = { id: 9, lat: 47.6, lng: -70.1 }
+    const out = rmpTowingStops([{ id: 13, day_number: 1 }], { '13': [
+      { ...a(20, '08:00', p, 0), notes: 'Depart towing' }, { ...a(21, '19:30', p, 1), notes: 'Ceremonial start' }, { ...a(22, '21:00', p, 2), notes: 'Riviera' }] },
+      { '13': [{ text: 'Crew truck only; the trailer stays at service', time: '20:40' }] })
+    expect(out.has(20)).toBe(true)
+    expect(out.has(21)).toBe(false)
+  })
+})

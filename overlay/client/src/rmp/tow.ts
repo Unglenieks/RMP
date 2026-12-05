@@ -8,8 +8,9 @@ import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
 import { placeZone } from './printModel'
+import { zoneFromText } from '@trek/shared'
 
-const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\bon (the |our |a |[\w-]+'s )?(open |enclosed |race )?trailer\b/i
+const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\b(on|onto|with) (the |our |a )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car )?trailer\b|\b(hook(ed|s|ing)? up|coupl(e|ed|es|ing))\b[^.;]*\btrailer\b|\btrailer\b[^.;]*\b(hooked( up)?|coupled)\b|\b[\w-]+ and (the |a )?trailer\b/i
 // "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol); "trailer on the side lot" parks it (FT3 R1, Opus).
 const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) /i
 // A trailer left on a lot is parked, unless the same row tows or hitches (Panel FT3 R2, Opus R2-1).
@@ -25,7 +26,8 @@ export const rmpTowText = (t: string) => t.replace(/\s*\[[^\]]*\]\s*$/, '')
 /** Which stops (assignment ids) are left while towing, for the people on them. */
 export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, dayNotes: Record<string, Any[]>): Set<number> {
   const out = new Set<number>()
-  let marks: { on: boolean; who: Set<number> }[] = []
+  // Marks carried from earlier days count from before the day starts (-1).
+  let carried: { t: number; on: boolean; who: Set<number> }[] = []
   const sorted = [...days].sort((a, b) => (a.day_number ?? 0) - (b.day_number ?? 0))
   for (const d of sorted) {
     const rows: { t: number; text: string; who: Set<number>; id?: number }[] = []
@@ -38,18 +40,28 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
       if (t != null && !String(n.text || '').startsWith('⚙')) rows.push({ t: rally(t), text: rmpTowText(String(n.text || '')), who: new Set(rmpNotePeopleIds(n)) })
     }
     rows.sort((x, y) => x.t - y.t)
+    // Dropping wins; then towing words ("hitch", "tow", "pick up the trailer", "on Andrew's trailer"); a trailer
+    // merely left on a lot parks it. A bare mention ("unloaded beside the trailer") changes nothing (Opus R2-1).
+    const marks = [...carried.map(m => ({ ...m, t: -1 }))]
     for (const r of rows) {
-      // Dropping wins; then towing words ("hitch", "tow", "pick up the trailer", "on Andrew's trailer"); a trailer
-      // merely left on a lot parks it. A bare mention ("unloaded beside the trailer") changes nothing (Opus R2-1).
-      if (UNTOW.test(r.text)) marks = [...marks, { on: false, who: r.who }]
-      else if (TOW.test(r.text)) marks = [...marks, { on: true, who: r.who }]
-      else if (PARK.test(r.text)) marks = [...marks, { on: false, who: r.who }]
-      if (r.id != null) {
-        let state = false
-        for (const m of marks) if (!m.who.size || !r.who.size || [...m.who].some(w => r.who.has(w))) state = m.on
-        if (state) out.add(r.id)
-      }
+      if (UNTOW.test(r.text)) marks.push({ t: r.t, on: false, who: r.who })
+      else if (TOW.test(r.text)) marks.push({ t: r.t, on: true, who: r.who })
+      else if (PARK.test(r.text)) marks.push({ t: r.t, on: false, who: r.who })
     }
+    const shares = (a: Set<number>, b: Set<number>) => !a.size || !b.size || [...a].some(w => b.has(w))
+    const stateAt = (t: number, who: Set<number>) => {
+      let state = false
+      for (const m of marks) if (m.t <= t && shares(m.who, who)) state = m.on
+      return state
+    }
+    // A leg tows when the trailer is on just before it arrives: a row partway through ("the trailer stays at
+    // service") counts (Panel FT3 R3, Opus R3-1). Read at the leg's own stop when there is no next stop.
+    for (const r of rows) {
+      if (r.id == null) continue
+      const next = rows.find(q => q.id != null && q.t > r.t && shares(q.who, r.who))
+      if (stateAt(next ? next.t - 0.5 : r.t, r.who)) out.add(r.id)
+    }
+    carried = marks
   }
   return out
 }
@@ -75,7 +87,9 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
       // on its venue's own clock for that date; unknown zones count as the same.
       // Each end on its own zone at its own dated clock (a night across the clock change; Panel FT3 R2, Astra); an end
       // whose zone isn't known takes the other end's.
-      const zx = placeZone(x.a.place) ?? placeZone(y.a.place), zy = placeZone(y.a.place) ?? zx
+      // A zone written in the row wins, as on paper and in the feed (Panel FT3 R3, Sol).
+      const own = (a: Any) => zoneFromText(String(a.notes || '')) ?? placeZone(a.place)
+      const zx = own(x.a) ?? own(y.a), zy = own(y.a) ?? zx
       const shift = d.date ? zoneOffsetMin(zx, d.date, from) - zoneOffsetMin(zy, d.date, rally(y.t)) : 0
       out.set(x.a.id, rally(y.t) - from + shift)
     }

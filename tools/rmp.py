@@ -402,6 +402,19 @@ def zone_offset(zone: str | None, date: str | None, minute: int = 720) -> int:
         return 0
 
 
+def utc_offset_at(zone: str | None, date: str | None, utc_minute: int) -> int:
+    """Minutes from UTC of a zone at an instant: minutes after 00:00 UTC on the date (unambiguous, unlike a clock time)."""
+    if not zone or not date:
+        return 0
+    try:
+        import datetime as _dt
+        import zoneinfo
+        t = _dt.datetime.fromisoformat(f'{date}T00:00').replace(tzinfo=_dt.timezone.utc) + _dt.timedelta(minutes=utc_minute)
+        return int(t.astimezone(zoneinfo.ZoneInfo(zone)).utcoffset().total_seconds() // 60)
+    except Exception:
+        return 0
+
+
 def plan_metric(car: str, fuel: str) -> bool:
     """Same rule as the app's rmpPlanMetric (overlay rmp/fuel.ts): "Units: metric", or Car and Fuel notes in L and km."""
     u = re.search(r'^\s*units?\s*:\s*(\w+)', car, re.I | re.M)
@@ -1005,6 +1018,16 @@ def cmd_fill(api: Api, args) -> None:
     metric_plan = plan_metric(_txt(r'car\b'), _txt(r'fuel\b'))
     zones = stop_zones(api, tid)
     # Minutes to add to a wall-clock difference from x to y for the real time between them (zone change that day).
+    def depart_clock(x, y, date, total):
+        zx, zy = zones.get(x.get('id')), zones.get(y.get('id'))
+        zx, zy = zx or zy, zy or zx
+        arr_utc = rally(y['t']) - zone_offset(zy, date, rally(y['t']))
+        dep_utc = arr_utc - total
+        local = dep_utc + utc_offset_at(zx, date, dep_utc)  # an instant has one offset; a clock time may have two
+        # A departure within an hour of a clock change may name a clock time that happens twice (or never).
+        near = zone_offset(zx, date, local - 60) != zone_offset(zx, date, local + 60)
+        return local, near
+
     # Each end on its own zone at its own dated clock; an end whose zone isn't known takes the other end's.
     def zshift(x, y, date, tx, ty):
         zx, zy = zones.get(x.get('id')), zones.get(y.get('id'))
@@ -1045,7 +1068,8 @@ def cmd_fill(api: Api, args) -> None:
         for bk in b.get('reservations', []):
             iv = booking_span_on(bk, d.get('date'))
             if iv:
-                busy.append((iv[0], iv[1], set()))
+                # A booking with travelers keeps only them busy; one without keeps everyone (Panel FT3 R3, Astra).
+                busy.append((iv[0], iv[1], {x['user_id'] for x in bk.get('travelers') or []}))
 
         # Busy for these people: a row for others doesn't block their meal; a row with nobody on it blocks everyone
         # (Panel FT3 R2, Astra: the free half of a split crew got no dinner).
@@ -1110,6 +1134,18 @@ def cmd_fill(api: Api, args) -> None:
                 slot = next((t for t in tries if lo <= t <= hi and free(t, meal_who or None)
                              and not any(s0 < t < e0 for s0, e0 in team_drives)), None)
                 if slot is None:
+                    # No time suits everyone who still needs it: each person eats when they are free, one row per
+                    # time with its people (Panel FT3 R3, Astra: the free half of a split crew got no dinner).
+                    need = meal_who or team
+                    by_slot: dict[int, set] = {}
+                    for person in sorted(need) if len(need) > 1 else []:
+                        ps = next((t for t in tries if lo <= t <= hi and free(t, {person})
+                                   and not any(s0 < t < e0 for s0, e0 in team_drives)), None)
+                        if ps is not None:
+                            by_slot.setdefault(ps, set()).add(person)
+                    for ps, people in sorted(by_slot.items()):
+                        plan[d['id']].append((ps % 1440, meal['text']))
+                        who_of[(d['id'], meal['text'], hhmm(ps % 1440))] = people
                     continue
                 at = slot % 1440
             if (min(span[0], rally(wake_at[d['id']])) if not meal.get('time') else span[0]) <= rally(at) <= \
@@ -1148,7 +1184,13 @@ def cmd_fill(api: Api, args) -> None:
             def competitive(r) -> bool:
                 cat = str(r['place'].get('category_name') or (r['place'].get('category') or {}).get('name') or '').lower()
                 return cat in comp_cats or bool(comp_text.search(r['text']))
-            for x, y in zip(stops, stops[1:]):
+            # Each stop pairs with the next stop of its own people: person 2's appointment between person 1's two
+            # stops doesn't hide person 1's drive (Panel FT3 R3, Sol). A stop with nobody named pairs with the next one.
+            def crew_next(k):
+                x = stops[k]
+                return next((z for z in stops[k + 1:] if not x['who'] or not z['who'] or x['who'] & z['who']), None)
+            pairs = [(stops[k], crew_next(k)) for k in range(len(stops))]
+            for x, y in [(p, q) for p, q in pairs if q is not None]:
                 if x['place'].get('id') == y['place'].get('id'):
                     continue
                 if competitive(x) or competitive(y):
@@ -1167,7 +1209,7 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
                     continue
-                factor = rules['drive_legs'].get('tow_factor', 1.0) if towing_at(rally(x['t']), x['who'] & y['who']) else 1.0
+                factor = rules['drive_legs'].get('tow_factor', 1.0) if towing_at(rally(y['t']) - 1, x['who'] & y['who']) else 1.0
                 minutes = round(leg[0] * factor / 60)
                 if stated:
                     # The plan already states a departure for this leg: no ⚙ row, but the drive must still fit between
@@ -1178,8 +1220,10 @@ def cmd_fill(api: Api, args) -> None:
                                      f"{y['place'].get('name', '')}: the drive takes {minutes} min{' towing' if factor != 1.0 else ''}, "
                                      f"the plan leaves {room}")
                     continue
-                # On the departure's clock: arriving 09:20 Eastern after 40 min means leaving 07:40 Central.
-                leave = rally(y['t']) - minutes - rules['drive_legs']['buffer_minutes'] + zshift(x, y, d.get('date'), rally(x['t']), rally(y['t']))
+                # Worked back from the arrival in real minutes, then put on the departure's clock: arriving 09:20
+                # Eastern after 40 min is leaving 07:40 Central; arriving 02:10 CST after 40 is 01:30 CST, the second
+                # 01:30 of a fall-back night (Panel FT3 R3, Sol).
+                leave, clock_change = depart_clock(x, y, d.get('date'), minutes + rules['drive_legs']['buffer_minutes'])
                 start = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
                 if leave <= start:
                     # No room before the next stop. When even the drive alone doesn't fit, the plan can't be driven
@@ -1199,6 +1243,8 @@ def cmd_fill(api: Api, args) -> None:
                                   km=f'{leg[1] / 1000:.0f}') + (' · towing' if factor != 1.0 else '')
                 plan[d['id']].append((leave % 1440, text))
                 who_of[(d['id'], text)] = x['who'] & y['who']
+                if clock_change:
+                    tight.append(f"{d.get('date')} {hhmm(leave)} {text[:50]!r}: the clocks change within the hour; check which {hhmm(leave)} this is")
     for i, d in enumerate(days):
         rs = rows(d)
         if not rs or has(rs, rules['bed']['match']) or i + 1 >= len(days) or days[i + 1]['id'] not in wake_at:
@@ -1272,12 +1318,13 @@ def cmd_fill(api: Api, args) -> None:
     # (calendar subscribers keep their event and any reminder on it).
     wanted = {(did, hhmm(t), f'{AUTO} {text}'[:500]) for did, items in plan.items() for t, text in items}
     removed = kept = added = 0
-    def people_for(did, text):
-        return sorted(who_of.get((did, text[len(AUTO) + 1:] if text.startswith(AUTO) else text), set()))
+    def people_for(did, text, t=None):
+        bare = text[len(AUTO) + 1:] if text.startswith(AUTO) else text
+        return sorted(who_of.get((did, bare, t), who_of.get((did, bare), set())))
     for key, nid in old_auto.items():
         if key in wanted:
             kept += 1
-            ids = people_for(key[0], key[2])
+            ids = people_for(key[0], key[2], key[1])
             if set(ids) != old_people.get(nid, set()):
                 api.call('PUT', f'/trips/{tid}/days/{key[0]}/notes/{nid}', {'rmp_people': ids})
         else:
@@ -1287,7 +1334,7 @@ def cmd_fill(api: Api, args) -> None:
         api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
         removed += 1
     for did, t, text in sorted(wanted - set(old_auto)):
-        ids = people_for(did, text)
+        ids = people_for(did, text, t)
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t, **({'rmp_people': ids} if ids else {})})
         added += 1
     # A side trip (Ayla to the airport between the crew's Walmart and cabin stops) shares no one with the stops
@@ -1360,17 +1407,22 @@ def misfiled_bookings(b: dict) -> list[dict]:
             continue
         r['_rally_day'] = rally_day_of(rt, id_of)
         et = str(r.get('reservation_end_time') or '')
-        r['_rally_end_day'] = rally_day_of(et, id_of) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', et[:10]) else None
+        end_dated = bool(re.fullmatch(r'\d{4}-\d{2}-\d{2}', et[:10]))
+        r['_rally_end_day'] = rally_day_of(et, id_of) if end_dated else None
+        # An end dated outside the trip belongs to no day either: a stale end link is cleared too (Panel FT3 R3, Sol).
+        r['_clear_end'] = end_dated and r['_rally_end_day'] is None and r.get('end_day_id') is not None
         # A booking dated before or after the trip (an entry paid weeks ahead) belongs to no day: it keeps its date,
         # and one the server snapped to an edge day is taken off it (Panel FT3 R1, Sol; R2, Astra).
         if r['_rally_day'] is None:
-            if r.get('day_id') is not None:
-                r['_rally_end_day'] = None
+            if r.get('day_id') is not None or r['_clear_end']:
                 out.append(r)
             continue
         start_bad = r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None
+        # A booking inside the trip that sits on no day (a 01:30 pickup the night after the last day, filed before RMP
+        # stopped snapping dates) is filed under its rally day (Panel FT3 R3, Opus R3-2).
+        start_bad = start_bad or r.get('day_id') is None
         end_bad = r['_rally_end_day'] is not None and r.get('end_day_id') is not None and r['end_day_id'] != r['_rally_end_day']
-        if start_bad or end_bad:
+        if start_bad or end_bad or r['_clear_end']:
             out.append(r)
     return out
 
@@ -1392,7 +1444,8 @@ def refile_bookings(api: Api, tid: int, bad: list[dict]) -> None:
     for r in bad:
         api.call('PUT', f"/trips/{tid}/reservations/{r['id']}",
                  {'reservation_time': r['reservation_time'], 'reservation_end_time': r.get('reservation_end_time'),
-                  'day_id': r['_rally_day'], **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {})})
+                  'day_id': r['_rally_day'],
+                  **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {'end_day_id': None} if r.get('_clear_end') else {})})
 
 
 def cmd_check(api: Api, args) -> None:
