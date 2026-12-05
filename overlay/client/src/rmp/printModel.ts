@@ -130,7 +130,9 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
       return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙') }
     }),
   ]
-  return rows.sort((x, y) => rallyKey(x.time) - rallyKey(y.time) || x.order - y.order)
+  // Untimed rows (a day's note, an untimed award) lead the day instead of trailing after "Bed" (field test 3).
+  const key = (r: Row) => (r.time == null ? -1 : rallyKey(r.time))
+  return rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
 }
 
 /** "Key: value" lines of a note (the Car note), keys lower-cased. */

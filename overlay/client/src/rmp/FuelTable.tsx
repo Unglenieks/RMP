@@ -7,11 +7,15 @@ const mk = (mi: number) => <>{mi.toFixed(1)} mi <span className="rmp-sub">({(mi 
 
 export function FuelSummary({ plan, jugGal, notes = [], sources = [] }: { plan: FuelPlan; jugGal?: number | null; notes?: string[]; sources?: string[] }) {
   const jugs = jugGal && jugGal > 0 ? Math.ceil(plan.addGal / jugGal - 1e-9) : null
+  // A jug is named in both units ("5 gal (19 L)"), and only the stops that add fuel count (field test 3, F10).
+  const jugGalR = jugGal ? Math.round(jugGal * 10) / 10 : 0
+  const jugName = jugGal ? (Math.abs(jugGalR - Math.round(jugGalR)) < 0.05 ? `${Math.round(jugGalR)} gal (${Math.round(jugGal * L_PER_GAL)} L)` : `${Math.round(jugGal * L_PER_GAL)} L`) : ''
+  const adding = plan.rows.filter(r => r.item.kind === 'fuel' && (r.add ?? 0) >= 0.05).length
   const cells: [string, React.ReactNode][] = [
     ['Stage distance', mk(plan.stageMiles)],
     ['Fuel burned', <b>{galL(plan.burnGal)}</b>],
     ['Transit distance', mk(plan.transitMiles)],
-    ['Fuel to add', <><b>{galL(plan.addGal)}</b> over {plan.stops} stop{plan.stops === 1 ? '' : 's'}{jugs != null ? <> · <b>{jugs} × {Math.round(jugGal! * L_PER_GAL)} L jugs</b></> : null}</>],
+    ['Fuel to add', <><b>{galL(plan.addGal)}</b> at {adding} stop{adding === 1 ? '' : 's'}{jugs != null ? <> · <b>{jugs} × {jugName} jug{jugs === 1 ? '' : 's'}</b></> : null}</>],
     ['Total competitive + transit', <><b>{mk(plan.stageMiles + plan.transitMiles)}</b>{plan.estimated ? <div className="rmp-warn">{plan.estimated} distance{plan.estimated === 1 ? ' is an estimate' : 's are estimates'} (~), not from the itinerary</div> : null}</>],
     ['Reserve kept', galL(plan.reserveGal)],
     ['Warnings', plan.warnings + notes.length > 0 ? <span className="rmp-warn">{plan.warnings + notes.length}{plan.warnings ? ' (see the table)' : ''}</span> : 'none'],

@@ -114,7 +114,7 @@ index d6c17cf..6cfe8da 100644
    ],
    controllers: [TripShareController, SharedController],
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index 0046621..eb83f51 100644
+index 0046621..6b05db2 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -10,6 +10,11 @@ import { Reservations } from '../../db/entities/Reservations.entity';
@@ -152,7 +152,22 @@ index 0046621..eb83f51 100644
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
-@@ -480,7 +494,9 @@ export class ShareService {
+@@ -464,6 +478,14 @@ export class ShareService {
+       }));
+ 
+       accommodations = await this.reservationsRepo.listPublicAccommodationsForShare(tripId);
++      // RMP: a stay's booking carries its stay's days, as in the app, so the share page dates the cabins from
++      // check-in, not from the day that was selected when the booking was made (field test 3, B1).
++      const stayOf = new Map(accommodations.map((a: any) => [a.id, a]));
++      reservations = reservations.map((r: any) => {
++        const a: any = r.accommodation_id != null ? stayOf.get(r.accommodation_id) : null;
++        return a ? { ...r, accommodation_start_day_id: a.start_day_id, accommodation_end_day_id: a.end_day_id,
++          accommodation_check_in: a.check_in, accommodation_check_out: a.check_out } : r;
++      });
+     }
+ 
+     // Packing — a public viewer is neither owner nor recipient, so only Common items
+@@ -480,7 +502,9 @@ export class ShareService {
        : [];
  
      // Collab messages (only if owner chose to share)
@@ -163,7 +178,7 @@ index 0046621..eb83f51 100644
        ? (await this.collabMessages.listPublicForShare(tripId)).map(publicCollabMessage)
        : [];
  
-@@ -533,6 +549,8 @@ export class ShareService {
+@@ -533,6 +557,8 @@ export class ShareService {
        packing,
        budget,
        collab: collabMessages,

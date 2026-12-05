@@ -33,3 +33,6 @@ export const RMP_HIDE_UPSTREAM_NOTICES = true
 
 /** English only (gate G3): the browser language is ignored and the picker is hidden. */
 export const RMP_ENGLISH_ONLY = true
+
+/** "/" opens the dashboard: TREK's start-destination setting (Atlas, Journey…) points at hidden features. */
+export const RMP_START_DASHBOARD = true

@@ -229,9 +229,12 @@ def cmd_import(api: Api, args) -> None:
     for d in plan.get('days', []):
         if d['date'] not in days:
             sys.exit(f"rmp: day {d['date']} is outside the event dates")
-        body = {k: v for k, v in (('title', d.get('title')), ('notes', d.get('notes'))) if v}
-        if body:
-            api.call('PUT', f"/trips/{tid}/days/{days[d['date']]['id']}", body)
+        if d.get('title'):
+            api.call('PUT', f"/trips/{tid}/days/{days[d['date']]['id']}", {'title': d['title']})
+        # A day's note becomes an untimed note row: the chief can see and edit it in the day plan (TREK's own day
+        # notes field has no editor in the app and went stale on the printout; field test 3, B2).
+        if d.get('notes'):
+            api.call('POST', f"/trips/{tid}/days/{days[d['date']]['id']}/notes", {'text': str(d['notes'])[:500], 'time': None})
 
     cats = {c['name']: c['id'] for c in unwrap(api.call('GET', '/categories'), 'categories')}
     P: dict[str, int] = {}
@@ -359,6 +362,12 @@ FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)
 FUEL_MILES = re.compile(r'(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
 
 
+def fuel_bare(body: str) -> str:
+    """A Fuel-note distance without its estimate marks ("~14.2 km", "14.2 est"), as fuel.ts reads it."""
+    body = re.sub(r'\s*\(?\b(?:est\.?|estimated|approx\.?)\)?\s*$', '', body, flags=re.I)
+    return re.sub(r'~\s*(?=\d[\d.]*\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$)', '', body, flags=re.I)
+
+
 def fuel_schedule_problems(text: str) -> list[str]:
     errs, items = [], 0
     for i, raw in enumerate(text.splitlines(), 1):
@@ -368,7 +377,7 @@ def fuel_schedule_problems(text: str) -> list[str]:
         m = FUEL_LINE.match(line)
         if not m:
             errs.append(f'line {i} {raw.strip()!r}: start with Stage:, Transit: or Fuel:')
-        elif m.group(1).lower() not in ('fuel', 'refuel') and not FUEL_MILES.search(m.group(2)):
+        elif m.group(1).lower() not in ('fuel', 'refuel') and not FUEL_MILES.search(fuel_bare(m.group(2))):
             errs.append(f'line {i} {raw.strip()!r}: miles go last ("…, 12.4")')
         elif m.group(1).lower() not in ('fuel', 'refuel') and re.search(r'\b(SS|TC|MTC|ATC|RZ|PC|SR|Leg|Stage|Service|Section)\s+\d+(?:\.\d+)?\s*$', m.group(2), re.I):
             errs.append(f'line {i} {raw.strip()!r}: a control number is not a distance; put the miles after a comma ("SS 12, 10.4")')
@@ -652,11 +661,15 @@ def cmd_fill(api: Api, args) -> None:
             nxt = next((x for x in rs[k + 1:] if x['kind'] == 'stop' and (x['who'] if r['who'] else True)
                         and (not r['who'] or r['who'] & x['who'])), None)
             if depart_re.search(r['text']):
-                drives.append((rally(r['t']), rally(nxt['t']) if nxt else span[1]))
+                drives.append((rally(r['t']), rally(nxt['t']) if nxt else span[1], r['who']))
             elif r['kind'] == 'stop' and nxt and (km_between(r['place'], nxt['place']) or 0) > 30:
                 # Two stops more than 30 km apart for the same people: they are on the road in between.
-                drives.append((rally(r['end']) if r.get('end') is not None else rally(r['t']), rally(nxt['t'])))
+                drives.append((rally(r['end']) if r.get('end') is not None else rally(r['t']), rally(nxt['t']), r['who']))
         first_dep = first_leave(rs, rally(wake_at[d['id']]), depart_re)
+        # A ⚙ meal has no people: it is "on the road" only when the whole team is on that drive. When the drivers
+        # drive while the crew are at the cabins, it is an ordinary meal (field test 3, B4).
+        team = set().union(*(r['who'] for r in rs))
+        team_drives = [(s0, e0) for s0, e0, who in drives if not who or not team or who >= team]
         for meal in rules['meals']:
             if has(rs, meal['match']):
                 continue
@@ -665,7 +678,7 @@ def cmd_fill(api: Api, args) -> None:
                 # Breakfast after the wake-up but before the day's first departure, never after it.
                 plan[d['id']].append((max(rally(wake_at[d['id']]), first_dep - 30) % 1440, meal['text']))
                 continue
-            if at is not None and any(s0 < rally(at) < e0 for s0, e0 in drives):
+            if at is not None and any(s0 < rally(at) < e0 for s0, e0 in team_drives):
                 plan[d['id']].append((at, meal.get('on_road_text', meal['text'] + ' on the road')))
                 continue
             if at is not None:
@@ -674,7 +687,7 @@ def cmd_fill(api: Api, args) -> None:
                 w, step = meal.get('window_minutes', 60), gap['step']
                 tries = sorted({rally(at) + k for k in range(-w, w + 1, step)}, key=lambda t: abs(t - rally(at)))
                 slot = next((t for t in tries if span[0] <= t <= span[1] and free(t)
-                             and not any(s0 < t < e0 for s0, e0 in drives)), None)
+                             and not any(s0 < t < e0 for s0, e0 in team_drives)), None)
                 if slot is None:
                     continue
                 at = slot % 1440
@@ -751,7 +764,8 @@ def cmd_fill(api: Api, args) -> None:
             name = acc.get('place_name') or 'lodging'
             if acc['start_day_id'] in day_by_id and has(rows(day_by_id[acc['start_day_id']]), r'check.?in'):
                 acc = {**acc, 'check_in': None}
-            if acc['end_day_id'] in day_by_id and has(rows(day_by_id[acc['end_day_id']]), r'check.?out'):
+            # The crew's own check-out row ("Cabins: keys to the office") counts too (field test 3, F16).
+            if acc['end_day_id'] in day_by_id and has(rows(day_by_id[acc['end_day_id']]), r'check.?out|\bkeys? (to|back|in)\b|\breturn (the )?keys\b'):
                 acc = {**acc, 'check_out': None}
             if acc.get('check_in') and acc['start_day_id'] in plan:
                 plan[acc['start_day_id']].append((mins(acc['check_in']), rules['bookings']['check_in'].format(name=name)))

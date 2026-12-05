@@ -75,8 +75,41 @@ index efc3ef4..99420ed 100644
              </div>
            )}
          </div>
+diff --git a/client/src/components/Planner/PlaceInspector.tsx b/client/src/components/Planner/PlaceInspector.tsx
+index 4da917f..679523e 100644
+--- a/client/src/components/Planner/PlaceInspector.tsx
++++ b/client/src/components/Planner/PlaceInspector.tsx
+@@ -46,6 +46,7 @@ import { parseMeta } from './bookings/bookingsModel'
+ import { MoreButton, SoftPill } from './planParts'
+ import { InspectorHead } from './PlaceInspectorHead'
+ import { usePlaceLanguage } from '../../hooks/usePlaceLanguage'
++import { rmpHidden } from '../../rmp/hidden'
+ import { participantsWith, participantsWithout, splitParticipants, usePlaceFileUpload } from './usePlaceActions'
+ 
+ const detailsCache = new Map()
+@@ -393,7 +394,7 @@ export default function PlaceInspector({
+ 
+           {/* Collaborative rating (#1435): every member's own vote, shown as the
+               average, and the first review worth quoting. */}
+-          {showRating && (
++          {showRating && !rmpHidden('place:rating') && ( /* RMP: no ratings (field test 3, T2) */
+             // The review alone is a desktop extra, as it always was; without the vote row the block goes with it below md.
+             <DialogSection className={mode === 'trip' && onRate ? 'flex-none' : 'hidden flex-none md:block'} label={t('places.details.fact.rating')}>
+               <div className="flex flex-col gap-1.5">
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
+index efb30e8..29d29ea 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
+@@ -337,6 +337,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+                   reorder={reorderFor(row.item)}
+                   drag={dragFor(row)}
+                   onEdit={() => shell.openSheet('note', { dayId: day.id, note: row.note })}
++                  tapToEdit={canEdit}
+                 />
+               )
+             case 'conn':
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-index 7b4d292..c1925dc 100644
+index 7b4d292..183eed0 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 @@ -506,6 +506,8 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
@@ -88,6 +121,35 @@ index 7b4d292..c1925dc 100644
    // Tap to change the leg's mode (#1281).
    const inner = <TravelLine seg={seg} />
    const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
+@@ -568,7 +570,9 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
+ 
+ // ── b5) Day-note row ─────────────────────────────────────────────────────────
+ 
+-export function NoteRow({ note, chrome, reorder, drag, onEdit }: {
++export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false }: {
++  /** RMP: a tap opens the note's editor outside edit mode too, as a place row's pencil does (field test 3, B9). */
++  tapToEdit?: boolean
+   note: DayNote
+   chrome: RowChrome
+   reorder: ReactNode
+@@ -586,12 +590,12 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit }: {
+   return (
+     <div
+       {...dragProps(drag)}
+-      role={chrome.editing ? 'button' : undefined}
+-      tabIndex={chrome.editing ? 0 : undefined}
++      role={chrome.editing || tapToEdit ? 'button' : undefined}
++      tabIndex={chrome.editing || tapToEdit ? 0 : undefined}
+       // A link in the rendered body keeps its own tap; the rest of the row edits.
+-      onClick={chrome.editing ? (e => { if (!(e.target as HTMLElement).closest('a')) onEdit() }) : undefined}
+-      onKeyDown={chrome.editing ? (e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onEdit() } }) : undefined}
+-      className={`my-[2px] flex items-start gap-2.5 ${chrome.editing ? 'cursor-pointer' : ''} ${dragClass(drag)}`}
++      onClick={chrome.editing || tapToEdit ? (e => { if (!(e.target as HTMLElement).closest('a')) onEdit() }) : undefined}
++      onKeyDown={chrome.editing || tapToEdit ? (e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onEdit() } }) : undefined}
++      className={`my-[2px] flex items-start gap-2.5 ${chrome.editing || tapToEdit ? 'cursor-pointer' : ''} ${dragClass(drag)}`}
+     >
+       {!chrome.editing && (
+         <AvatarRing className="mt-[2px]" style={note.color ? { background: skin.iconBackground, borderColor: skin.border } : undefined}>
 diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
 index 63c5f29..a5d333d 100644
 --- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx

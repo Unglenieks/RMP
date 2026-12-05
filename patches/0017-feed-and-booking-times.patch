@@ -14,7 +14,7 @@ index 5c16dc9..1fd8734 100644
                                  // The zone a leg's time is read in. Written out it took the width
                                  // the route needs, so it is a globe that names it on hover.
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index 3b04fb4..6b47b0d 100644
+index 3b04fb4..619cce2 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,6 +19,7 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -34,6 +34,37 @@ index 3b04fb4..6b47b0d 100644
  }
  
  /** The options a calendar request asks for: `days=0` leaves out the per-day summaries. */
+@@ -672,7 +675,10 @@ export class CalendarService {
+       // Build all-day summary event if there are untimed activities or notes,
+       // unless the subscriber asked for a calendar without them: the summary
+       // sits above every day and can crowd out everything else there (#2602).
+-      if (options.dayEvents !== false && (untimed.length > 0 || notes.length > 0)) {
++      // RMP: timed notes are their own events; the day's summary lists only the untimed ones, title first
++      // (field test 3, B8: "06:50 Big one: … — Breakfast" listed out of order).
++      const rmpUntimedNotes = notes.filter((n) => rallyClock(n.time) == null);
++      if (options.dayEvents !== false && (untimed.length > 0 || rmpUntimedNotes.length > 0)) {
+         const dayTitle = day.title || `Day ${day.day_number}`;
+         const endStr = fmtDate(addDays(day.date, 1));
+ 
+@@ -691,15 +697,12 @@ export class CalendarService {
+             })
+             .join('\n');
+         }
+-        if (notes.length > 0) {
++        if (rmpUntimedNotes.length > 0) {
+           if (desc) desc += '\n\n';
+           desc +=
+             'Notes:\n' +
+-            notes
+-              .map((n) => {
+-                const line = n.time ? `${n.time} — ${n.text}` : `• ${n.text}`;
+-                return line;
+-              })
++            rmpUntimedNotes
++              .map((n) => (n.time ? `• ${n.text} — ${n.time}` : `• ${n.text}`))
+               .join('\n');
+         }
+         if (desc) ev += `DESCRIPTION:${esc(desc)}\r\n`;
 @@ -723,7 +726,7 @@ export class CalendarService {
            ev += `SUMMARY:${esc([r.title, route].filter(Boolean).join(': '))}\r\n`;
            const legLines = [

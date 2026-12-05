@@ -158,6 +158,30 @@ replace(EN + 'shared.ts', [
     ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer load'"),
     ("'shared.tabChat': 'Chat'", "'shared.tabChat': 'Crew brief'"),
 ])
+# Field test 3 (Show-Me Rally 2026): bookings, lists, places and settings words.
+replace(EN + 'reservations.ts', [
+    ("'reservations.empty': 'No reservations yet'", "'reservations.empty': 'No bookings yet'"),
+    ("'reservations.addManual': 'Manual Booking'", "'reservations.addManual': 'Add booking'"),
+    ("'reservations.newTitle': 'New Reservation'", "'reservations.newTitle': 'New booking'"),
+])
+replace(EN + 'day.ts', [
+    ("'day.addAccommodation': 'Add accommodation'", "'day.addAccommodation': 'Add lodging'"),
+    ("'day.reservations': 'Reservations'", "'day.reservations': 'Bookings'"),
+])
+replace(EN + 'planner.ts', [("'planner.reservations': 'Reservations'", "'planner.reservations': 'Bookings'")])
+replace(EN + 'mobileTrip.ts', [("'mobileTrip.newReservation': 'New Reservation'", "'mobileTrip.newReservation': 'New booking'")])
+replace(EN + 'dashboard.ts', [
+    ("'dashboard.tripTitlePlaceholder': 'e.g. Summer in Japan'", "'dashboard.tripTitlePlaceholder': 'e.g. Sno*Drift 2027 · Car 262'"),
+    ("'dashboard.unsplashSearchPlaceholder': 'Search destination photos'", "'dashboard.unsplashSearchPlaceholder': 'Search cover photos'"),
+])
+replace(EN + 'packing.ts', [
+    ("'packing.empty': 'Packing list is empty'", "'packing.empty': 'Trailer load list is empty'"),
+    ("'packing.emptyTitle': 'Packing list is empty'", "'packing.emptyTitle': 'Trailer load list is empty'"),
+])
+replace(EN + 'places.ts', [("'places.addPlace': 'Add Place/Activity'", "'places.addPlace': 'Add venue'")])
+replace(EN + 'settings.ts', [
+    ("'settings.mapProviderHint': 'Affects Trip Planner and Journey maps. Atlas always uses Leaflet.'", "'settings.mapProviderHint': 'Affects the plan and share maps.'"),
+])
 # Phone numbers: RRC works in North America.
 for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):
     replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])

@@ -91,3 +91,4 @@ body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
 @media print { .rmp-fuel td div.rmp-sub { display:inline; margin-left:4px; } }
 @media screen { :root.dark .rmp-fuelpage .rmp-fuel-inputs input, :root.dark .rmp-fuelpage textarea.rmp-fuel-schedule {
   background:#161f2f !important; color:#e5e9f0 !important; border-color:#2a3446; color-scheme:dark; } }
+@media screen { :root.dark .rmp-fuelpage .rmp-table tr.rmp-fuelstop td { background:#1d2a40; color:#e5e9f0; } }

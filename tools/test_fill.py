@@ -108,6 +108,21 @@ api, res = run(b, {('Lodge', 'HQ'): (21600, 500000)})
 rows = dict((x, t) for t, x in auto_rows(b, 1))
 check('lunch on the road during the tow', 'Lunch on the road' in rows and 'Lunch' not in rows, rows)
 
+# 1d. Split team (field test 3, B4): the drivers drive 16:30-19:30 while the crew are at the cabins, so dinner is
+#     not "on the road"; and "park it" drops the trailer (B5).
+cabins = {'id': 10, 'lat': 37.95, 'lng': -90.79, 'name': 'Cabins'}
+columbia = {'id': 11, 'lat': 38.95, 'lng': -92.33, 'name': 'Columbia'}
+b = {'places': [cabins, columbia, service], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [],
+               'assignments': [stop('12:00', service, 'Move trailer to spot 7 and park it', who=(1,)),
+                               stop('16:00', cabins, 'Crew check in', who=(1,)),
+                               stop('16:30', columbia, 'Drivers leave Columbia', who=(2,)),
+                               stop('19:30', cabins, 'Drivers arrive', who=(2,))]}]}
+api, res = run(b, {('Columbia', 'Cabins'): (9000, 200000), ('Service', 'Cabins'): (900, 10000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+check('split team dinner not on the road', 'Dinner on the road' not in rows, rows)
+check('park it drops the trailer', all('towing' not in x for x in rows), rows)
+
 # 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
 #    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).
 b = {'places': [motel, bridge, home], 'reservations': [],

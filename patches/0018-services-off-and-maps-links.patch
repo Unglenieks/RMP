@@ -1,3 +1,26 @@
+diff --git a/client/src/App.tsx b/client/src/App.tsx
+index 8337fa6..e17502c 100644
+--- a/client/src/App.tsx
++++ b/client/src/App.tsx
+@@ -20,7 +20,7 @@ import ErrorBoundary from './components/shared/ErrorBoundary'
+ import AppBootScreen from './components/shared/AppBootScreen'
+ import { endAppBoot, isAppBoot } from './native/appBoot'
+ import { lazyWithRetry } from './utils/lazyWithRetry'
+-import { rmpHidden, RMP_HIDE_UPSTREAM_NOTICES } from './rmp/hidden' // RMP
++import { rmpHidden, RMP_HIDE_UPSTREAM_NOTICES, RMP_START_DASHBOARD } from './rmp/hidden' // RMP
+ import { reconcileAppVersion } from './utils/versionHandover'
+ import { useServerVersionStore } from './store/serverVersionStore'
+ import { useIsPhone } from './mobile/useIsPhone'
+@@ -264,6 +264,9 @@ function RootRedirect() {
+ 
+   useEffect(() => {
+     if (isLoading || !isAuthenticated || target) return
++    // RMP: the start page is always the dashboard; TREK's start-destination setting waited on settings and could
++    // leave "/" on a spinner (field test 3, B10).
++    if (RMP_START_DASHBOARD) { setTarget('/dashboard'); return }
+     // The installed app coming back after the system threw it away (#1024):
+     // back to the trip and tab it was in, ahead of the start page.
+     const resume = takeResumeRoute()
 diff --git a/client/src/components/Map/valhallaRoute.ts b/client/src/components/Map/valhallaRoute.ts
 index 5753c4a..a90f211 100644
 --- a/client/src/components/Map/valhallaRoute.ts
