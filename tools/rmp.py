@@ -246,6 +246,8 @@ def cmd_import(api: Api, args) -> None:
         body = {'name': v['name'], 'lat': v['lat'], 'lng': v['lng'], 'address': v.get('address'), 'phone': v.get('phone'),
                 'notes': notes or None, 'transport_mode': 'driving', 'website': v.get('website'),
                 'category_id': cats.get(v.get('type', ''))}
+        if v.get('track'):  # the stage's own line on the map (Panel FT2 M2)
+            body['route_geometry'] = json.dumps(track_points(v['track'], pathlib.Path(args.plan).parent))
         P[v['key']] = unwrap(api.call('POST', f'/trips/{tid}/places', {k: x for k, x in body.items() if x is not None}), 'place')['id']
 
     G: dict[str, int] = {}
@@ -276,8 +278,10 @@ def cmd_import(api: Api, args) -> None:
             if ids(r.get('who')):
                 api.call('PUT', f"/trips/{tid}/assignments/{a['id']}/participants", {'user_ids': ids(r.get('who'))})
         else:
-            # Never cut: validate refuses a row longer than a note holds, people included (Panel FT2 R4, Astra).
-            api.call('POST', f"/trips/{tid}/days/{did}/notes", {'text': row_text(plan, r), 'time': r.get('time')})
+            # Never cut: validate refuses a row longer than a note holds. Its people are the note's own people
+            # (rmp_people), not a "[A, B]" tag in the text (Panel FT2 F5).
+            api.call('POST', f"/trips/{tid}/days/{did}/notes", {'text': row_text(plan, r), 'time': r.get('time'),
+                                                                 **({'rmp_people': ids(r.get('who'))} if ids(r.get('who')) else {})})
         n_rows += 1
 
     for bk in plan.get('bookings', []):
@@ -320,13 +324,58 @@ def cmd_import(api: Api, args) -> None:
 
 
 def row_text(plan: dict, r: dict) -> str:
-    """A row as it is stored: a place-less row carries its people as a "[A, B]" suffix (import and validate agree)."""
-    if r.get('venue') or not r.get('who'):
-        return str(r.get('text') or '')
-    groups = plan.get('groups', {})
-    names = {p['key']: p['name'] for p in plan.get('people', [])}
-    who = [r['who']] if isinstance(r['who'], str) else r['who']
-    return f"{r.get('text') or ''} [{', '.join(w if w in groups else names.get(w, w) for w in who)}]"
+    """A row's text as it is stored (import and validate agree). A place-less row's people are the note's own
+    people (day_notes.rmp_people), so they no longer take room in its text."""
+    return str(r.get('text') or '')
+
+
+def people_tags(b: dict, plan: dict | None = None) -> tuple[list, list]:
+    """Place-less rows whose text ends in a "[A, B]" people tag and that have no people of their own:
+    ([(day id, note, text without the tag, user ids)], [(day id, note, names not resolved)])."""
+    members = b.get('members', [])
+    base = lambda x: re.sub(r'\s+', ' ', str(x or '').split('·')[0]).strip().lower()
+    by_name = {}
+    for m in members:
+        by_name.setdefault(base(m.get('username')), m['id'])
+        by_name.setdefault(re.sub(r'\s+', ' ', str(m.get('username') or '')).strip().lower(), m['id'])
+    pnames = {p['key']: p['name'] for p in (plan or {}).get('people', [])}
+    groups = {k.lower(): [base(pnames.get(x, x)) for x in v] for k, v in (plan or {}).get('groups', {}).items()}
+    everyone = [m['id'] for m in members]
+    found, left = [], []
+    for d in b['days']:
+        for n in d.get('notes_items', []):
+            text = str(n.get('text') or '')
+            m = re.search(r'\s*\[([^\]]+)\]\s*$', text)
+            if not m or text.startswith(AUTO) or note_people(n):
+                continue
+            ids, unknown = [], []
+            for w in [x.strip() for x in m.group(1).split(',') if x.strip()]:
+                k = w.lower()
+                if k in ('all team', 'everyone', 'whole team', 'all'):
+                    ids += everyone
+                elif base(w) in by_name or k in by_name:
+                    ids.append(by_name.get(k, by_name.get(base(w))))
+                elif k in groups and all(g in by_name for g in groups[k]):
+                    ids += [by_name[g] for g in groups[k]]
+                else:
+                    unknown.append(w)
+            if unknown:
+                left.append((d['id'], n, unknown))
+            else:
+                found.append((d['id'], n, text[:m.start()].rstrip(), sorted(set(ids))))
+    return found, left
+
+
+def note_people(n: dict) -> set[int]:
+    """A day note's people (user ids) from its stored JSON list."""
+    raw = n.get('rmp_people')
+    if isinstance(raw, list):
+        return {int(x) for x in raw}
+    try:
+        v = json.loads(raw or '[]')
+        return {int(x) for x in v} if isinstance(v, list) else set()
+    except (ValueError, TypeError):
+        return set()
 
 
 def note_parts(text: str, limit: int = 500) -> list[str]:
@@ -356,7 +405,7 @@ def validate_plan(plan: dict) -> None:
             errs.append(f"rows[{i}] date {r.get('date')!r} not in days")
         rendered = row_text(plan, r)
         if len(rendered) > 500:
-            errs.append(f"rows[{i}] is {len(rendered)} characters with its people; a row holds 500: shorten or split it")
+            errs.append(f"rows[{i}] is {len(rendered)} characters; a row holds 500: shorten or split it")
         for k in ('time', 'end'):
             if r.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', r[k]):
                 errs.append(f"rows[{i}] {k} {r[k]!r} is not a 24 h HH:MM time")
@@ -484,6 +533,16 @@ def cmd_branch(api: Api, args) -> None:
             if uids and (a.get('place', {}) or {}).get('name') == (b.get('place', {}) or {}).get('name'):
                 api.call('PUT', f"/trips/{nid}/assignments/{b['id']}/participants", {'user_ids': uids})
                 n_part += 1
+        # A place-less row's people (rmp_people): the copy keeps the source's ids; guests got new ones.
+        sn = sorted(sd.get('notes_items', []), key=lambda n: (n.get('sort_order') or 0, n['id']))
+        nn = sorted(nd.get('notes_items', []), key=lambda n: (n.get('sort_order') or 0, n['id']))
+        for a, b in zip(sn, nn):
+            src = note_people(a)
+            if src and a.get('text') == b.get('text'):
+                uids = sorted(idmap[u] for u in src if u in idmap)
+                if set(uids) != note_people(b):
+                    api.call('PUT', f"/trips/{nid}/days/{nd['id']}/notes/{b['id']}", {'rmp_people': uids})
+                n_part += 1
     n_trav = 0
     nres = nb.get('reservations', [])
     used: set[int] = set()
@@ -569,6 +628,12 @@ def merge_guest(api: Api, tid: int, account: dict) -> int:
         if t.get('assigned_user_id') == gid:
             api.call('PUT', f"/trips/{tid}/todo/{t['id']}", {'assigned_user_id': aid})
             moved += 1
+    for d in b['days']:
+        for n in d.get('notes_items', []):
+            ids = note_people(n)
+            if gid in ids:
+                api.call('PUT', f"/trips/{tid}/days/{d['id']}/notes/{n['id']}", {'rmp_people': sorted((ids - {gid}) | {aid})})
+                moved += 1
     api.call('DELETE', f'/trips/{tid}/guests/{gid}')
     return moved
 
@@ -652,6 +717,121 @@ def _drive(a: dict, b: dict) -> tuple[float, float] | None:
     raise RoutingError(f"{a.get('name')} -> {b.get('name')}: {last}")
 
 
+# ── stage tracks ────────────────────────────────────────────────────────────────
+def parse_track(text: str) -> list[list[float]]:
+    """The longest line in a GPX, KML or GeoJSON text as [lat, lng(, ele)] points (the app's rmpParseTrack does the same)."""
+    import xml.etree.ElementTree as ET
+    lines: list[list[list[float]]] = []
+    t = text.strip()
+    if t[:1] in '{[':
+        def walk(g):
+            if not g:
+                return
+            if g.get('type') == 'FeatureCollection':
+                for f in g.get('features') or []:
+                    walk(f.get('geometry'))
+            elif g.get('type') == 'Feature':
+                walk(g.get('geometry'))
+            elif g.get('type') == 'LineString':
+                lines.append([[c[1], c[0]] + list(c[2:3]) for c in g['coordinates']])
+            elif g.get('type') == 'MultiLineString':
+                for l in g['coordinates']:
+                    lines.append([[c[1], c[0]] + list(c[2:3]) for c in l])
+        walk(json.loads(t))
+    else:
+        root = ET.fromstring(t)
+        local = lambda e: e.tag.rsplit('}', 1)[-1]
+        for seg in root.iter():
+            if local(seg) in ('trkseg', 'rte'):
+                pts = []
+                for p in seg:
+                    if local(p) in ('trkpt', 'rtept'):
+                        ele = next((float(c.text) for c in p if local(c) == 'ele' and c.text), None)
+                        pts.append([float(p.get('lat')), float(p.get('lon'))] + ([ele] if ele is not None else []))
+                lines.append(pts)
+            elif local(seg) == 'LineString':
+                c = next((x.text for x in seg if local(x) == 'coordinates'), '') or ''
+                lines.append([[float(v[1]), float(v[0])] + ([float(v[2])] if len(v) > 2 else []) for v in (x.split(',') for x in c.split()) if len(v) >= 2])
+    best = max((l for l in lines if len(l) >= 2), key=len, default=None)
+    if not best:
+        raise SystemExit('rmp: no line with at least 2 points in that file')
+    return best
+
+
+def track_km(pts: list[list[float]]) -> float:
+    m = 0.0
+    for a, b in zip(pts, pts[1:]):
+        p1, p2 = math.radians(a[0]), math.radians(b[0])
+        h = math.sin((p2 - p1) / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[1] - a[1]) / 2) ** 2
+        m += 2 * 6371 * math.asin(math.sqrt(h))
+    return m
+
+
+def route_via(points: list[list[float]]) -> list[list[float]]:
+    """A road line through start, via points and finish (public OSRM, one request), for a stage whose organiser
+    publishes the roads but no GPX: the chief or the agent traces it from the stage map's road names."""
+    url = f"{OSRM}/{';'.join(f'{p[1]},{p[0]}' for p in points)}?overview=full&geometries=geojson"
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=30) as r:
+        j = json.loads(r.read())
+    if j.get('code') != 'Ok' or not j.get('routes'):
+        raise SystemExit(f"rmp: no road route through those points ({j.get('code')})")
+    return [[c[1], c[0]] for c in j['routes'][0]['geometry']['coordinates']]
+
+
+def track_points(spec: dict, base: pathlib.Path | None = None) -> list[list[float]]:
+    """A venue's `track` from a plan (or the track command): {"file": …} | {"via": [[lat, lng], …]} | {"points": …}."""
+    if spec.get('file'):
+        f = pathlib.Path(spec['file'])
+        return parse_track(((base / f) if base and not f.is_absolute() else f).read_text())
+    if spec.get('via'):
+        return route_via(spec['via'])
+    return [list(map(float, p)) for p in spec.get('points') or []]
+
+
+def fuel_stage_miles(b: dict, name: str) -> float | None:
+    """The Fuel note's miles for a stage whose label contains this venue's name ("Stage: SS1 Rocky Ridge, 10.4")."""
+    for n in b.get('collab_notes') or b.get('collabNotes') or []:
+        if str(n.get('title') or '').lower().startswith('fuel'):
+            for line in str(n.get('content') or '').splitlines():
+                m = re.match(r'\s*(?:stage|ss)\s*:\s*(.+?),\s*~?\s*([\d.]+)', line, re.I)
+                if m and name.lower().split('·')[0].strip() in m.group(1).lower():
+                    return float(m.group(2))
+    return None
+
+
+def cmd_track(api: Api, args) -> None:
+    """Give a stage venue its own line on the map (places.route_geometry): the organiser's GPX/KML/GeoJSON (--file),
+    a road line through points (--via "lat,lng lat,lng …"), or none (--clear). TREK then draws the track instead of a
+    road route between its ends (Panel FT2 M2)."""
+    t = find_trip(api, args.trip)
+    b = api.call('GET', f"/trips/{t['id']}/bundle")
+    hits = [p for p in b['places'] if p['name'].lower() == args.venue.lower()] or \
+        [p for p in b['places'] if args.venue.lower() in p['name'].lower()]
+    if len(hits) != 1:
+        sys.exit(f"rmp track: {len(hits)} venues match {args.venue!r}" + (': ' + '; '.join(p['name'] for p in hits) if hits else ''))
+    p = hits[0]
+    if args.clear:
+        api.call('PUT', f"/trips/{t['id']}/places/{p['id']}", {'route_geometry': None})
+        print(json.dumps({'venue': p['name'], 'track': None}, ensure_ascii=False))
+        return
+    if args.file:
+        pts = track_points({'file': args.file})
+    elif args.via:
+        pts = track_points({'via': [[float(x) for x in v.split(',')] for v in args.via.split()]})
+    else:
+        sys.exit('rmp track: give --file, --via or --clear')
+    km = track_km(pts)
+    out = {'venue': p['name'], 'points': len(pts), 'km': round(km, 2), 'miles': round(km / 1.609344, 2)}
+    fuel = fuel_stage_miles(b, p['name'])
+    if fuel:
+        out['fuel_note_miles'] = fuel
+        if abs(fuel - km / 1.609344) > max(0.5, 0.1 * fuel):
+            out['warning'] = f"the Fuel note says {fuel} mi for this stage; the track is {km / 1.609344:.1f} mi"
+    if not args.dry_run:
+        api.call('PUT', f"/trips/{t['id']}/places/{p['id']}", {'route_geometry': json.dumps(pts)})
+    print(json.dumps(out, ensure_ascii=False))
+
+
 def cmd_fill(api: Api, args) -> None:
     rules = json.loads(pathlib.Path(args.rules or DEFAULT_RULES).read_text())
     trip = find_trip(api, args.trip)
@@ -683,7 +863,7 @@ def cmd_fill(api: Api, args) -> None:
         for n in d.get('notes_items', []):
             if str(n.get('text', '')).startswith(AUTO):
                 continue  # our own earlier rows: replaced below, never used as input
-            out.append({'t': mins(n.get('time')), 'text': n.get('text') or '', 'place': None, 'kind': 'note', 'who': set()})
+            out.append({'t': mins(n.get('time')), 'text': n.get('text') or '', 'place': None, 'kind': 'note', 'who': note_people(n)})
         return sorted([r for r in out if r['t'] is not None], key=lambda r: rally(r['t']))
 
     def has(rs, pattern):
@@ -1019,6 +1199,15 @@ def cmd_check(api: Api, args) -> None:
         print(f'  moved {len(legacy)} day note(s) into editable rows')
         b = api.call('GET', f"/trips/{t['id']}/bundle")
         legacy = [d for d in b['days'] if str(d.get('notes') or '').strip()]
+    # A place-less row that names its people in a "[A, B]" tag (imports before Panel FT2 round 6): --fix makes them
+    # the note's own people when every name is a person on the plan, a group of the plan given with --plan, or
+    # "All Team"; the tag then leaves the text. Anything else is reported and left as it is.
+    tags, tag_left = people_tags(b, json.loads(pathlib.Path(args.plan).read_text()) if getattr(args, 'plan', None) else None)
+    if tags and args.fix:
+        for did, n, text, ids in tags:
+            api.call('PUT', f"/trips/{t['id']}/days/{did}/notes/{n['id']}", {'text': text, 'rmp_people': ids})
+        print(f'  gave {len(tags)} row(s) their people from a "[…]" tag')
+        tags = []
     print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
     for d in sorted(b['days'], key=lambda d: d['day_number']):
         a = d.get('assignments', [])
@@ -1031,6 +1220,11 @@ def cmd_check(api: Api, args) -> None:
           f"  checklist {len(b.get('todoItems', []))}  packing {len(b.get('packingItems', []))}")
     for d in legacy:
         print(f"  DAY NOTE: {d['date']} has a day note the app can't edit (rmp check --fix moves it into a row)")
+    for did, n, text, ids in tags:
+        print(f"  PEOPLE TAG: {text!r} names its people in its text (rmp check --fix makes them the row's people)")
+    for did, n, unknown in tag_left:
+        print(f"  PEOPLE TAG: {str(n.get('text'))[:60]!r} names {', '.join(unknown)}: not a person on the plan"
+              f" (pass --plan with the event's plan JSON for its groups, or pick the people in the row's editor)")
     for r in bad:
         print(f"  WRONG DAY: booking #{r['id']} {r.get('title')!r} is dated {str(r['reservation_time'])[:10]}"
               f" but filed under another day (rmp check --fix)")
@@ -1110,7 +1304,12 @@ def main() -> None:
     s.add_argument('--match', help='only rows whose text matches this pattern, e.g. "MTC|TC|SS|Service"')
     s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser('set-password'); s.add_argument('--new-file', required=True)
-    s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day')
+    s = sub.add_parser('track', help="a stage venue's own line on the map: the organiser's GPX/KML, or a road line through points")
+    s.add_argument('trip'); s.add_argument('venue'); g = s.add_mutually_exclusive_group()
+    g.add_argument('--file'); g.add_argument('--via', help='"lat,lng lat,lng …": start, via points, finish'); g.add_argument('--clear', action='store_true')
+    s.add_argument('--dry-run', action='store_true')
+    s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day, move legacy day notes into rows, turn "[…]" people tags into row people')
+    s.add_argument('--plan', help="the event's plan JSON: resolves its group names (\"Tow crew\") in people tags")
     s = sub.add_parser('validate', help='check a plan JSON without an instance'); s.add_argument('plan')
     args = ap.parse_args()
     if args.cmd == 'validate':
@@ -1120,7 +1319,7 @@ def main() -> None:
     api = Api()
     api.login()
     {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
-     'share': cmd_share, 'shift': cmd_shift, 'merge-guest': cmd_merge_guest, 'check': cmd_check, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
+     'share': cmd_share, 'shift': cmd_shift, 'merge-guest': cmd_merge_guest, 'check': cmd_check, 'track': cmd_track, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
 
 
 if __name__ == '__main__':

@@ -250,10 +250,100 @@ with contextlib.redirect_stdout(io.StringIO()):
     rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-11-05', minutes=10, from_=None, match='MTC', dry_run=False))
 check('shift with --match moves the control', api.puts and api.puts[-1][1]['place_time'] == '10:40', getattr(api, 'puts', None))
 
-# Import keeps every person on a place-less row: validate measures the stored text (Panel FT2 R4, Astra).
-plan = {'people': [{'key': k, 'name': f'Person {k} with a long name'} for k in 'abcd'], 'groups': {}}
-long_row = {'text': 'x' * 470, 'who': list('abcd')}
-check('rendered row longer than 500 is caught', len(rmp.row_text(plan, long_row)) > 500, len(rmp.row_text(plan, long_row)))
+# Import, persisted: run cmd_import against a recording server and read back what it stored (Panel FT2 R5, Astra:
+# "a persisted import assertion"). A place-less row keeps its whole text and gets its people as the note's people;
+# a stage venue with a track stores the line.
+class ImportFake:
+    def __init__(self, days):
+        self.days = [{'id': 100 + i, 'date': d} for i, d in enumerate(days)]
+        self.notes, self.places, self.n = {}, {}, 500
+
+    def call(self, method, path, body=None, **_):
+        self.n += 1
+        if method == 'GET' and path == '/trips':
+            return {'trips': []}
+        if method == 'POST' and path == '/trips':
+            return {'trip': {'id': 1}}
+        if method == 'GET' and path.endswith('/days'):
+            return {'days': self.days}
+        if method == 'GET' and path == '/categories':
+            return {'categories': [{'id': 9, 'name': 'Stage/recce'}]}
+        if method == 'POST' and path.endswith('/places'):
+            self.places[self.n] = body
+            return {'place': {'id': self.n}}
+        if method == 'POST' and path.endswith('/guests'):
+            return {'member': {'id': self.n, 'username': body['name']}}
+        if method == 'POST' and path.endswith('/assignments'):
+            return {'assignment': {'id': self.n}}
+        if method == 'POST' and '/notes' in path and '/days/' in path:
+            self.notes[self.n] = dict(body)
+            return {'note': {'id': self.n}}
+        if method == 'GET' and path.endswith('/bundle'):
+            return {'days': [dict(d, assignments=[], notes_items=[]) for d in self.days], 'reservations': [], 'places': []}
+        if method == 'GET' and path.endswith('/reservations'):
+            return {'reservations': []}
+        return {}
+
+
+import tempfile
+with tempfile.TemporaryDirectory() as td:
+    gpx = pathlib.Path(td, 'ss1.gpx')
+    gpx.write_text('<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
+                   '<trkpt lat="37.90" lon="-90.80"><ele>300</ele></trkpt><trkpt lat="37.91" lon="-90.79"><ele>310</ele></trkpt>'
+                   '<trkpt lat="37.93" lon="-90.78"/></trkseg></trk></gpx>')
+    long_text = 'Tow crew leaves for the remote refuel; ' + 'x' * 455
+    plan = {'event': {'title': 'Imp', 'start_date': '2026-11-06', 'end_date': '2026-11-07'},
+            'days': [{'date': '2026-11-06'}], 'venues': [{'key': 'ss1', 'name': 'SS1 Ridge', 'lat': 37.9, 'lng': -90.8,
+                                                         'type': 'Stage/recce', 'track': {'file': 'ss1.gpx'}}],
+            'people': [{'key': k, 'name': f'Person {k} with a long name'} for k in 'abcd'], 'groups': {'Tow crew': ['a', 'b']},
+            'rows': [{'date': '2026-11-06', 'time': '05:45', 'text': long_text, 'who': ['Tow crew', 'c', 'd']}]}
+    pf = pathlib.Path(td, 'plan.json')
+    pf.write_text(json.dumps(plan))
+    api = ImportFake(['2026-11-06', '2026-11-07'])
+    with contextlib.redirect_stdout(io.StringIO()):
+        rmp.cmd_import(api, SimpleNamespace(plan=str(pf), replace=False))
+    stored = [n for n in api.notes.values() if n.get('time') == '05:45']
+    check('import stores a place-less row whole', len(stored) == 1 and stored[0]['text'] == long_text, stored)
+    check('import gives a place-less row its people', len(stored) == 1 and len(stored[0].get('rmp_people') or []) == 4, stored)
+    stage = next(iter(api.places.values()))
+    pts = json.loads(stage.get('route_geometry') or '[]')
+    check('import stores a stage track from GPX', len(pts) == 3 and pts[0] == [37.9, -90.8, 300.0], pts)
+
+# Track files: GPX, KML and GeoJSON give the same line; the longest line wins.
+kml = ('<kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><LineString><coordinates>'
+       '-90.80,37.90,300 -90.79,37.91,310 -90.78,37.93</coordinates></LineString></Placemark>'
+       '<Placemark><LineString><coordinates>-90.1,37.1 -90.2,37.2</coordinates></LineString></Placemark></Document></kml>')
+check('KML track parsed', rmp.parse_track(kml)[:2] == [[37.9, -90.8, 300.0], [37.91, -90.79, 310.0]], rmp.parse_track(kml))
+gj = json.dumps({'type': 'Feature', 'geometry': {'type': 'LineString', 'coordinates': [[-90.8, 37.9], [-90.79, 37.91]]}})
+check('GeoJSON track parsed', rmp.parse_track(gj) == [[37.9, -90.8], [37.91, -90.79]], rmp.parse_track(gj))
+check('track length', abs(rmp.track_km([[0, 0], [0, 1]]) - 111.19) < 0.1, rmp.track_km([[0, 0], [0, 1]]))
+
+# check --fix: "[…]" people tags become the row's people when every name resolves; a group needs --plan.
+tb = {'members': [{'id': 1, 'username': 'Marisa Kettunen · Crew chief'}, {'id': 2, 'username': 'Owen Pakkala'},
+                  {'id': 3, 'username': 'Tessa Lindqvist'}],
+      'days': [{'id': 10, 'notes_items': [
+          {'id': 1, 'text': 'Call the hotel [Marisa Kettunen]', 'time': '09:00'},
+          {'id': 2, 'text': 'Tow crew leaves [Tow crew]', 'time': '05:45'},
+          {'id': 3, 'text': 'Briefing [All Team]', 'time': '07:00'},
+          {'id': 4, 'text': 'Already done [Owen Pakkala]', 'time': '08:00', 'rmp_people': '[2]'}]}]}
+found, left = rmp.people_tags(tb)
+check('people tag by name resolves', any(n['id'] == 1 and t == 'Call the hotel' and ids == [1] for _, n, t, ids in found), found)
+check('"All Team" tag resolves to everyone', any(n['id'] == 3 and ids == [1, 2, 3] for _, n, t, ids in found), found)
+check('group tag left without --plan', [n['id'] for _, n, _ in left] == [2], left)
+check('a row with people keeps them', not any(n['id'] == 4 for _, n, *_ in found + left))
+found, left = rmp.people_tags(tb, {'people': [{'key': 'o', 'name': 'Owen Pakkala'}, {'key': 't', 'name': 'Tessa Lindqvist'}], 'groups': {'Tow crew': ['o', 't']}})
+check('group tag resolves with --plan', any(n['id'] == 2 and ids == [2, 3] for _, n, t, ids in found) and not left, (found, left))
+
+# Towing follows a place-less row's people (rmp_people), not just its words: "Hitch up [rmp_people: tow crew]"
+# tows the tow crew's next leg and leaves the chief's own drive alone.
+_b = {'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'assignments': [
+    stop('08:00', lodge, 'Load up', who=(2, 3)), stop('13:00', shop, 'Shop', who=(2, 3)),
+    stop('14:00', hotel, 'Chief at hotel', who=(1,)), stop('19:00', hq, 'HQ', who=(1,))],
+    'notes_items': [{'id': 900, 'text': 'Hitch the trailer', 'time': '07:50', 'rmp_people': '[2, 3]'}]}],
+    'places': [lodge, shop, hotel, hq], 'members': [], 'reservations': [], 'accommodations': []}
+api, res = run(_b, {('Lodge', 'Shop'): (3600, 50000), ('Hotel', 'HQ'): (3600, 50000)})
+rows = auto_rows(_b, 1)
+check('tow follows the note\'s people', any('towing' in t and 'Shop' in t for _, t in rows) and not any('towing' in t and 'HQ' in t for _, t in rows), rows)
 
 # The planner's drive chips (overlay rmp/tow.ts) read towing with the same rules as fill (Panel FT2 R5, Sol).
 import re as _re

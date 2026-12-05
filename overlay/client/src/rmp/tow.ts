@@ -6,6 +6,7 @@
 import { useMemo } from 'react'
 import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
+import { rmpNotePeopleIds } from './notePeople'
 
 const TOW = /\btow(ing)?\b|\btrailer\b|\bhitch(ed|es|ing)?\b/i
 // "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol).
@@ -31,7 +32,7 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
     }
     for (const n of dayNotes[String(d.id)] || []) {
       const t = minutes(n.time)
-      if (t != null && !String(n.text || '').startsWith('⚙')) rows.push({ t: rally(t), text: rmpTowText(String(n.text || '')), who: new Set() })
+      if (t != null && !String(n.text || '').startsWith('⚙')) rows.push({ t: rally(t), text: rmpTowText(String(n.text || '')), who: new Set(rmpNotePeopleIds(n)) })
     }
     rows.sort((x, y) => x.t - y.t)
     for (const r of rows) {

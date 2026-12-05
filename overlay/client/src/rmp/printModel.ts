@@ -1,5 +1,6 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, zoneAtTime, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpRowZones } from '@trek/shared'
+import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
 export type Any = Record<string, any>
@@ -94,7 +95,7 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string }
 
 /** The zone of a place (IANA), from its coordinates; null without them. */
 export function placeZone(p: Any | null | undefined): string | null {
@@ -130,7 +131,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
       const what = String(a.notes || '')
       return {
         time: a.assignment_time || place.place_time || null,
-        zone: zoneFromText(what) || placeZone(place),
+        zoneText: what,
         geoZone: placeZone(place),
         end: a.assignment_end_time || null,
         where: place.name || '',
@@ -142,20 +143,22 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
       }
     }),
     ...(day.notes_items || []).map((n: Any): Row => {
-      const { what, who } = splitWho(String(n.text || ''))
+      // The note's people (rmp_people, Panel FT2 F5); an older note's "[Tow crew]" tag until check --fix converts it.
+      const ids = rmpNotePeopleIds(n)
+      const tagged = splitWho(String(n.text || ''))
+      const what = tagged.what
+      const who = ids.length ? names(ids.map(id => ({ user_id: id }))) || tagged.who : tagged.who
       const detail = minutesOf(n.time) !== null ? timeDetail(n.time) : String(n.time || '').trim()
       const text = what.replace(/^⚙\s*/, '') + (detail ? ` (${detail})` : '')
-      return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: [], order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙'), zone: zoneFromText(String(n.text || '') + ' ' + String(n.time || '')) }
+      return { time: minutesOf(n.time) !== null ? n.time : null, where: '', what: text, who, whoIds: ids, order: 1e6 + (n.sort_order || 0), auto: String(n.text || '').startsWith('⚙'), zoneText: `${n.text ?? ''} ${n.time ?? ''}` }
     }),
   ]
   // Untimed rows (a day's note, an untimed award) lead the day instead of trailing after "Bed" (field test 3).
   const key = (r: Row) => (r.time == null ? -1 : rallyKey(r.time))
   const sorted = rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
-  // A row without a place or written zone is where the crew is, by the feed's rule (zoneAtTime): the zone of the
-  // place stop at or before it that day, else the next one. Place stops only, never another note (Panel FT2 R4, Sol).
-  // The venue's own zone (its coordinates), as the feed builds its stops; a zone written in a row is that row's only.
-  const stops: [number, string | null][] = sorted.filter(r => r.where && r.time != null).map(r => [rallyKey(r.time), r.geoZone ?? null])
-  for (const r of sorted) if (!r.zone && !r.where && r.time != null) r.zone = zoneAtTime(rallyKey(r.time), stops)
+  // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts).
+  const zones = rmpRowZones(sorted.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where })))
+  sorted.forEach((r, i) => { r.zone = zones[i] })
   return sorted
 }
 

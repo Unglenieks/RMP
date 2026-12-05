@@ -86,3 +86,19 @@ export function zonesFromText(text: string | null | undefined): string[] {
   for (const m of text.matchAll(iana)) found.push([m.index ?? 0, m[1]])
   return found.sort((a, b) => a[0] - b[0]).map(f => f[1])
 }
+
+/** One row of a day for zone purposes: its rally minutes, its text, and the zone of its place by
+ *  coordinates (null for a row without a place). */
+export interface RmpZoneRow { minutes: number | null; text: string; placeZone: string | null; hasPlace: boolean }
+
+/**
+ * The zone every row of a day is shown in, by one rule the printout and the calendar feed both call
+ * (Panel FT2 R5, Sol and Astra: they fed zoneAtTime different inputs and printed an hour apart):
+ * a zone written in the row wins; else a place row is in its place's zone; else a place-less row is
+ * where the crew is, taken from the place rows' own zones by coordinates. A zone written on a place
+ * row covers that row only: it never leaks into the rows after it. An untimed place-less row has no zone.
+ */
+export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
+  const anchors: [number, string | null][] = rows.filter(r => r.hasPlace && r.minutes != null).map(r => [r.minutes as number, r.placeZone])
+  return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, anchors)))
+}

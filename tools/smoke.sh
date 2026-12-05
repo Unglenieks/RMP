@@ -70,6 +70,29 @@ a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: 
 PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'SUMMARY:Smoke: trailer check' <<<"$ics" && grep -q 'DTSTART;TZID=America/Detroit:20260207T002500' <<<"$ics" || fail "timed note with detail missing from the calendar or on the wrong day"
+# a place-less row names its people (day_notes.rmp_people): stored, on the share page and in the feed with the brief on
+python3 - "$c1" <<'PY' || fail "note people not stored"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); b = a.call('GET', f'/trips/{sys.argv[1]}/bundle')
+fri = next(d for d in b['days'] if d['date'] == '2026-02-06')
+g = [m['id'] for m in a.call('GET', f'/trips/{sys.argv[1]}/members')['members'] if m.get('is_guest')][:2]
+a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: tow crew leaves', 'time': '05:45', 'rmp_people': g})
+b = a.call('GET', f'/trips/{sys.argv[1]}/bundle')
+n = next(n for d in b['days'] for n in d.get('notes_items', []) if n['text'] == 'Smoke: tow crew leaves')
+assert sorted(rmp.note_people(n)) == sorted(g), n
+PY
+curl -sf http://127.0.0.1:$port/api/shared/$tok2 | python3 -c '
+import json,sys; d=json.load(sys.stdin)
+n=[x for v in d.get("dayNotes",{}).values() for x in v if x["text"]=="Smoke: tow crew leaves"]
+assert n and len(n[0].get("rmp_people") or [])==2, n' || fail "note people on the share page"
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+python3 - "$ics" <<'PY' || fail "note people in the calendar feed"
+import sys
+t = sys.argv[1].replace('\r\n ', '')
+ev = [e for e in t.split('BEGIN:VEVENT') if 'SUMMARY:Smoke: tow crew leaves' in e]
+assert ev and ev[0].count('ATTENDEE;CN=') == 2 and 'Who: ' in ev[0], ev[:1]
+PY
 # a zone written in the row wins (crew calling home from the event)
 python3 - "$c1" <<'PY' || fail "could not add a zoned note"
 import os, sys

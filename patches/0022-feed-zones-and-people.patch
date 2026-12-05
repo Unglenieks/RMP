@@ -1,0 +1,105 @@
+diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
+index 88446ef..884e4fc 100644
+--- a/server/src/nest/calendar/calendar.service.ts
++++ b/server/src/nest/calendar/calendar.service.ts
+@@ -1,4 +1,5 @@
+ import { DayNotes } from '../../db/entities/DayNotes.entity';
++import { rmpBriefShared, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
+ import { Days } from '../../db/entities/Days.entity';
+ import { Reservations } from '../../db/entities/Reservations.entity';
+ import { Trips } from '../../db/entities/Trips.entity';
+@@ -20,7 +21,7 @@ import { buildVTimezone, isValidTimeZone } from './calendar-timezones.helpers';
+ import { InjectRepository } from '@mikro-orm/nestjs';
+ import { Injectable } from '@nestjs/common';
+ import { rmpBookingTypeLabel } from '@trek/shared';
+-import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, rallyClock, rmpRowZones, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
+ 
+ /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
+ export const CALENDAR_HEADER =
+@@ -239,6 +240,29 @@ export class CalendarService {
+     const stops = await this.reservationsRepo.listCalendarStopsForDays(days.map((d) => d.id));
+     const stopsByDay = groupByDay(stops);
+     const notesByDay = groupByDay(await this.dayNotesRepo.listByDayIds(datedDayIds));
++    // RMP: who each row is for, as ATTENDEE lines and a "Who:" line (Panel FT2: calendar ATTENDEE). The public
++    // feed names people only when the owner shares the crew brief, as the share page does.
++    const rmpEm = this.dayNotesRepo.getEntityManager();
++    let rmpPeople: Map<number, string> | null = null;
++    const rmpStopPeople = new Map<number, string[]>();
++    // Names are an addition: a lookup that fails leaves the calendar as it was rather than failing it.
++    try {
++      rmpPeople = !options.rmpPublic || (await rmpBriefShared(rmpEm, trip.id)) ? await rmpTripPeople(rmpEm, trip.id) : null;
++    } catch { rmpPeople = null; }
++    if (rmpPeople && stops.length) {
++      const ids = stops.map((a) => Number(a.id));
++      const rows = (await (rmpEm.getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++        .execute(`select assignment_id, user_id from assignment_participants where assignment_id in (${ids.map(() => '?').join(',')})`, ids, 'all')) as { assignment_id: number; user_id: number }[];
++      for (const r of rows) {
++        const n = rmpPeople.get(Number(r.user_id));
++        if (n) rmpStopPeople.set(Number(r.assignment_id), [...(rmpStopPeople.get(Number(r.assignment_id)) ?? []), n]);
++      }
++    }
++    const rmpWho = (names: string[] | undefined): { lines: string; desc: string } => {
++      if (!names?.length) return { lines: '', desc: '' };
++      const lines = names.map((n, i) => `ATTENDEE;CN="${n.replace(/["\r\n;:,]/g, ' ').trim()}";CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE:urn:x-rmp:trip-${trip.id}:person-${i + 1}-${encodeURIComponent(n.split('·')[0].trim().toLowerCase().replace(/\s+/g, '-'))}\r\n`).join('');
++      return { lines, desc: `Who: ${names.join(', ')}` };
++    };
+     const stopById = new Map(stops.map((a) => [a.id, a]));
+     const linkedStop = (r: CalendarReservationRow) =>
+       r.assignment_id == null ? undefined : stopById.get(Number(r.assignment_id));
+@@ -622,11 +646,20 @@ export class CalendarService {
+       const untimed = assignments.filter((a) => !a.effective_time);
+ 
+       // Timed assignments → individual events
+-      // RMP: [rally minutes, zone] of the day's place rows, for rows without a place of their own.
+-      const dayZones = timed.map((a) => [rallyClock(a.effective_time) ?? 0, resolveTimeZone(a.place_lat, a.place_lng)] as [number, string | null]);
++      // RMP: every row's zone by the one rule the printout calls too (rmpRowZones in shared rally.ts): a zone
++      // written in the row, else its place's, else (no place) where the crew is. All the day's timed place rows
++      // anchor it, a booking's stop included, as on paper.
++      const allTimed = (stopsByDay.get(day.id) ?? []).filter((a) => a.effective_time);
++      const noteClock = (n: { time?: unknown }) => /^(\d{1,2}):(\d{2})\b\s*(.*)$/s.exec(typeof n.time === 'string' ? n.time.trim() : '');
++      const zoneRows = [
++        ...allTimed.map((a) => ({ minutes: rallyClock(a.effective_time), text: String(a.notes ?? ''), placeZone: resolveTimeZone(a.place_lat, a.place_lng), hasPlace: true })),
++        ...notes.map((n) => { const c = noteClock(n); return { minutes: c ? rallyClock(`${c[1].padStart(2, '0')}:${c[2]}`) : null, text: `${n.text ?? ''} ${n.time ?? ''}`, placeZone: null, hasPlace: false } }),
++      ];
++      const zoneList = rmpRowZones(zoneRows);
++      const stopZone = new Map(allTimed.map((a, i) => [a.id, zoneList[i]]));
++      const noteZoneOf = new Map(notes.map((n, i) => [n.id, zoneList[allTimed.length + i]]));
+       for (const a of timed) {
+-        // RMP: a zone written in the row wins over the place's ("Breakfast at the gate 05:30 (ET)").
+-        const zone = zoneFromText(a.notes) ?? resolveTimeZone(a.place_lat, a.place_lng);
++        const zone = stopZone.get(a.id) ?? null;
+         let ev = `BEGIN:VEVENT\r\nUID:${uid(a.id, 'assign')}\r\nDTSTAMP:${now}\r\n`;
+         // RMP: a rally day runs past midnight; 00:00-03:59 happens on the next calendar day.
+         const onDate = isAfterMidnight(a.effective_time) ? addDays(day.date, 1) : day.date;
+@@ -644,8 +677,11 @@ export class CalendarService {
+         let desc = '';
+         if (a.notes) desc += a.notes;
+         if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
++        const who = rmpWho(rmpStopPeople.get(Number(a.id)));
++        if (who.desc) desc += (desc ? '\n' : '') + who.desc;
+         if (desc) ev += `DESCRIPTION:${esc(desc)}\r\n`;
+         if (a.place_address) ev += `LOCATION:${esc(a.place_address)}\r\n`;
++        ev += who.lines;
+         ev += `END:VEVENT\r\n`;
+         events.push(ev);
+       }
+@@ -661,13 +697,16 @@ export class CalendarService {
+         const detail = clock[3].trim().replace(/^[·•\-–—:,]\s*/, '');
+         const onDate = isAfterMidnight(hhmm) ? addDays(day.date, 1) : day.date;
+         // RMP: the zone written in the note, else where the crew is at that time (the place row before it).
+-        const noteZone = zoneFromText(`${n.text ?? ''} ${detail}`) ?? zoneAtTime(rallyClock(hhmm), dayZones);
++        const noteZone = noteZoneOf.get(n.id) ?? null;
+         let ev = `BEGIN:VEVENT\r\nUID:${uid(n.id, 'note')}\r\nDTSTAMP:${now}\r\n`;
+         ev += dtLine('DTSTART', hhmm, noteZone, onDate + 'T00:00');
+         const stop = plusMinutes(onDate, hhmm, 15);
+         ev += dtLine('DTEND', stop.time, noteZone, stop.date + 'T00:00');
+         ev += `SUMMARY:${esc(String(n.text || '').slice(0, 200))}\r\n`;
+-        if (detail) ev += `DESCRIPTION:${esc(detail)}\r\n`;
++        const nWho = rmpWho(rmpPeople ? rmpNoteNames((n as { rmp_people?: string | null }).rmp_people, rmpPeople) : undefined);
++        const nDesc = [detail, nWho.desc].filter(Boolean).join('\n');
++        if (nDesc) ev += `DESCRIPTION:${esc(nDesc)}\r\n`;
++        ev += nWho.lines;
+         ev += `END:VEVENT\r\n`;
+         events.push(ev);
+       }
