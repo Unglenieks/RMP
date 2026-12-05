@@ -55,7 +55,7 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 - Collab note **Contacts**: one `Role: details` per line. Personal phone numbers go on paper, not in Git.
 - Collab note **Car**: `Car:`, `Stage miles:`, `Transit miles:`, `Tank (gal):`, `Reserve %:` (default 15), `Stage MPG:`, `Transit MPG:` (a plain `MPG:` stands in for either), optional `Start fuel (gal):` (default a full tank).
 - Collab note **Fuel**: the stage and transit schedule in running order, one line each: `Stage: SS1 name, 11.8`, `Transit: Service A → SS1, 14.2` (miles last), and fuel stops `Fuel: Service A` (adds what the next stretch needs plus the reserve), `Fuel: place, full` or `Fuel: place, splash 5` (gallons). Lines starting `#` are comments. The **Fuel** page (`/trips/:id/fuel`, header pill and phone More sheet) shows the stop-by-stop plan, lets you try other figures without saving and writes them back on request; the printout prints the same table.
-- Map: each day's route and the whole-trip route overview (each day in its own colour) are on by default (`0012`); routes come from the public OSRM router, like the printout's drive times.
+- Map: each day's route and the whole-trip route overview (each day in its own colour) are on by default (`0012`). The overview leaves out travel days to and from the event: a day titled with "Travel", or with a stop more than 120 km from the Rally HQ/Service park places; selecting such a day still draws its route; routes come from the public OSRM router, like the printout's drive times.
 - Times 00:00–03:59 belong to the night before (they sort after 23:59 and print as `+1`).
 
 ## Tests

@@ -45,3 +45,25 @@ index cf5d8dd..39f84bb 100644
    return [shown, toggle];
  }
  
+diff --git a/client/src/pages/tripPlanner/useTripPlanner.ts b/client/src/pages/tripPlanner/useTripPlanner.ts
+index 9d74f93..bc19f0a 100644
+--- a/client/src/pages/tripPlanner/useTripPlanner.ts
++++ b/client/src/pages/tripPlanner/useTripPlanner.ts
+@@ -72,6 +72,7 @@ import { useFlightLiveSync } from '../../components/Planner/flightLive/useFlight
+ import { useMailPrefillLink } from '../../components/MailIngest/useMailPrefillLink'
+ import { usePlannerAddons } from './usePlannerAddons'
+ import { RMP_HIDDEN_TABS } from '../../rmp/hidden' // RMP
++import { useRmpOverviewDays } from '../../rmp/overviewDays' // RMP
+ 
+ /**
+  * The trip's roster from the server: the owner and the members. Null offline
+@@ -497,7 +498,8 @@ export function useTripPlanner() {
+   const tourStageStops = useMemo(() => tourStageStopsByPlace(tours), [tours])
+   const { route, routeWalking, routeSegments, routeVias, routeInfo, setRoute, setRouteInfo, updateRouteForDay } = useRouteCalculation({ assignments: assistantView.assignments, roadtripVias: roadtripVias.byDay, tourStageStops }, selectedDayId, routeShown, routeProfile, tripAccommodations)
+   const overviewVias = useMemo(() => ({ storedAssignments, viasByDay: roadtripVias.byDay }), [storedAssignments, roadtripVias.byDay])
+-  const tripOverview = useTripRouteOverview(tripId, days, assignments, reservations, tripAccommodations, routeProfile, overviewActive, places, overviewVias, tourStageStops)
++  const rmpEventDays = useRmpOverviewDays(days, assignments, places) // RMP: travel days stay off the overview
++  const tripOverview = useTripRouteOverview(tripId, rmpEventDays, assignments, reservations, tripAccommodations, routeProfile, overviewActive, places, overviewVias, tourStageStops)
+ 
+   // Called here so the road trip's effects keep their place, right after the overview's.
+   const {

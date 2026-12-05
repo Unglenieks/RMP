@@ -17,7 +17,7 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | `0009-login-english-only` | Hides the login page's language menu (English only, gate G3) | `client/src/pages/LoginPage.tsx` |
 | `0010-hide-transport-and-share-language` | Hides the remaining "add transport" entry points in the day plan (desktop day menu, phone plan actions) and the public share page's language menu | `TripPlannerPage.tsx`, `MPlanTimeline.tsx`, `SharedChrome.tsx` |
 | `0011-hide-update-notice-share-plus-one` | Hides TREK's "update available" notice and how-to (they would replace RMP with stock TREK); share page shows `+1` after midnight | `client/src/pages/admin/useAdmin.ts`, `client/src/pages/sharedTrip/SharedDayCard.tsx` |
-| `0012-map-routes-default-on` | The map shows routes until the user turns them off: the selected day's route starts on (an explicit off is kept), and the whole-trip route overview (each day's drive in its own colour, with a day list) starts on for every trip, its "off" remembered per browser (`rmp/mapDefaults.ts`) | `usePlannerMapView.ts`, `usePlannerTripView.ts` |
+| `0012-map-routes-default-on` | The map shows routes until the user turns them off: the selected day's route starts on (an explicit off is kept), and the whole-trip route overview (each day's drive in its own colour, with a day list) starts on for every trip, its "off" remembered per browser (`rmp/mapDefaults.ts`); the overview leaves out travel days to and from the event (title says Travel, or a stop more than 120 km from Rally HQ/Service park; `rmp/overviewDays.ts`) | `usePlannerMapView.ts`, `usePlannerTripView.ts`, `useTripPlanner.ts` |
 
 ## Editing a patch
 
