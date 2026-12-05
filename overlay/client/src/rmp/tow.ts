@@ -7,10 +7,11 @@ import { useMemo } from 'react'
 import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
+import { placeZone } from './printModel'
 
 const TOW = /\btow(ing)?\b|\btrailer\b|\bhitch(ed|es|ing)?\b/i
-// "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol).
-const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) /i
+// "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol); "trailer on the side lot" parks it (FT3 R1, Opus).
+const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) |\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\b(lot|yard|pole|bay)\b/i
 export const RMP_TOW_FACTOR = 1.25
 
 type Any = Record<string, any>
@@ -61,10 +62,24 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
       const x = list[i], y = list[i + 1]
       if (x.t == null || y.t == null) continue
       const from = rally(x.e != null && rally(x.e) >= rally(x.t) ? x.e : x.t)
-      out.set(x.a.id, rally(y.t) - from)
+      // Real minutes, not wall clocks: 08:00 Chicago to 09:20 Detroit is 20 minutes (Panel FT3 R1, Sol). Each end
+      // on its venue's own clock for that date; unknown zones count as the same.
+      const shift = d.date ? zoneOffsetMin(placeZone(x.a.place), d.date) - zoneOffsetMin(placeZone(y.a.place), d.date) : 0
+      out.set(x.a.id, rally(y.t) - from + shift)
     }
   }
   return out
+}
+
+/** A zone's offset from UTC in minutes on a date (Chicago in November: -360); 0 when unknown. */
+export function zoneOffsetMin(zone: string | null | undefined, date: string): number {
+  if (!zone) return 0
+  try {
+    const n = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+      .formatToParts(new Date(`${date}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value || ''
+    const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(n)
+    return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0
+  } catch { return 0 }
 }
 
 export function useRmpLegSlack(): Map<number, number> {
@@ -88,8 +103,9 @@ export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackM
   if (!seg || seg.mode === 'walking' || !(seg.duration > 0)) return seg
   const sec = seg.duration * (towing ? RMP_TOW_FACTOR : 1)
   const notes = [seg.noteText, towing ? 'towing' : null]
-  const short = slackMin != null && slackMin >= 0 ? Math.round(sec / 60) - slackMin : 0
-  if (short >= 5) notes.push(`⚠ ${hm(short * 60)} short of the next row`)
+  // Negative slack (the first row ends after the next one starts) is short by the drive and the overlap (Astra).
+  const short = slackMin != null ? Math.round(sec / 60) - slackMin : 0
+  if (short >= 5) notes.push(`⚠ ${hm(short * 60)} short`)
   if (!towing && short < 5) return seg
   const text = hm(sec)
   return { ...seg, durationText: text, drivingText: text, noteText: notes.filter(Boolean).join(' · ') }

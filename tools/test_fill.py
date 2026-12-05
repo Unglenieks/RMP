@@ -27,6 +27,8 @@ class Fake:
 
     def call(self, method, path, body=None, **_):
         if method == 'GET':
+            if path.endswith('/export.ics'):
+                return self.b.get('_ics', '')
             return self.b if path.endswith('/bundle') else [{'id': 1, 'title': 'Test'}]
         if method == 'PUT' and path.endswith('/time'):
             self.puts = getattr(self, 'puts', []) + [(path, body)]
@@ -255,8 +257,16 @@ b = {'places': [lodge], 'reservations': [], 'accommodations': [],
                'assignments': [stop('07:48', lodge, 'MTC 0 out'), stop('14:10', lodge, 'MTC 5 out')]}]}
 api = Fake(b)
 with contextlib.redirect_stdout(io.StringIO()):
-    rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-10-31', minutes=18, from_=None, until='13:00', match=None, dry_run=False))
+    rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-10-31', minutes=18, from_=None, until='13:00', match=None, dry_run=False, legs=None))
 check('shift --until moves only the leg before it', [p[1]['place_time'] for p in api.puts] == ['08:06'], api.puts)
+# --legs: each row by its original time, once (Panel FT3 R1, Astra: a 12:50 row moved twice by two shifts).
+b = {'places': [lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('12:50', lodge, 'Refuel crew leaves'), stop('14:10', lodge, 'MTC 5 out'), stop('19:00', lodge, 'MTC 9 out')]}]}
+api = Fake(b)
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-10-31', minutes=None, from_=None, until=None, match=None, dry_run=False, legs='+18 13:00 +16 18:00 +15'))
+check('shift --legs moves each row once by its leg', [p[1]['place_time'] for p in api.puts] == ['13:08', '14:26', '19:15'], api.puts)
 
 # Import, persisted: run cmd_import against a recording server and read back what it stored (Panel FT2 R5, Astra:
 # "a persisted import assertion"). A place-less row keeps its whole text and gets its people as the note's people;
@@ -378,6 +388,32 @@ check('check-in row has the stay\'s travelers', ci and ci[0].get('rmp_people') =
 lv = [x for x in api.added if 'Leave for Motel' in x['text']]
 check('drive row has its people', lv and lv[0].get('rmp_people') == [2, 3], lv)
 check('leg too short for the drive is reported', any('Lodge' in t and 'Shop' in t for t in res.get('too_tight', [])), res)
+
+# A trailer left on a lot is parked (Panel FT3 R1, Opus R1-2); hitching at the yard still tows.
+_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I)
+for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Arrive Sudbury, trailer in the back lot', 'Arrive Trois-Rivières; trailer by the light pole']:
+    check(f'parked: {phrase}', bool(_un.search(phrase)), phrase)
+check('hitching still tows', not _un.search('Hitch the trailer, crew departs towing') and bool(_tw.search('Hitch the trailer, crew departs towing')))
+
+# A dinner row for the refuel crew covers them only; the service crew still gets dinner, for its people (Sol, Astra).
+b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [{'id': 950, 'text': 'Dinner at Bataram refuel', 'time': '18:00', 'rmp_people': '[2]'}],
+               'assignments': [stop('08:00', service, 'Service open', who=(2, 3)), stop('21:00', service, 'Service closes', who=(2, 3)),
+                               stop('09:00', hq, 'Recce', who=(4,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': [stop('08:00', service, 'Service open', who=(2, 3))]}]}
+api, res = run(b, {})
+din = [x for x in api.added if x['text'].endswith(' Dinner')]
+check('dinner for those the dinner row does not cover', din and sorted(din[0].get('rmp_people') or []) == [3, 4], din)
+
+# Across a zone line the plan's time is real minutes (Panel FT3 R1, Sol): 08:00 Chicago to 09:20 Detroit is 20 min.
+_x, _y = stop('08:00', lodge, 'Leave the shop', who=(2,)), stop('09:20', shop, 'Arrive', who=(2,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261101T080000\r\nEND:VEVENT\r\n"
+             f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART;TZID=America/Detroit:20261101T092000\r\nEND:VEVENT\r\n",
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-01', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-02', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (2400, 40000)})
+check('cross-zone leg too tight is reported', any('leaves 20' in t for t in res.get('too_tight', [])), res.get('too_tight'))
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

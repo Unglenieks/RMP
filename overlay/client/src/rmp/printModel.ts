@@ -128,12 +128,14 @@ export function zoneShort(zone: string, date: string): string {
 
 /** Display names for participant/traveler lists: guests' own usernames are internal ids,
  *  so names come from the trip's member list. Everyone on the trip prints as "All Team". */
-export function nameResolver(members: Any[]): (list?: Any[]) => string {
+export function nameResolver(members: Any[], assigned?: Set<number>): (list?: Any[]) => string {
   const nameById = new Map<number, string>(members.map(m => [m.id, m.username]))
-  const guests = members.filter(m => m.is_guest).map(m => m.id)
+  // "All Team" is the crew: every guest, and every account that is on some row (the chief), never an admin or agent
+  // account that only set the plan up (Panel FT3 R1, Sol: two guests without the chief printed "All Team").
+  const team = members.filter(m => m.is_guest || (assigned ? assigned.has(m.id) : false)).map(m => m.id)
   return (list: Any[] = []) => {
     const ids = list.map(p => p.user_id ?? p.id)
-    if (guests.length > 1 && guests.every(g => ids.includes(g))) return 'All Team'
+    if (team.length > 1 && team.every(g => ids.includes(g))) return 'All Team'
     return ids.map(id => nameById.get(id) || '').filter(Boolean).join(', ')
   }
 }

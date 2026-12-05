@@ -4,6 +4,8 @@
 // the stage's place just needs its track: the organiser's GPX/KML (or a GeoJSON line) attached here or by
 // `rmp track`. Parsing stays in the browser; only the points are saved.
 import { useRef, useState } from 'react'
+import { apiClient } from '../api/client'
+import { useTripStore } from '../store/tripStore'
 
 type Pt = [number, number] | [number, number, number]
 type Any = Record<string, any>
@@ -91,7 +93,22 @@ export async function rmpTrackFileText(f: File): Promise<string | null> {
  *  stats would otherwise show tens of thousands of feet of climb (field test 4, F10). */
 export function rmpDropFlatElevation(pts: Pt[]): Pt[] {
   const eles = pts.map(p => p[2]).filter((e): e is number => e !== undefined)
-  return eles.length && eles.every(e => e === eles[0]) ? pts.map(p => [p[0], p[1]] as Pt) : pts
+  // Also a line whose altitude is mostly missing, written as 0 between real samples (the Charlevoix KMZ: 710 of 781
+  // points at 0 gave 50,000 ft of "climb"; Panel FT3 R1, Astra): an organiser's road line, not a profile.
+  const zeros = eles.filter(e => e === 0).length
+  const flat = eles.length > 0 && (eles.every(e => e === eles[0]) || (zeros > 0 && zeros < eles.length && zeros / eles.length > 0.2))
+  return flat ? pts.map(p => [p[0], p[1]] as Pt) : pts
+}
+
+/** What the server now holds for a place's line: read back after a write, so the sheet reports the outcome, not the
+ *  attempt (field test 4, B1; Panel FT3 R1, Astra: a failed phone replace said "saved"). */
+async function storedTrack(place: Any): Promise<string | null | undefined> {
+  const tripId = place?.trip_id ?? useTripStore.getState().trip?.id
+  if (tripId == null) return undefined
+  try {
+    const r = await apiClient.get(`/trips/${tripId}/places/${place.id}`)
+    return (r.data?.place?.route_geometry as string | null) ?? null
+  } catch { return undefined }
 }
 
 /** Length of a track in km (haversine). */
@@ -129,14 +146,12 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
     const parsed = text ? rmpParseTrack(text) : null
     if (!parsed) { setMsg(`No line found in ${f.name}. Use the organiser's GPX, KML or KMZ, or a GeoJSON line.`); return }
     const pts = rmpDropFlatElevation(parsed)
-    try {
-      const saved = await onUpdatePlace(place.id, { route_geometry: JSON.stringify(pts) })
-      // Say it worked only when the place now has the line (field test 4, B1: a silent no-op read as success).
-      if (saved && typeof saved === 'object' && 'route_geometry' in (saved as Any) && !(saved as Any).route_geometry) throw new Error('not stored')
-      setMsg(`${f.name}: ${pts.length} points, ${rmpTrackKm(pts).toFixed(1)} km (${(rmpTrackKm(pts) / 1.609344).toFixed(1)} mi), saved.`)
-    } catch {
-      setMsg(`${f.name} could not be saved to this venue. Try again; if it keeps failing, use rmp track.`)
-    }
+    const json = JSON.stringify(pts)
+    try { await onUpdatePlace(place.id, { route_geometry: json }) } catch { /* the read-back below decides */ }
+    const now = await storedTrack(place)
+    if (now === json) setMsg(`${f.name}: ${pts.length} points, ${rmpTrackKm(pts).toFixed(1)} km (${(rmpTrackKm(pts) / 1.609344).toFixed(1)} mi), saved.`)
+    else if (now === undefined) setMsg(`${f.name}: sent, but the server could not be reached to confirm. Check the map before relying on it.`)
+    else setMsg(`${f.name} was not saved; the venue still has ${now ? 'its previous line' : 'no line'}. Try again, or use rmp track.`)
   }
 
   return (
@@ -148,7 +163,11 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
         </span>
         <span className="ms-auto flex gap-2">
           <button type="button" className="underline" onClick={() => input.current?.click()}>{has ? 'Replace' : 'Attach GPX/KML/KMZ'}</button>
-          {has && <button type="button" className="underline" onClick={() => { void onUpdatePlace(place.id, { route_geometry: null }); setMsg('Track removed.') }}>Remove</button>}
+          {has && <button type="button" className="underline" onClick={() => { void (async () => {
+            try { await onUpdatePlace(place.id, { route_geometry: null }) } catch { /* the read-back decides */ }
+            const now = await storedTrack(place)
+            setMsg(now === null ? 'Track removed.' : now === undefined ? 'Sent; the server could not be reached to confirm.' : 'The track was not removed. Try again.')
+          })() }}>Remove</button>}
         </span>
       </div>
       {msg && <div className="mt-1 text-content-faint" role="status">{msg}</div>}

@@ -257,6 +257,8 @@ replace(EN + 'trip.ts', [
 ])
 # The dashboard lists only upcoming bookings; a past event's bookings are not "nothing booked".
 replace(EN + 'dashboard.ts', [("'dashboard.upcoming.empty': 'Nothing booked yet.'", "'dashboard.upcoming.empty': 'No upcoming bookings.'")])
+# The KML export is the venues for Google Earth or My Maps, not holiday places (Panel FT3 R1, Sol).
+replace(EN + 'dayplan.ts', [("'dayplan.kmlPlaces': 'Places for Google My Maps'", "'dayplan.kmlPlaces': 'Venues as KML (Google Earth, My Maps)'")])
 # Phone numbers: RRC works in North America.
 for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):
     replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])

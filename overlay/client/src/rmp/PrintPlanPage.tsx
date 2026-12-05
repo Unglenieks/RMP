@@ -11,7 +11,9 @@ import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
   isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneChange, zoneShort,
 } from './printModel'
-import { crossCheck, fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
+import { rmpTrackKm } from './stageTrack'
+import { rmpNotePeopleIds } from './notePeople'
+import { KM_PER_MI, L_PER_GAL, crossCheck, fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { useMemoState } from './memoState'
 import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
@@ -175,6 +177,16 @@ export default function PrintPlanPage() {
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const fuelIn = fuelInputs(kv)
   const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')
+  // The car summary in the plan's units, the other in brackets (Panel FT3 R1, Astra: page 4 led with gallons on a
+  // metric plan while the fuel table led with litres).
+  const vol = (g: number) => metric ? `${r1(g * L_PER_GAL)} L (${r1(g)} gal)` : `${r1(g)} gal (${r1(g * L_PER_GAL)} L)`
+  const dist = (mi: number) => metric ? `${(mi * KM_PER_MI).toFixed(1)} km` : `${mi.toFixed(1)} mi`
+  // A stage with the organiser's line attached says so on paper, with its length (Panel FT3 R1, Astra).
+  const trackNote = (p: { route_geometry?: string | null }) => {
+    if (!p.route_geometry) return ''
+    try { const km = rmpTrackKm(JSON.parse(p.route_geometry)); return `Stage line attached · ${metric ? `${km.toFixed(2)} km` : `${(km / KM_PER_MI).toFixed(2)} mi (${km.toFixed(2)} km)`}` } catch { return 'Stage line attached' }
+  }
+  const cons = (mpg: number) => mpg > 0 ? (metric ? `${r1(235.215 / mpg)} L/100 km (${r1(mpg)} mpg)` : `${r1(mpg)} mpg (${r1(235.215 / mpg)} L/100 km)`) : '—'
   const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
   // What the paper must say about the fuel plan: disagreeing totals, and Fuel-note lines it had to leave out.
   const fuelNotes = fuelPlan ? [
@@ -186,10 +198,16 @@ export default function PrintPlanPage() {
   const fuelGal = totalMi != null && mpg ? totalMi / mpg : null
   const myId = me?.id
   const myName = me?.username || ''
+  // Rows that name their people by id are filtered by id; only an older text tag falls back to the name.
   const keepRow = (r: { whoIds: number[]; who: string }) =>
-    !mine || r.whoIds.includes(myId as number) || !r.who || /all team/i.test(r.who) || (myName && r.who.includes(myName))
+    !mine || !r.who || /all team/i.test(r.who) || (r.whoIds.length ? r.whoIds.includes(myId as number) : !!(myName && r.who.includes(myName)))
   const dayDate = (dayId?: number | null) => (dayId != null ? model.dayById.get(dayId)?.date : null)
-  const who = nameResolver(members)
+  const assignedIds = new Set<number>()
+  for (const d of (b?.days || []) as Any[]) {
+    for (const a of d.assignments || []) for (const p of a.participants || []) assignedIds.add(p.user_id)
+    for (const n of d.notes_items || []) for (const id of rmpNotePeopleIds(n)) assignedIds.add(id)
+  }
+  const who = nameResolver(members, assignedIds)
   const W = (s: Any) => s?.temp_max != null
     ? `${cToF(s.temp_max)}° / ${cToF(s.temp_min)}°F`
     : s?.temp != null ? `${cToF(s.temp)}°F` : ''
@@ -223,7 +241,7 @@ export default function PrintPlanPage() {
         <table className="rmp-table">
           <thead><tr><th>Type</th><th>Place</th><th>Address</th><th>Phone</th><th>Notes</th></tr></thead>
           <tbody>{model.venues.map(p => (
-            <tr key={p.id}><td>{p.rmpType || ''}</td><td><b>{p.name}</b></td><td>{p.address}</td><td>{p.phone}</td><td>{placeNotes(p)}</td></tr>
+            <tr key={p.id}><td>{p.rmpType || ''}</td><td><b>{p.name}</b></td><td>{p.address}</td><td>{p.phone}</td><td>{placeNotes(p)}{trackNote(p) && <div className="rmp-sub">{trackNote(p)}</div>}</td></tr>
           ))}</tbody>
         </table>
 
@@ -240,11 +258,11 @@ export default function PrintPlanPage() {
           ? <>
               <table className="rmp-table rmp-kv"><tbody>
                 {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
-                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${r1(fuelIn.tank)} gal${kv['tank (l)'] ? ` (${kv['tank (l)']} L)` : ''}` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
+                <tr><td>Tank</td><td>{fuelIn.tank != null ? vol(fuelIn.tank) : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
                 <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
-                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg != null ? r1(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}{kv['stage l/100km'] ? ` (${kv['stage l/100km']} L/100km)` : ''}</td></tr>
-                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg != null ? r1(fuelIn.transitMpg) : confirm(kv['transit mpg'] ?? kv['mpg'])}{kv['transit l/100km'] ? ` (${kv['transit l/100km']} L/100km)` : ''}</td></tr>
-                {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{fuelIn.startGal} gal</td></tr>}
+                <tr><td>{metric ? 'Stage consumption' : 'Stage MPG'}</td><td>{fuelIn.stageMpg != null ? cons(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
+                <tr><td>{metric ? 'Transit consumption' : 'Transit MPG'}</td><td>{fuelIn.transitMpg != null ? cons(fuelIn.transitMpg) : confirm(kv['transit mpg'] ?? kv['mpg'])}</td></tr>
+                {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{vol(fuelIn.startGal)}</td></tr>}
                 {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{keyLabel(k)}</td><td>{v}</td></tr>)}
               </tbody></table>
               {fuelPlan.missing.length > 0
@@ -256,7 +274,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+                : <p className="rmp-lede"><b>{dist(fuelPlan.stageMiles + fuelPlan.transitMiles)}</b> ({dist(fuelPlan.stageMiles)} stage, {dist(fuelPlan.transitMiles)} transit) · <b>{vol(fuelPlan.burnGal)}</b> burned · add <b>{vol(fuelPlan.addGal)}</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
@@ -281,7 +299,7 @@ export default function PrintPlanPage() {
           <h2>Fuel plan</h2>
           <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} metric={metric} /></div>
           {/* Above the table, so it never spills onto a page of its own (Panel FT2 R2, Sol 6). */}
-          <p className="rmp-sub">Burn at {r1(fuelIn.stageMpg ?? 0)} mpg on stages and {r1(fuelIn.transitMpg ?? 0)} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
+          <p className="rmp-sub">Burn at {cons(fuelIn.stageMpg ?? 0)} on stages and {cons(fuelIn.transitMpg ?? 0)} on transits; each fuel stop adds what the next stretch needs plus the {vol(fuelPlan.reserveGal)} reserve, unless it says full or splash.</p>
           <FuelTable plan={fuelPlan} metric={metric} />
         </section>
       )}
@@ -351,12 +369,13 @@ export default function PrintPlanPage() {
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && model.zone && zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
+                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && (!model.zone || zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date)) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>
+              {/* In the table's foot, so it prints with the day's last rows, never alone on a page (Panel FT3 R1, Astra). */}
+              {rows.some(r => r.auto) && <tfoot><tr><td colSpan={4} className="rmp-sub">Grey rows are planning assumptions (⚙) added by RMP; confirm on the day.</td></tr></tfoot>}
             </table>
-            {rows.some(r => r.auto) && <p className="rmp-sub">Grey rows are planning assumptions (⚙) added by RMP; confirm on the day.</p>}
           </section>
         )
       })}

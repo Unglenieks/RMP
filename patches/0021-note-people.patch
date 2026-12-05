@@ -389,7 +389,7 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..6f2fc89 100644
+index df8b115..fdfc2be 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -1,4 +1,5 @@
@@ -415,7 +415,30 @@ index df8b115..6f2fc89 100644
    async verifyTripAccess(tripId: string, userId: number): Promise<Trip | undefined> {
      return await this.trips.findAccessible(tripId, userId);
    }
-@@ -437,9 +448,12 @@ export class ShareService {
+@@ -389,6 +400,14 @@ export class ShareService {
+         const placeIds = [...new Set(allAssignments.map((a) => a.place_id))];
+         const tagsByPlace = await this.queryHelpers.loadTagsByPlaceIds(placeIds, { compact: true });
+ 
++        // RMP: stage lines (places.route_geometry) for the shared map, drawn from what is stored: no routing request
++        // for an anonymous visitor (Panel FT3 R1, Astra).
++        const rmpTracks = new Map<number, string>();
++        try {
++          const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++            .execute('select id, route_geometry from places where trip_id = ? and route_geometry is not null', [Number(tripId)], 'all')) as { id: number; route_geometry: string }[];
++          for (const r of rows) rmpTracks.set(Number(r.id), r.route_geometry);
++        } catch { /* the line is an addition */ }
+         const byDay: Record<number, any[]> = {};
+         for (const a of allAssignments) {
+           if (!byDay[a.day_id]) byDay[a.day_id] = [];
+@@ -405,6 +424,7 @@ export class ShareService {
+             place: {
+               id: a.place_id,
+               name: a.place_name,
++              route_geometry: rmpTracks.get(Number(a.place_id)) ?? null,
+               description: a.place_description,
+               lat: a.lat,
+               lng: a.lng,
+@@ -437,9 +457,12 @@ export class ShareService {
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
@@ -429,7 +452,7 @@ index df8b115..6f2fc89 100644
          }
          dayNotes = notesByDay;
        }
-@@ -500,7 +514,15 @@ export class ShareService {
+@@ -500,7 +523,15 @@ export class ShareService {
            const n = rmpPublicName(tr.username);
            if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
          }
@@ -446,7 +469,7 @@ index df8b115..6f2fc89 100644
        }
      }
  
-@@ -574,7 +596,7 @@ export class ShareService {
+@@ -574,7 +605,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).

@@ -28,3 +28,10 @@ export function rmpNoteNames(raw: string | null | undefined, people: Map<number,
   try { ids = JSON.parse(raw || '[]'); } catch { ids = []; }
   return (Array.isArray(ids) ? ids : []).map((id) => people.get(Number(id))).filter((n): n is string => !!n);
 }
+
+/** A note's people as user ids, from its stored JSON list. */
+export function rmpNoteIds(raw: string | null | undefined): number[] {
+  let ids: unknown = [];
+  try { ids = JSON.parse(raw || '[]'); } catch { ids = []; }
+  return (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+}

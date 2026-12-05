@@ -23,7 +23,7 @@ const HIDDEN = new Set<string>([
   'admin:trek-api-mark',  // Admin → Services: TREK API wordmark and "Recommended default" pill (status and sources stay)
   'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
   // Field test 4 (Rallye de Charlevoix 2026): TREK leftovers a crew chief met.
-  'addon:budget', 'addon:tours',   // trip settings → Addons: their tabs are hidden, so their switches are too
+  'addon:budget', 'addon:tours', 'addon:roadtrip',   // trip settings → Addons: their tabs are hidden (road trip mode is not a rally tool), so their switches are too
   'settings:apps',                 // Account → "RMP app" App Store / Google Play cards (there is no RMP app)
   'settings:map_booking_labels', 'settings:map_always_show_routes', // flight/train route options; RMP books no transport
   'import:list',                   // "Google List" / shared-list import (file import KMZ/GPX/KML stays)

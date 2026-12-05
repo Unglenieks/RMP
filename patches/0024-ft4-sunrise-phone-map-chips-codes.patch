@@ -1,3 +1,25 @@
+diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
+index 87e0811..66b17fe 100644
+--- a/client/src/components/Planner/ReservationModal.tsx
++++ b/client/src/components/Planner/ReservationModal.tsx
+@@ -264,7 +264,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+               <CustomDatePicker
+                 value={startDate}
+                 onChange={setStartDate}
+-                min={tripDateRange.min}
++                // RMP: an entry, a permit or a registration is often booked weeks before the trip; the date the chief
++                // types is kept, not reverted (field test 4, B6). Days on the plan still come from the trip.
+                 max={tripDateRange.max}
+               />
+             </EditorField>
+@@ -278,7 +279,6 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+               <CustomDatePicker
+                 value={form.end_date}
+                 onChange={d => set('end_date', d || '')}
+-                min={tripDateRange.min}
+                 max={tripDateRange.max}
+               />
+             </EditorField>
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 index 7895963..b69d9c7 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx

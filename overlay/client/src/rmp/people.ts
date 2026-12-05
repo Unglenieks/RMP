@@ -6,6 +6,9 @@ import { apiClient } from '../api/client'
 
 type Any = Record<string, any>
 const cache = new Map<string, Map<number, string>>()
+// The crew of each trip: its owner and its guests (accounts like the admin/agent that set a plan up are not crew).
+const crewCache = new Map<string, Set<number>>()
+export const rmpCrew = (tripId: number | string | null | undefined): Set<number> => crewCache.get(String(tripId ?? '')) ?? new Set()
 const listeners = new Map<string, Set<() => void>>()
 
 // A guest renamed or a member added or removed anywhere in the app: every open name list of that trip reloads, so
@@ -31,6 +34,7 @@ export function useRmpPeople(tripId: number | string | null | undefined): Map<nu
     const load = () => apiClient.get(`/trips/${key}/members`).then(r => {
       const list: Any[] = [r.data?.owner, ...(r.data?.members || [])].filter(Boolean)
       const m = new Map<number, string>(list.map(u => [u.id, String(u.username || '')]))
+      crewCache.set(key, new Set([r.data?.owner?.id, ...(r.data?.members || []).filter((u: Any) => u.is_guest).map((u: Any) => u.id)].filter((x): x is number => x != null)))
       cache.set(key, m)
       if (live) setNames(m)
     }).catch(() => {})

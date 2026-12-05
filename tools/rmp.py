@@ -83,7 +83,7 @@ class Api:
             sys.exit('rmp: this account has two-factor sign-in; use an agent account without it')
         self.token = r.get('token')
 
-    def call(self, method: str, path: str, body=None, *, ok404=False, retry429=True, quiet401=False):
+    def call(self, method: str, path: str, body=None, *, ok404=False, retry429=True, quiet401=False, raw=False):
         url = self.base + '/api' + path
         data = None if body is None else json.dumps(body).encode()
         headers = {'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'User-Agent': UA}
@@ -94,6 +94,8 @@ class Api:
             try:
                 with self.op.open(req, timeout=60) as resp:
                     text = resp.read().decode()
+                    if raw:
+                        return text
                     return json.loads(text) if text else {}
             except urllib.error.HTTPError as e:
                 msg = e.read().decode()[:600]
@@ -364,6 +366,51 @@ def people_tags(b: dict, plan: dict | None = None) -> tuple[list, list]:
             else:
                 found.append((d['id'], n, text[:m.start()].rstrip(), sorted(set(ids))))
     return found, left
+
+
+def stop_zones(api, tid) -> dict[int, str]:
+    """Each timed stop's zone, as the server resolved it from the venue's coordinates for the calendar
+    (DTSTART;TZID=… on UID trek-assign-<id>): `fill` compares real minutes across a zone line with it (Panel FT3 R1,
+    Sol: 08:00 Chicago to 09:20 Detroit is 20 minutes, not 80). Empty when the export can't be read."""
+    try:
+        ics = api.call('GET', f'/trips/{tid}/export.ics', raw=True)
+    except SystemExit:
+        return {}
+    if not isinstance(ics, str):
+        return {}
+    ics = ics.replace('\r\n ', '').replace('\n ', '')
+    out = {}
+    for ev in ics.split('BEGIN:VEVENT')[1:]:
+        u = re.search(r'^UID:trek-assign-(\d+)@', ev, re.M)
+        z = re.search(r'^DTSTART;TZID=([^:\r\n]+):', ev, re.M)
+        if u and z:
+            out[int(u.group(1))] = z.group(1)
+    return out
+
+
+def zone_offset(zone: str | None, date: str | None) -> int:
+    """Minutes from UTC of a zone at noon on a date (0 when unknown)."""
+    if not zone or not date:
+        return 0
+    try:
+        import datetime as _dt
+        import zoneinfo
+        d = _dt.datetime.fromisoformat(f'{date}T12:00').replace(tzinfo=zoneinfo.ZoneInfo(zone))
+        return int(d.utcoffset().total_seconds() // 60)
+    except Exception:
+        return 0
+
+
+def plan_metric(car: str, fuel: str) -> bool:
+    """Same rule as the app's rmpPlanMetric (overlay rmp/fuel.ts): "Units: metric", or Car and Fuel notes in L and km."""
+    u = re.search(r'^\s*units?\s*:\s*(\w+)', car, re.I | re.M)
+    if u:
+        return bool(re.match(r'(metric|si|km|l)', u.group(1), re.I))
+    metric_keys = len(re.findall(r'\((l|km)\)|l/100\s*km|\bkm/l\b|^\s*[^:\n]*\b(litres?|liters?)\b[^:\n]*:', car, re.I | re.M))
+    imperial_keys = len(re.findall(r'\((gal|mi|miles)\)|\bmpg\b', car, re.I))
+    km_lines = len(re.findall(r'^\s*(stage|transit|ss|liaison)[^\n]*\d\s*km\b', fuel, re.I | re.M))
+    mi_lines = len(re.findall(r'^\s*(stage|transit|ss|liaison)[^\n]*,\s*~?\s*[\d.]+\s*(mi|miles)?\s*$', fuel, re.I | re.M))
+    return metric_keys + km_lines > imperial_keys + mi_lines
 
 
 def note_people(n: dict) -> set[int]:
@@ -756,8 +803,12 @@ def parse_track(text: str) -> list[list[float]]:
     if not best:
         raise SystemExit('rmp: no line with at least 2 points in that file')
     # A line drawn flat (every point at one elevation, often 0) has no elevation (field test 4, F10).
-    eles = {p[2] for p in best if len(p) > 2}
-    return [p[:2] for p in best] if len(eles) <= 1 else best
+    # So is one whose altitude is mostly missing, written as 0 between real samples (the Charlevoix KMZ: 710 of
+    # 781 points at 0; Panel FT3 R1, Astra). Same rule as the app's rmpDropFlatElevation.
+    eles = [p[2] for p in best if len(p) > 2]
+    zeros = sum(1 for e in eles if e == 0)
+    flat = bool(eles) and (len(set(eles)) <= 1 or (0 < zeros < len(eles) and zeros / len(eles) > 0.2))
+    return [p[:2] for p in best] if flat else best
 
 
 def track_file_text(path: pathlib.Path) -> str:
@@ -831,12 +882,22 @@ def cmd_track(api: Api, args) -> None:
         api.call('PUT', f"/trips/{t['id']}/places/{p['id']}", {'route_geometry': None})
         print(json.dumps({'venue': p['name'], 'track': None}, ensure_ascii=False))
         return
-    if args.file:
+    src = None
+    if getattr(args, 'from_venue', None):
+        # A line made by TREK's own Import file (a "Track Segment 1" venue) moves onto the stage venue; the import
+        # venue goes too when no row uses it (field test 4, F2; Panel FT3 R1, Sol and Opus).
+        cands = [x for x in b['places'] if x['id'] != p['id'] and x.get('route_geometry') and
+                 (str(x['id']) == args.from_venue or x['name'].lower() == args.from_venue.lower() or args.from_venue.lower() in x['name'].lower())]
+        if len(cands) != 1:
+            sys.exit(f"rmp track: {len(cands)} venues with a line match {args.from_venue!r}" + (': ' + '; '.join(x['name'] for x in cands) if cands else ''))
+        src = cands[0]
+        pts = json.loads(src['route_geometry'])
+    elif args.file:
         pts = track_points({'file': args.file})
     elif args.via:
         pts = track_points({'via': [[float(x) for x in v.split(',')] for v in args.via.split()]})
     else:
-        sys.exit('rmp track: give --file, --via or --clear')
+        sys.exit('rmp track: give --file, --via, --from-venue or --clear')
     km = track_km(pts)
     out = {'venue': p['name'], 'points': len(pts), 'km': round(km, 2), 'miles': round(km / 1.609344, 2)}
     notes = unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or []
@@ -853,6 +914,15 @@ def cmd_track(api: Api, args) -> None:
         if not q.get('route_geometry'):
             sys.exit(f"rmp track: the server did not store the track on {p['name']!r}")
         out['saved'] = True
+        if src is not None:
+            used = any(a.get('place_id') == src['id'] or (a.get('place') or {}).get('id') == src['id'] for d in b2['days'] for a in d.get('assignments', []))
+            if used:
+                out['source_kept'] = f"{src['name']} is on a row; remove it by hand if it's only the old track"
+            else:
+                api.call('DELETE', f"/trips/{t['id']}/places/{src['id']}")
+                out['source_removed'] = src['name']
+    elif src is not None:
+        out['would_move_from'] = src['name']
     print(json.dumps(out, ensure_ascii=False))
 
 
@@ -898,6 +968,13 @@ def cmd_fill(api: Api, args) -> None:
     wake_at: dict[int, int] = {}
     failures: list[str] = []
     tight: list[str] = []  # legs the plan doesn't leave time to drive
+    # A plan written in L and km (a Canadian event) gets its drive rows in km (Panel FT3 R1, Opus R1-4).
+    _notes = unwrap(api.call('GET', f'/trips/{tid}/collab/notes', ok404=True) or {}, 'notes') or []
+    _txt = lambda rx: next((str(n.get('content') or '') for n in _notes if re.match(rx, str(n.get('title') or ''), re.I)), '')
+    metric_plan = plan_metric(_txt(r'car\b'), _txt(r'fuel\b'))
+    zones = stop_zones(api, tid)
+    # Minutes to add to a wall-clock difference from x to y for the real time between them (zone change that day).
+    zshift = lambda x, y, date: zone_offset(zones.get(x.get('id')), date) - zone_offset(zones.get(y.get('id')), date)
     who_of: dict[tuple, set] = {}  # (day id, text) → the people a generated row is for (field test 4, B5)
     tow_carry: list = []
     for d in days:
@@ -957,15 +1034,28 @@ def cmd_fill(api: Api, args) -> None:
         team = set().union(*(r['who'] for r in rs))
         team_drives = [(s0, e0) for s0, e0, who in drives if not who or not team or who >= team]
         for meal in rules['meals']:
-            if has(rs, meal['match']):
-                continue
+            # A meal row for some of the crew (the refuel crew's dinner at Bataram) covers them only: the others still
+            # get theirs, for their people (Panel FT3 R1, Sol and Astra). A meal row with nobody on it covers everyone.
+            meal_rows = [r for r in rs if re.search(meal['match'], r['text'], re.I)]
+            meal_who: set = set()
+            if meal_rows:
+                if any(not r['who'] for r in meal_rows) or not team:
+                    continue
+                meal_who = team - set().union(*(r['who'] for r in meal_rows))
+                if not meal_who:
+                    continue
+
+            def add_meal(at_, text_):
+                plan[d['id']].append((at_, text_))
+                if meal_who:
+                    who_of[(d['id'], text_)] = meal_who
             at = mins(meal['time']) if meal.get('time') else wake_at[d['id']] + meal.get('after_wake', 30)
             if at is not None and not meal.get('time') and first_dep is not None and rally(at) > first_dep - 45:
                 # Breakfast after the wake-up but before the day's first departure, never after it.
-                plan[d['id']].append((max(rally(wake_at[d['id']]), first_dep - 30) % 1440, meal['text']))
+                add_meal(max(rally(wake_at[d['id']]), first_dep - 30) % 1440, meal['text'])
                 continue
             if at is not None and any(s0 < rally(at) < e0 for s0, e0 in team_drives):
-                plan[d['id']].append((at, meal.get('on_road_text', meal['text'] + ' on the road')))
+                add_meal(at, meal.get('on_road_text', meal['text'] + ' on the road'))
                 continue
             if at is not None:
                 # A meal moves to the nearest free slot in its window, or is left out: a rally day's rows (parc,
@@ -986,7 +1076,7 @@ def cmd_fill(api: Api, args) -> None:
                 at = slot % 1440
             if (min(span[0], rally(wake_at[d['id']])) if not meal.get('time') else span[0]) <= rally(at) <= \
                     (max(span[1], rally(mins(meal['time'])) + meal.get('window_minutes', 60)) if meal.get('time') and d['id'] != days[-1]['id'] else span[1]):
-                plan[d['id']].append((at, meal['text']))
+                add_meal(at, meal['text'])
         if rules['drive_legs']['enabled']:
             stops = [r for r in rs if r['kind'] == 'stop' and r['place'].get('lat') is not None]
             skip_from = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
@@ -1025,8 +1115,7 @@ def cmd_fill(api: Api, args) -> None:
                 if not x['who'] or not y['who'] or not (x['who'] & y['who']):
                     continue  # unknown or different people at each end: nobody we know drives this leg
                 between = [r for r in rs if rally(x['t']) <= rally(r['t']) <= rally(y['t']) and r is not y]
-                if any(skip_from.search(r['text']) for r in between):
-                    continue  # the plan already states a departure for this leg
+                stated = [r for r in between if skip_from.search(r['text'])]
                 try:
                     leg = drive(x['place'], y['place'])
                 except RoutingError as e:
@@ -1036,19 +1125,30 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 factor = rules['drive_legs'].get('tow_factor', 1.0) if towing_at(rally(x['t']), x['who'] & y['who']) else 1.0
                 minutes = round(leg[0] * factor / 60)
-                leave = rally(y['t']) - minutes - rules['drive_legs']['buffer_minutes']
+                if stated:
+                    # The plan already states a departure for this leg: no ⚙ row, but the drive must still fit between
+                    # that departure and the arrival (Panel FT3 R1, Astra: "Depart 17:00", arrive 17:30, 90 min drive).
+                    room = rally(y['t']) - rally(stated[-1]['t']) + zshift(x, y, d.get('date'))
+                    if minutes > room:
+                        tight.append(f"{d.get('date')} {hhmm(stated[-1]['t'])} {stated[-1]['text'][:40]!r} → {hhmm(y['t'])} "
+                                     f"{y['place'].get('name', '')}: the drive takes {minutes} min{' towing' if factor != 1.0 else ''}, "
+                                     f"the plan leaves {room}")
+                    continue
+                # On the departure's clock: arriving 09:20 Eastern after 40 min means leaving 07:40 Central.
+                leave = rally(y['t']) - minutes - rules['drive_legs']['buffer_minutes'] + zshift(x, y, d.get('date'))
                 start = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
                 if leave <= start:
                     # No room before the next stop. When even the drive alone doesn't fit, the plan can't be driven
                     # as written: say so (field test 4, F1).
-                    room = rally(y['t']) - start
+                    room = rally(y['t']) - start + zshift(x, y, d.get('date'))
                     if minutes > room:
                         tight.append(f"{d.get('date')} {hhmm(x['t'])} {x['place'].get('name', '')} → {hhmm(y['t'])} "
                                      f"{y['place'].get('name', '')}: the drive takes {minutes} min{' towing' if factor != 1.0 else ''}, "
                                      f"the plan leaves {room}")
                     continue
-                text = rules['drive_legs']['text'].format(
-                    to=y['place'].get('name', ''), minutes=minutes, miles=f'{leg[1] / 1609.34:.0f}') + (' · towing' if factor != 1.0 else '')
+                fmt = rules['drive_legs'].get('text_metric') if metric_plan and rules['drive_legs'].get('text_metric') else rules['drive_legs']['text']
+                text = fmt.format(to=y['place'].get('name', ''), minutes=minutes, miles=f'{leg[1] / 1609.34:.0f}',
+                                  km=f'{leg[1] / 1000:.0f}') + (' · towing' if factor != 1.0 else '')
                 plan[d['id']].append((leave % 1440, text))
                 who_of[(d['id'], text)] = x['who'] & y['who']
     for i, d in enumerate(days):
@@ -1061,9 +1161,9 @@ def cmd_fill(api: Api, args) -> None:
         text = rules['bed']['text']
         if bed_r <= last:
             bed_r = last + rules['bed']['after_last_minutes']
-            # Later than the rule wants: say how much sleep is left, not the rule (field test 4, B5).
-            left = wake_at[days[i + 1]['id']] + 1440 - bed_r
-            text = f"Bed ({left // 60} h {left % 60:02d} before next wake)"
+            # Later than the rule wants: say when they are up, not the rule (field test 4, B5). Not a count of hours:
+            # across a clock change the night is an hour longer or shorter (Panel FT3 R1, Astra).
+            text = f"Bed (up at {hhmm(wake_at[days[i + 1]['id']])})"
         plan[d['id']].append((bed_r % 1440, text))
     if rules['bookings']['enabled']:
         day_by_id = {d['id']: d for d in days}
@@ -1213,6 +1313,10 @@ def misfiled_bookings(b: dict) -> list[dict]:
         r['_rally_day'] = rally_day_of(rt, id_of)
         et = str(r.get('reservation_end_time') or '')
         r['_rally_end_day'] = rally_day_of(et, id_of) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', et[:10]) else None
+        # A booking dated before or after the trip (an entry paid weeks ahead) has no day of its own to be filed
+        # under: it keeps its date and isn't a wrong-day booking (Panel FT3 R1, Sol).
+        if r['_rally_day'] is None:
+            continue
         start_bad = r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None
         end_bad = r['_rally_end_day'] is not None and r.get('end_day_id') is not None and r['end_day_id'] != r['_rally_end_day']
         if start_bad or end_bad:
@@ -1310,25 +1414,44 @@ def cmd_shift(api: Api, args) -> None:
     until = rally(mins(args.until)) if getattr(args, 'until', None) else None
     match = re.compile(args.match, re.I) if args.match else None
     moved = []
+    # --legs "+18 13:00 +16 18:00 +15": each leg's offset, the leg chosen by the row's ORIGINAL time, all in one pass,
+    # so a row is never moved twice by consecutive shifts (Panel FT3 R1, Astra).
+    legs = None
+    if getattr(args, 'legs', None):
+        tok = args.legs.split()
+        if len(tok) % 2 == 0 or not all(re.fullmatch(r'[+-]?\d+', x) for x in tok[::2]) or not all(mins(x) is not None for x in tok[1::2]):
+            sys.exit('rmp shift: --legs is "OFFSET HH:MM OFFSET HH:MM … OFFSET", e.g. "+18 13:00 +16 18:00 +15"')
+        legs = ([int(x) for x in tok[::2]], [rally(mins(x)) for x in tok[1::2]])
+    elif args.minutes is None:
+        sys.exit('rmp shift: give MINUTES or --legs')
+
+    def offset(t0, text):
+        if t0 is None or str(text).startswith(AUTO):
+            return None
+        if start is not None and rally(t0) < start:
+            return None
+        if until is not None and rally(t0) >= until:
+            return None
+        if match and not match.search(str(text)):
+            return None
+        if legs:
+            return legs[0][sum(1 for bnd in legs[1] if rally(t0) >= bnd)]
+        return args.minutes
 
     def pick(t0, text):
-        if t0 is None or str(text).startswith(AUTO):
-            return False
-        if start is not None and rally(t0) < start:
-            return False
-        if until is not None and rally(t0) >= until:
-            return False
-        return not match or bool(match.search(str(text)))
+        return offset(t0, text) is not None
     # A shift must keep each row on its rally day: 03:55 + 10 is 04:05, the next morning's day (Panel FT2 R4, Astra).
     # Checked for every row before anything is written; one that would cross 04:00 stops the whole shift.
     crossing = []
     for a in day.get('assignments', []):
         for tt in (mins(a.get('assignment_time')), mins(a.get('assignment_end_time'))):
-            if tt is not None and pick(mins(a.get('assignment_time')), a.get('notes') or (a.get('place') or {}).get('name', '')) and rally(tt) + args.minutes != rally((tt + args.minutes) % 1440):
+            m = offset(mins(a.get('assignment_time')), a.get('notes') or (a.get('place') or {}).get('name', ''))
+            if tt is not None and m is not None and rally(tt) + m != rally((tt + m) % 1440):
                 crossing.append(f"{hhmm(tt)} {str(a.get('notes') or '')[:40]}")
     for n in day.get('notes_items', []):
         tt = mins(n.get('time'))
-        if pick(tt, n.get('text')) and rally(tt) + args.minutes != rally((tt + args.minutes) % 1440):
+        m = offset(tt, n.get('text'))
+        if m is not None and rally(tt) + m != rally((tt + m) % 1440):
             crossing.append(f"{hhmm(tt)} {str(n.get('text') or '')[:40]}")
     if crossing:
         sys.exit('rmp shift: these rows would cross 04:00 into another rally day; nothing was changed: ' + '; '.join(crossing)
@@ -1336,21 +1459,23 @@ def cmd_shift(api: Api, args) -> None:
     for a in day.get('assignments', []):
         t0, e0 = mins(a.get('assignment_time')), mins(a.get('assignment_end_time'))
         text = a.get('notes') or (a.get('place') or {}).get('name', '')
-        if pick(t0, text):
-            body = {'place_time': hhmm(t0 + args.minutes), 'end_time': hhmm(e0 + args.minutes) if e0 is not None else None}
+        m = offset(t0, text)
+        if m is not None:
+            body = {'place_time': hhmm(t0 + m), 'end_time': hhmm(e0 + m) if e0 is not None else None}
             moved.append((hhmm(t0), body['place_time'], text[:60]))
             if not args.dry_run:
                 api.call('PUT', f"/trips/{t['id']}/assignments/{a['id']}/time", body)
     for n in day.get('notes_items', []):
         t0 = mins(n.get('time'))
-        if pick(t0, n.get('text')):
-            new = re.sub(r'^\s*\d{1,2}:\d{2}', hhmm(t0 + args.minutes), n['time'], count=1)
-            moved.append((hhmm(t0), hhmm(t0 + args.minutes), str(n.get('text'))[:60]))
+        m = offset(t0, n.get('text'))
+        if m is not None:
+            new = re.sub(r'^\s*\d{1,2}:\d{2}', hhmm(t0 + m), n['time'], count=1)
+            moved.append((hhmm(t0), hhmm(t0 + m), str(n.get('text'))[:60]))
             if not args.dry_run:
                 api.call('PUT', f"/trips/{t['id']}/days/{day['id']}/notes/{n['id']}", {'text': n['text'], 'time': new})
     for old, new, text in sorted(moved, key=lambda m: rally(mins(m[0]))):
         print(f'  {old} → {new}  {text}')
-    print(json.dumps({'trip_id': t['id'], 'date': args.date, 'minutes': args.minutes, 'moved': len(moved),
+    print(json.dumps({'trip_id': t['id'], 'date': args.date, 'minutes': args.minutes if not legs else args.legs, 'moved': len(moved),
                       'dry_run': bool(args.dry_run)}, ensure_ascii=False))
 
 
@@ -1368,7 +1493,8 @@ def main() -> None:
     s.add_argument('--side-trips', action='store_true', help="take side trips (a stop sharing no one with its neighbours) off the day's route; use on the first fill, a chief's later choice is kept by leaving it off")
     s = sub.add_parser('share'); s.add_argument('trip'); s.add_argument('--brief', action='store_true', help='also share the crew brief: contacts, car, fuel plan, people per row')
     s = sub.add_parser('shift'); s.add_argument('trip'); s.add_argument('date', help='YYYY-MM-DD')
-    s.add_argument('minutes', type=int, help='+10 for a car that starts 10 minutes after the first car')
+    s.add_argument('minutes', type=int, nargs='?', help='+10 for a car that starts 10 minutes after the first car')
+    s.add_argument('--legs', help='one offset per leg, split at restart times: "+18 13:00 +16 18:00 +15" (rows picked by their original time)')
     s.add_argument('--from', dest='from_', help='only rows at or after HH:MM (rally-day order)')
     s.add_argument('--until', help='only rows before HH:MM (rally-day order): one leg of a rally that re-seeds at restarts')
     s.add_argument('--match', help='only rows whose text matches this pattern, e.g. "MTC|TC|SS|Service"')
@@ -1377,6 +1503,7 @@ def main() -> None:
     s = sub.add_parser('track', help="a stage venue's own line on the map: the organiser's GPX/KML, or a road line through points")
     s.add_argument('trip'); s.add_argument('venue'); g = s.add_mutually_exclusive_group()
     g.add_argument('--file'); g.add_argument('--via', help='"lat,lng lat,lng …": start, via points, finish'); g.add_argument('--clear', action='store_true')
+    g.add_argument('--from-venue', dest='from_venue', help="move the line of a venue made by the app's Import file (its name, or its id when several share a name) onto this stage; that venue is removed when no row uses it")
     s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day, move legacy day notes into rows, turn "[…]" people tags into row people')
     s.add_argument('--plan', help="the event's plan JSON: resolves its group names (\"Tow crew\") in people tags")

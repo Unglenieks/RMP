@@ -2,7 +2,8 @@
 // "[Tow crew]" tag in its text, which could not follow a roster change, filter "Only my rows" or reach the share
 // page and calendar as people (Panel FT2 F5). Notes now keep their people as user ids (day_notes.rmp_people), picked
 // here like a row's participants; the text tag stays readable for old notes until `rmp check --fix` converts it.
-import { rmpPersonName, useRmpPeople } from './people'
+import { rmpCrew, rmpPersonName, useRmpPeople } from './people'
+import { useTripStore } from '../store/tripStore'
 
 type Any = Record<string, any>
 
@@ -29,7 +30,14 @@ export function RmpNotePeoplePicker({ tripId, value, onChange, label, chipClass 
   chipClass?: string
 }) {
   const names = useRmpPeople(tripId)
-  const people = [...names.entries()].map(([id, n]) => ({ id, name: rmpPersonName({ user_id: id, username: n }, names) })).filter(p => p.name)
+  const assignments = useTripStore(s => s.assignments)
+  // The crew, plus anyone already on a row or on this note: an admin or agent account that only set the plan up is
+  // not offered (Panel FT3 R1, Sol and Astra).
+  const crew = new Set(rmpCrew(tripId))
+  for (const list of Object.values(assignments || {}) as Any[][]) for (const a of list || []) for (const p of a.participants || []) crew.add(p.user_id)
+  for (const id of value) crew.add(id)
+  const people = [...names.entries()].filter(([id]) => !crew.size || crew.has(id))
+    .map(([id, n]) => ({ id, name: rmpPersonName({ user_id: id, username: n }, names) })).filter(p => p.name)
   if (!people.length) return null
   const on = new Set(value)
   return (
