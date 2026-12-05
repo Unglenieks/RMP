@@ -9,6 +9,7 @@
     rmp handover TRIP EMAIL             make a crew chief's account the car plan's owner (adds them as a member first)
     rmp share TRIP [--brief]            create the read-only share link and calendar feed, print both URLs;
                                         --brief adds the crew brief (contacts, fuel plan, who is on each row)
+    rmp shift TRIP DATE MINUTES [--from HH:MM] [--match RE] [--dry-run]  move a car's controls by its start offset
     rmp check TRIP [--fix]              print a one-screen summary; report (and with --fix repair) bookings filed on the wrong day
     rmp set-password --new-file F       change this account's password (the first admin must)
     rmp validate PLAN.json              check a plan JSON offline
@@ -934,6 +935,47 @@ def cmd_check(api: Api, args) -> None:
               f" but filed under another day (rmp check --fix)")
 
 
+# ── shift ───────────────────────────────────────────────────────────────────────
+def cmd_shift(api: Api, args) -> None:
+    """Move a car's controls by its start offset: event plans carry first-car times, car 717 starts 10 minutes
+    later. Shifts the rows of one day (from --from on, and/or those matching --match) by N minutes; ⚙ rows are
+    left to `fill` (re-run it after). Prints what moved; --dry-run changes nothing (field test 3, F2)."""
+    t = find_trip(api, args.trip)
+    b = api.call('GET', f"/trips/{t['id']}/bundle")
+    day = next((d for d in b['days'] if d.get('date') == args.date), None)
+    if not day:
+        sys.exit(f'rmp shift: no day {args.date} in {t["title"]}')
+    start = rally(mins(args.from_)) if args.from_ else None
+    match = re.compile(args.match, re.I) if args.match else None
+    moved = []
+
+    def pick(t0, text):
+        if t0 is None or str(text).startswith(AUTO):
+            return False
+        if start is not None and rally(t0) < start:
+            return False
+        return not match or bool(match.search(str(text)))
+    for a in day.get('assignments', []):
+        t0, e0 = mins(a.get('assignment_time')), mins(a.get('assignment_end_time'))
+        text = a.get('notes') or (a.get('place') or {}).get('name', '')
+        if pick(t0, text):
+            body = {'place_time': hhmm(t0 + args.minutes), 'end_time': hhmm(e0 + args.minutes) if e0 is not None else None}
+            moved.append((hhmm(t0), body['place_time'], text[:60]))
+            if not args.dry_run:
+                api.call('PUT', f"/trips/{t['id']}/assignments/{a['id']}/time", body)
+    for n in day.get('notes_items', []):
+        t0 = mins(n.get('time'))
+        if pick(t0, n.get('text')):
+            new = re.sub(r'^\s*\d{1,2}:\d{2}', hhmm(t0 + args.minutes), n['time'], count=1)
+            moved.append((hhmm(t0), hhmm(t0 + args.minutes), str(n.get('text'))[:60]))
+            if not args.dry_run:
+                api.call('PUT', f"/trips/{t['id']}/days/{day['id']}/notes/{n['id']}", {'text': n['text'], 'time': new})
+    for old, new, text in sorted(moved, key=lambda m: rally(mins(m[0]))):
+        print(f'  {old} → {new}  {text}')
+    print(json.dumps({'trip_id': t['id'], 'date': args.date, 'minutes': args.minutes, 'moved': len(moved),
+                      'dry_run': bool(args.dry_run)}, ensure_ascii=False))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(prog='rmp', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -945,6 +987,11 @@ def main() -> None:
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
     s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
     s = sub.add_parser('share'); s.add_argument('trip'); s.add_argument('--brief', action='store_true', help='also share the crew brief: contacts, car, fuel plan, people per row')
+    s = sub.add_parser('shift'); s.add_argument('trip'); s.add_argument('date', help='YYYY-MM-DD')
+    s.add_argument('minutes', type=int, help='+10 for a car that starts 10 minutes after the first car')
+    s.add_argument('--from', dest='from_', help='only rows at or after HH:MM (rally-day order)')
+    s.add_argument('--match', help='only rows whose text matches this pattern, e.g. "MTC|TC|SS|Service"')
+    s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser('set-password'); s.add_argument('--new-file', required=True)
     s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day')
     s = sub.add_parser('validate', help='check a plan JSON without an instance'); s.add_argument('plan')
@@ -956,7 +1003,7 @@ def main() -> None:
     api = Api()
     api.login()
     {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
-     'share': cmd_share, 'check': cmd_check, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
+     'share': cmd_share, 'shift': cmd_shift, 'check': cmd_check, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
 
 
 if __name__ == '__main__':

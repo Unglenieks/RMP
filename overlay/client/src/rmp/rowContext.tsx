@@ -85,3 +85,28 @@ export function RmpVenueFold({ folded, name, children }: { folded: boolean; name
     </div>
   )
 }
+
+/** Desktop: the same row-first block at the top of TREK's place dialog when it was opened on a row
+ *  (field test 3, F1: the row's text sat under an "Only day 4" tab below the venue's name, address and photo). */
+export function RmpDeskRowHead({ day, rowsHere, note, onNote, fieldClass, children }: {
+  day: Any | null | undefined
+  rowsHere: number
+  note: string
+  onNote: (v: string) => void
+  fieldClass: string
+  children: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-[14px] border border-edge-faint bg-surface-secondary p-3" data-rmp-row-head>
+      <div className="text-[10.5px] font-bold uppercase tracking-[.08em] text-content-faint">
+        Editing one row · {dayShort(day)}{rowsHere > 1 ? ` · this venue has ${rowsHere} rows that day` : ''}
+      </div>
+      <label className="text-[10.5px] font-bold uppercase tracking-[.08em] text-content-faint" htmlFor="rmp-desk-row-text">Row text</label>
+      <textarea id="rmp-desk-row-text" rows={2} value={note} onChange={e => onNote(e.target.value)} className={fieldClass} autoFocus />
+      {children}
+      <div className="mt-1 border-t border-edge-faint pt-2 text-[11px] text-content-faint">
+        Below: the venue itself. Changing its name, place or details changes every row there.
+      </div>
+    </div>
+  )
+}

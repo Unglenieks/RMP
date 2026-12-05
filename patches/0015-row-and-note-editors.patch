@@ -75,6 +75,62 @@ index efc3ef4..99420ed 100644
              </div>
            )}
          </div>
+diff --git a/client/src/components/Planner/PlaceFormModal.tsx b/client/src/components/Planner/PlaceFormModal.tsx
+index 83987e5..c0dc967 100644
+--- a/client/src/components/Planner/PlaceFormModal.tsx
++++ b/client/src/components/Planner/PlaceFormModal.tsx
+@@ -47,6 +47,7 @@ import { SoftPill, tintOf } from './planParts'
+ import { TimeSection } from './PlaceFormTimeSection'
+ import { HeaderPills } from './PlaceFormHeaderPills'
+ import { PlaceRefreshPill } from './PlaceRefreshPill'
++import { RmpDeskRowHead } from '../../rmp/rowContext'
+ import { usePlaceRefresh } from './usePlaceRefresh'
+ 
+ // The submit payload mirrors the form, but lat/lng are parsed to numbers and
+@@ -409,6 +410,7 @@ function usePlaceFormModal(props: PlaceFormModalProps) {
+     assignmentId,
+     dayAssignments,
+     dayNumber: dayNumberOf(assignmentId, dayAssignments, tripDays),
++    tripDays, // RMP: the row head names its day
+     isMobile,
+     collectionsEnabled,
+     form,
+@@ -613,6 +615,17 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+       header={header}
+       footer={footer}
+     >
++      {/* RMP: opened on a row, the row's text and times come first (rmp/rowContext.tsx). */}
++      {!!(place && S.assignmentId) && (
++        <div className="mb-3">
++          <RmpDeskRowHead day={S.tripDays.find(d => d.id === S.dayAssignments.find(a => a.id === S.assignmentId)?.day_id)}
++            rowsHere={S.dayAssignments.filter(a => a.day_id === S.dayAssignments.find(x => x.id === S.assignmentId)?.day_id && a.place?.id === place.id).length}
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={INPUT}>
++            <TimeSection form={form} handleChange={handleChange} assignmentId={S.assignmentId} dayAssignments={S.dayAssignments}
++              hasTimeError={hasTimeError} endIsLeave={!!props.roadtripActive} tour={props.tour} t={t} />
++          </RmpDeskRowHead>
++        </div>
++      )}
+       <div className={inRow ? ROW : STACK}>
+         {showDetails && (
+           <PlaceDetailsColumn
+@@ -808,7 +821,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+               is in context (itinerary edit, or a single-assignment pool edit). Hidden
+               when creating, and for unassigned or multi-day pool edits where a single
+               time is ambiguous and would not persist. */}
+-          {!!(place && S.assignmentId) && (
++          {false && !!(place && S.assignmentId) && ( /* RMP: at the top */
+             <div className={PANEL}>
+               <TimeSection
+                 form={form}
+@@ -829,7 +842,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+             fieldId={fieldId}
+             description={form.description}
+             notes={form.notes}
+-            dayNotes={place && S.assignmentId ? (form.assignment_notes ?? "") : null}
++            dayNotes={null /* RMP: the row text is at the top */}
+             dayNumber={S.dayNumber}
+             onChange={(field, value) => handleChange(field, value)}
+             t={t}
 diff --git a/client/src/components/Planner/PlaceInspector.tsx b/client/src/components/Planner/PlaceInspector.tsx
 index 4da917f..679523e 100644
 --- a/client/src/components/Planner/PlaceInspector.tsx
