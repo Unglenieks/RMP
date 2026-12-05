@@ -65,6 +65,19 @@ a.call('POST', f"/trips/{sys.argv[1]}/days/{fri['id']}/notes", {'text': 'Smoke: 
 PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -A2 'SUMMARY:Smoke: call the shop (CT)' <<<"$ics" >/dev/null && grep -q 'DTSTART;TZID=America/Chicago:20260206T200000' <<<"$ics" || fail "zone written in a note (CT) not used by the calendar feed"
+# bookings: a zone written in the booking wins over its place; a 00:30 booking belongs to the night before
+python3 - "$c1" <<'PY' || fail "could not add the zone and night bookings"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login(); t = sys.argv[1]; b = a.call('GET', f'/trips/{t}/bundle')
+fri = next(d for d in b['days'] if d['date'] == '2026-02-06'); pid = b['places'][0]['id']
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke call 08:30 (CT)', 'type': 'other', 'place_id': pid, 'reservation_time': '2026-02-06T08:30'})
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night tow', 'type': 'other', 'day_id': fri['id'], 'reservation_time': '2026-02-07T00:30', 'reservation_end_time': '2026-02-07T01:15'})
+bad = rmp.misfiled_bookings(a.call('GET', f'/trips/{t}/bundle'))
+assert not bad, [r['title'] for r in bad]
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -q 'DTSTART;TZID=America/Chicago:20260206T083000' <<<"$ics" || fail "zone written in a booking (CT) lost to its place"
 # hidden features keep their API: Transports is only a hidden tab, its reservations API must still answer
 python3 - "$c1" <<'PY' || fail "reservations API (hidden Transports tab) does not answer"
 import os, sys, pathlib

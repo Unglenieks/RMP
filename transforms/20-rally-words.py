@@ -42,6 +42,8 @@ replace(EN + 'dashboard.ts', [
     ("'dashboard.hero.travelers.one': '{count} traveler'", "'dashboard.hero.travelers.one': '{count} person'"),
     ("'dashboard.hero.destinations': '{count} destinations'", "'dashboard.hero.destinations': '{count} venues'"),
     ("'dashboard.hero.destinations.one': '{count} destination'", "'dashboard.hero.destinations.one': '{count} venue'"),
+    ("'dashboard.places': 'Places'", "'dashboard.places': 'Venues'"),
+    ("'dashboard.mobile.places': 'Places'", "'dashboard.mobile.places': 'Venues'"),
 ])
 replace(EN + 'reservations.ts', [
     ("'reservations.type.tour': 'Guided tour'", "'reservations.type.tour': 'Entry, permits & tickets'"),
@@ -86,6 +88,8 @@ replace(EN + 'mobileTrip.ts', [
 ])
 # Share page: RRC's page for crew and clients. The source link (AGPL §13) stays; TREK's credit lives in About.
 replace(EN + 'shared.ts', [
+    ("'shared.places': 'places'", "'shared.places': 'venues'"),
+    ("'shared.places.one': 'place'", "'shared.places.one': 'venue'"),
     ("'shared.footerTagline': 'The travel planner you host yourself. Open source.'",
      "'shared.footerTagline': 'Radix Racing Collective movement plan. Source code (AGPL):'"),
 ])

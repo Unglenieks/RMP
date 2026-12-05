@@ -606,8 +606,11 @@ def cmd_fill(api: Api, args) -> None:
             skip_from = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
             comp_text = re.compile(rules['drive_legs'].get('skip_text', r'$^'), re.I)
             comp_cats = {c.lower() for c in rules['drive_legs'].get('skip_categories', [])}
-            towing = bool(re.search(rules['drive_legs'].get('tow_match', r'$^'), ' '.join(r['text'] for r in rs), re.I))
-            factor = rules['drive_legs'].get('tow_factor', 1.0) if towing else 1.0
+            # Towing lasts from the first tow row to the row where the trailer is dropped (else the day's end).
+            tow_re = re.compile(rules['drive_legs'].get('tow_match', r'$^'), re.I)
+            untow_re = re.compile(rules['drive_legs'].get('untow_match', r'$^'), re.I)
+            tow_from = next((rally(r['t']) for r in rs if tow_re.search(r['text'])), None)
+            tow_to = next((rally(r['t']) for r in rs if tow_from is not None and rally(r['t']) > tow_from and untow_re.search(r['text'])), 10 ** 6)
 
             def competitive(r) -> bool:
                 cat = str(r['place'].get('category_name') or (r['place'].get('category') or {}).get('name') or '').lower()
@@ -629,6 +632,7 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
                     continue
+                factor = rules['drive_legs'].get('tow_factor', 1.0) if tow_from is not None and tow_from <= rally(x['t']) < tow_to else 1.0
                 minutes = round(leg[0] * factor / 60)
                 leave = rally(y['t']) - minutes - rules['drive_legs']['buffer_minutes']
                 start = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
@@ -706,14 +710,29 @@ def misfiled_bookings(b: dict) -> list[dict]:
     """Dated bookings (not stays) whose day isn't their date: TREK's booking form used to file a new booking under
     the day selected in the planner instead of its own date."""
     date_of = {d['id']: d.get('date') for d in b.get('days', [])}
+    id_of = {d.get('date'): d['id'] for d in b.get('days', [])}
     out = []
     for r in b.get('reservations', []):
-        when = str(r.get('reservation_time') or '')[:10]
+        rt = str(r.get('reservation_time') or '')
+        when = rt[:10]
         if r.get('accommodation_id') is not None or r.get('type') == 'hotel' or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', when):
             continue
-        if r.get('day_id') is not None and date_of.get(r['day_id']) not in (None, when):
+        r['_rally_day'] = rally_day_of(rt, id_of)
+        if r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None:
             out.append(r)
     return out
+
+
+def rally_day_of(rt: str, id_of: dict) -> int | None:
+    """The day a dated booking belongs to: its date, or the date before when timed 00:00-03:59 (a rally night)."""
+    import datetime as _dt
+    when = rt[:10]
+    t = mins(rt[11:16]) if len(rt) >= 16 else None
+    if t is not None and t < CUTOFF:
+        prev = (_dt.date.fromisoformat(when) - _dt.timedelta(days=1)).isoformat()
+        if prev in id_of:
+            return id_of[prev]
+    return id_of.get(when)
 
 
 def cmd_check(api: Api, args) -> None:
@@ -725,7 +744,7 @@ def cmd_check(api: Api, args) -> None:
             # Re-saving the times without a day lets the server file it under its own date (and end date).
             api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}",
                      {'reservation_time': r['reservation_time'], 'reservation_end_time': r.get('reservation_end_time'),
-                      'day_id': None})
+                      'day_id': r['_rally_day']})
         b = api.call('GET', f"/trips/{t['id']}/bundle")
         print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
         bad = misfiled_bookings(b)

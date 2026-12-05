@@ -44,13 +44,15 @@ export function rallyClock(time: string | null | undefined): number | null {
  * ("UA 1823 ORD → SEA 08:30 (CT)", "Dinner at home 19:30 · Eastern time"). An explicit tag
  * wins over any guess; an IANA name ("America/Chicago") is taken as written.
  */
+// An abbreviation counts only in brackets or right after a clock ("(CT)", "08:30 CT"): bare "MT tires",
+// BC's "PST" sales tax or "ET Motorsport" are not zones. The names ("Central time") count anywhere.
+const abbr = (codes: string) => new RegExp(`\\((?:${codes})\\)|\\d{1,2}:\\d{2}\\s*(?:${codes})\\b`)
 const ZONE_TAGS: [RegExp, RegExp, string][] = [
-  // [abbreviation (case-sensitive: "Mt Baker" is not a zone), name (any case), zone]
-  [/\b(?:ET|EST|EDT)\b/, /\beastern time\b|\(eastern\)/i, 'America/New_York'],
-  [/\b(?:CT|CST|CDT)\b/, /\bcentral time\b|\(central\)/i, 'America/Chicago'],
-  [/\b(?:MT|MST|MDT)\b/, /\bmountain time\b|\(mountain\)/i, 'America/Denver'],
-  [/\b(?:PT|PST|PDT)\b/, /\bpacific time\b|\(pacific\)/i, 'America/Los_Angeles'],
-  [/\b(?:AKT|AKST|AKDT)\b/, /\balaska time\b|\(alaska\)/i, 'America/Anchorage'],
+  [abbr('ET|EST|EDT'), /\beastern time\b|\(eastern\)/i, 'America/New_York'],
+  [abbr('CT|CST|CDT'), /\bcentral time\b|\(central\)/i, 'America/Chicago'],
+  [abbr('MT|MST|MDT'), /\bmountain time\b|\(mountain\)/i, 'America/Denver'],
+  [abbr('PT|PST|PDT'), /\bpacific time\b|\(pacific\)/i, 'America/Los_Angeles'],
+  [abbr('AKT|AKST|AKDT'), /\balaska time\b|\(alaska\)/i, 'America/Anchorage'],
 ];
 
 export function zoneFromText(text: string | null | undefined): string | null {

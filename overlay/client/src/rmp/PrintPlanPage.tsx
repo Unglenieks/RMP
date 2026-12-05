@@ -347,9 +347,9 @@ export default function PrintPlanPage() {
       {/* Bookings */}
       <section className="rmp-page">
         <Header trip={trip} rev={rev} section="Bookings" />
-        <h2>Bookings: who stays where</h2>
+        <h2>Bookings</h2>
         <table className="rmp-table">
-          <thead><tr><th>Booking</th><th>Check-in</th><th>Check-out</th><th>Where</th><th>Conf.</th><th>Who</th></tr></thead>
+          <thead><tr><th>Booking</th><th>From / check-in</th><th>To / check-out</th><th>Where</th><th>Conf.</th><th>Who</th></tr></thead>
           <tbody>{reservations.map(r => {
             const acc = r.accommodation_id != null
             const inDate = acc ? `${fmtDate(dayDate(r.accommodation_start_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_in || ''}`

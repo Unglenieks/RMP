@@ -39,7 +39,7 @@ rmp.py share "<Event> <year> · Car 262"                     # link + calendar f
 
 `fill` replaces only rows that still start with ⚙ and changes nothing if any drive-time lookup fails (retry later or `--allow-partial`). A crew member who edits an assumption row and wants to keep it removes the ⚙; a later `fill` then leaves it alone. Drive legs are added only between stops whose people are named and overlap, and not where the plan already states a departure.
 
-The crew chief must **own** their car plan: guest names, the share link, the calendar feed and trip details are owner-only. Give them an account first (Admin → Users → Invite links, "Add to trip"), then `--owner` on `branch`, or `rmp handover TRIP EMAIL` afterwards. Admins keep admin rights; the agent account stays a member.
+The crew chief must **own** their car plan: guest names, the share link, the calendar feed and trip details are owner-only. Give them an account first (Admin → Users → Invite links, "Add to trip"), then `--owner` on `branch`, or `rmp handover TRIP EMAIL` afterwards. Admins keep admin rights; the agent account stays a member. Keep the crew chief's guest (rows and bookings point at it) and register the account under the same name as that guest ("Morgan Tervo" for the guest "Morgan Tervo · Crew chief"), so the printout's "Only my rows" finds their rows.
 
 Then open the car plan, set crew names on the guests (Trip settings → people), adjust car-specific rows, enter the car's tank and MPG on the **Fuel** page (Save figures to Car note), and print a draft (`Print plan`, revision `REV 01-01`).
 
