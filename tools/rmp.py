@@ -340,11 +340,39 @@ def validate_plan(plan: dict) -> None:
     for i, v in enumerate(plan.get('venues', [])):
         if not isinstance(v.get('lat'), (int, float)) or not isinstance(v.get('lng'), (int, float)):
             errs.append(f"venues[{i}] {v.get('name')!r} needs lat/lng")
+    for n in plan.get('notes', []):
+        if re.match(r'^\s*fuel\b', n.get('title') or '', re.I):
+            errs += [f'notes "Fuel" {e}' for e in fuel_schedule_problems(n.get('content') or '')]
     if errs:
         sys.exit('rmp: plan JSON has problems:\n  ' + '\n  '.join(errs))
 
 
-VEHICLE_KEYS = ('tank', 'mpg', 'fuel economy', 'tires', 'tyres', 'vin', 'plate')
+# The Fuel note's grammar, as the Fuel page and printout read it (overlay/client/src/rmp/fuel.ts).
+FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$', re.I)
+FUEL_MILES = re.compile(r',?\s*(\d+(?:\.\d+)?)\s*(?:mi(?:les)?)?\s*$', re.I)
+
+
+def fuel_schedule_problems(text: str) -> list[str]:
+    errs, items = [], 0
+    for i, raw in enumerate(text.splitlines(), 1):
+        line = re.sub(r'^\s*[-*•]\s*', '', raw).strip()
+        if not line or line.startswith('#'):
+            continue
+        m = FUEL_LINE.match(line)
+        if not m:
+            errs.append(f'line {i} {raw.strip()!r}: start with Stage:, Transit: or Fuel:')
+        elif m.group(1).lower() not in ('fuel', 'refuel') and not FUEL_MILES.search(m.group(2)):
+            errs.append(f'line {i} {raw.strip()!r}: miles go last ("…, 12.4")')
+        else:
+            items += 1
+    if items == 0:
+        errs.append('has no Stage/Transit/Fuel lines')
+    return errs
+
+
+# Car-note keys that belong to one car; a branched car plan marks them "(confirm for car N)".
+# Distances and the team's reserve % stay from the event plan.
+VEHICLE_KEYS = ('tank', 'mpg', 'stage mpg', 'transit mpg', 'start fuel', 'fuel economy', 'tires', 'tyres', 'vin', 'plate')
 
 
 def car_note_for(content: str, car: str) -> str:

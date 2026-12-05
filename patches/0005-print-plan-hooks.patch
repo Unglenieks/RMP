@@ -40,12 +40,12 @@ index 76e672e..235bb8e 100644
      if ((requireTrip && !data.trip) || running[laneOf(job)]) return;
      begin(job);
 diff --git a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
-index e19557c..9ad802e 100644
+index e19557c..e6ed4ac 100644
 --- a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
 @@ -1,4 +1,4 @@
 -import { ChevronRight, CloudDownload, FileDown, Settings, Settings2, Sparkles } from 'lucide-react'
-+import { ChevronRight, CloudDownload, FileDown, Printer, Settings, Settings2, Sparkles } from 'lucide-react'
++import { ChevronRight, CloudDownload, FileDown, Fuel, Printer, Settings, Settings2, Sparkles } from 'lucide-react'
  import type { LucideIcon } from 'lucide-react'
  import { useState } from 'react'
  import { useNavigate } from 'react-router'
@@ -53,15 +53,16 @@ index e19557c..9ad802e 100644
  import { useAssistantHints } from '../../../../components/Assistant/useAssistantHints'
  import { useTripOfflineStatus, type TripOfflineState } from '../../../../components/Settings/useTripOfflineStatus'
  import { useSettingsStore } from '../../../../store/settingsStore'
-+import { rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
++import { rmpFuelPath, rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
  
  /** Demo tile tints per legacy tab id; plugins share the files neutral. */
  const TILE_COLORS: Record<string, string> = {
-@@ -83,6 +84,7 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+@@ -83,6 +84,8 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
    const actions: { id: string; icon: LucideIcon; label: string; sub?: string; go: () => void }[] = [
      { id: 'members', icon: Settings2, label: t('trip.settings.title'), go: () => shell.openSheet('members') },
      { id: 'export', icon: FileDown, label: t('mobileTrip.export'), go: () => shell.openSheet('export') },
 +    { id: 'print', icon: Printer, label: 'Print plan', go: () => void navigate(rmpPrintPath(planner.tripId)) }, // RMP
++    { id: 'fuel', icon: Fuel, label: 'Fuel plan', go: () => void navigate(rmpFuelPath(planner.tripId)) }, // RMP
      // Whether this trip is on the device, without a trip to the settings to find out (#1580).
      {
        id: 'offline',

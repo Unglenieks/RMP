@@ -725,7 +725,11 @@
   },
   {
    "title": "Car",
-   "content": "Stage miles: 98.4\nTransit miles: 152.6\nTank (gal): (per car)\nMPG: (per car)"
+   "content": "Stage miles: 98.4\nTransit miles: 152.6\nReserve %: 15\nTank (gal): (per car)\nStage MPG: (per car)\nTransit MPG: (per car)"
+  },
+  {
+   "title": "Fuel",
+   "content": "# TEST DATA: per-stage distances are invented so they add up to the event totals in the Car note.\n# For a real event, copy each stage and road section from the supps itinerary, in running order.\n# Friday · Leg 1\nFuel: Service A (Atlanta), full\nTransit: Service A → SS1, 12.4\nStage: SS1, 10.2\nStage: SS2, 9.8\nTransit: SS2 → Service B, 21.6\nFuel: Service B\nTransit: Service B → SS3, 12.4\nStage: SS3, 10.2\nStage: SS4, 9.8\nTransit: SS4 → Service C, 21.6\nFuel: Service C\nTransit: Service C → Parc exposé, 6.0\n# Saturday · Leg 2\nFuel: Service D, full\nTransit: Service D → SS5, 14.2\nStage: SS5, 14.6\nStage: SS6, 14.6\nTransit: SS6 → Remote refuel, 8.0\nFuel: Remote refuel, splash 5\nTransit: Remote refuel → SS7, 9.0\nStage: SS7, 14.6\nStage: SS8, 14.6\nTransit: SS8 → Service E, 24.0\nFuel: Service E\nTransit: Service E → Parc fermé, 23.4"
   }
  ]
 }

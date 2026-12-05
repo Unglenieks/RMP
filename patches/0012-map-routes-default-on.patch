@@ -1,0 +1,47 @@
+diff --git a/client/src/pages/tripPlanner/usePlannerMapView.ts b/client/src/pages/tripPlanner/usePlannerMapView.ts
+index 13f613f..e69e8ff 100644
+--- a/client/src/pages/tripPlanner/usePlannerMapView.ts
++++ b/client/src/pages/tripPlanner/usePlannerMapView.ts
+@@ -5,6 +5,7 @@ import type { TripStoreState } from '../../store/tripStore'
+ import type { Place } from '../../types'
+ import type { PlannerBase } from './plannerTypes'
+ import { useMapLock } from '../../hooks/useMapLock'
++import { RMP_DAY_ROUTE_DEFAULT_ON } from '../../rmp/mapDefaults' // RMP
+ 
+ interface PlannerMapViewOptions extends Pick<PlannerBase, 'tripId' | 'trip'> {
+   places: Place[]
+@@ -31,10 +32,10 @@ export function usePlannerMapView(options: PlannerMapViewOptions) {
+     const raw = window.localStorage.getItem(routeStorageKey)
+     return raw === 'true' ? true : raw === 'false' ? false : null
+   })
+-  const routeShown = routeChoice === true
++  const routeShown = routeChoice === true || (RMP_DAY_ROUTE_DEFAULT_ON && routeChoice === null) // RMP: on until turned off
+   const setRouteShown = useCallback((v: boolean | ((prev: boolean) => boolean)) => {
+     setRouteChoice(prev => {
+-      const next = typeof v === 'function' ? v(prev === true) : v
++      const next = typeof v === 'function' ? v(prev === true || (RMP_DAY_ROUTE_DEFAULT_ON && prev === null)) : v // RMP
+       if (routeStorageKey && typeof window !== 'undefined') {
+         window.localStorage.setItem(routeStorageKey, String(next))
+       }
+diff --git a/client/src/pages/tripPlanner/usePlannerTripView.ts b/client/src/pages/tripPlanner/usePlannerTripView.ts
+index cf5d8dd..39f84bb 100644
+--- a/client/src/pages/tripPlanner/usePlannerTripView.ts
++++ b/client/src/pages/tripPlanner/usePlannerTripView.ts
+@@ -1,6 +1,7 @@
+ import { PLANNER_TRIP_VIEWS_KEY, compactPlannerTripViews, type PlannerTripViewFlag } from '@trek/shared';
+ import { useCallback, useState } from 'react';
+ import { useSettingsStore } from '../../store/settingsStore';
++import { useRmpOverviewView } from '../../rmp/mapDefaults'; // RMP
+ 
+ function readSession(key: string): boolean | null {
+   try {
+@@ -52,6 +53,9 @@ export function usePlannerTripView(tripId: number, flag: PlannerTripViewFlag): [
+     });
+   }, [shown, sessionKey, tripId, flag]);
+ 
++  // RMP: the route overview (every day's drive in its own colour) starts on; see rmp/mapDefaults.
++  const rmpOverview = useRmpOverviewView(tripId);
++  if (flag === 'overview') return rmpOverview;
+   return [shown, toggle];
+ }
+ 
