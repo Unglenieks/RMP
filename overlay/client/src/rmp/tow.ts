@@ -15,6 +15,8 @@ export const RMP_TOW_FACTOR = 1.25
 type Any = Record<string, any>
 const minutes = (t?: string | null) => { const m = /(\d{1,2}):(\d{2})/.exec(t || ''); return m ? Number(m[1]) * 60 + Number(m[2]) : null }
 const rally = (m: number) => (m < 240 ? m + 1440 : m)
+/** A row's words without its people suffix: "[Tow crew]" names people, it doesn't tow (Panel FT2 R5, Opus). */
+export const rmpTowText = (t: string) => t.replace(/\s*\[[^\]]*\]\s*$/, '')
 
 /** Which stops (assignment ids) are left while towing, for the people on them. */
 export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, dayNotes: Record<string, Any[]>): Set<number> {
@@ -25,11 +27,11 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
     const rows: { t: number; text: string; who: Set<number>; id?: number }[] = []
     for (const a of assignments[String(d.id)] || []) {
       const t = minutes(a.assignment_time || a.place?.place_time)
-      if (t != null) rows.push({ t: rally(t), text: String(a.notes || ''), who: new Set((a.participants || []).map((p: Any) => p.user_id)), id: a.id })
+      if (t != null) rows.push({ t: rally(t), text: rmpTowText(String(a.notes || '')), who: new Set((a.participants || []).map((p: Any) => p.user_id)), id: a.id })
     }
     for (const n of dayNotes[String(d.id)] || []) {
       const t = minutes(n.time)
-      if (t != null && !String(n.text || '').startsWith('⚙')) rows.push({ t: rally(t), text: String(n.text || ''), who: new Set() })
+      if (t != null && !String(n.text || '').startsWith('⚙')) rows.push({ t: rally(t), text: rmpTowText(String(n.text || '')), who: new Set() })
     }
     rows.sort((x, y) => x.t - y.t)
     for (const r of rows) {

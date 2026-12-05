@@ -786,9 +786,10 @@ def cmd_fill(api: Api, args) -> None:
             # the next day: the trailer stays hitched overnight until a row drops it.
             tow_marks = [(-1, on, who) for _, on, who in tow_carry]
             for r in rs:
-                if untow_re.search(r['text']):
+                words = re.sub(r'\s*\[[^\]]*\]\s*$', '', r['text'])  # "[Tow crew]" names people, it doesn't tow
+                if untow_re.search(words):
                     tow_marks.append((rally(r['t']), False, r.get('who') or set()))
-                elif tow_re.search(r['text']):
+                elif tow_re.search(words):
                     tow_marks.append((rally(r['t']), True, r.get('who') or set()))
             tow_carry = tow_marks
 

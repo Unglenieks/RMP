@@ -227,6 +227,14 @@ api, res = run(b, {('Service', 'HQ'): (2400, 3000)})
 legs = [x for _, x in auto_rows(b, 1) if x.startswith('Leave')]
 check('no trailer is not towing', legs and all('towing' not in x for x in legs), legs)
 
+# A "[Tow crew]" people suffix doesn't start towing (Panel FT2 R5, Opus).
+b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'notes_items': [{'id': 950, 'text': 'Crew briefing [Tow crew]', 'time': '08:00'}],
+               'assignments': [stop('09:00', service, 'Recce check'), stop('12:00', hq, 'Lunch at HQ')]}]}
+api, res = run(b, {('Service', 'HQ'): (2400, 3000)})
+legs = [x for _, x in auto_rows(b, 1) if x.startswith('Leave')]
+check('people suffix is not towing', legs and all('towing' not in x for x in legs), legs)
+
 # rmp shift (Panel FT2 R4, Astra): a shift that would carry a row across 04:00 changes nothing; others move.
 b = {'places': [lodge], 'reservations': [], 'accommodations': [],
      'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [{'id': 900, 'text': 'Pickup', 'time': '03:55'}],
