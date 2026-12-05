@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { apiClient } from '../api/client'
 import { keyValues } from './printModel'
-import { DEFAULT_RESERVE_PCT, consumptionMpg, crossCheck, parseFuelSchedule, planFuel, setNoteValues, volumeGal, type FuelInputs } from './fuel'
+import { DEFAULT_RESERVE_PCT, consumptionMpg, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, volumeGal, type FuelInputs } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { rmpPrintPath } from './PrintPlanButton'
 import { useMemoState } from './memoState'
@@ -85,7 +85,9 @@ export default function FuelPlanPage() {
   }, [notes, saved])
 
   const parsed = useMemo(() => parseFuelSchedule(schedule), [schedule])
-  const plan = useMemo(() => planFuel(parsed, fromFields(fields || saved.fields)), [parsed, fields, saved.fields])
+  // The Car note's other rules (the supps' max stage km between refuels) apply here as on paper (Panel FT2 R4, Opus N1).
+  const noteRules = useMemo(() => fuelInputs(keyValues(carNote?.content || '')), [carNote?.content])
+  const plan = useMemo(() => planFuel(parsed, { ...fromFields(fields || saved.fields), maxStageMi: noteRules.maxStageMi }), [parsed, fields, saved.fields, noteRules])
   // Compare numbers, not text: "15.0" typed and "15" saved are the same figure.
   const changedFigures = fields != null && JSON.stringify(fromFields(fields)) !== JSON.stringify(fromFields(saved.fields))
   const changedSchedule = schedule !== saved.schedule

@@ -34,7 +34,8 @@ A person (Daniel, Liz or the crew chief) reads the JSON or a diff against last y
 ```sh
 rmp.py import plan.json
 rmp.py branch "<Event> <year> · Event plan" --car 262 --owner <chief e-mail>   # once per car
-rmp.py shift "<Event> <year> · Car 262" 2027-01-24 10 --match 'MTC|TC|SS|Service|Parc'   # car starts 10 min after the first car
+rmp.py shift "<Event> <year> · Car 262" 2027-01-24 10 --from 10:30 --match '\b(MTC|TC|ATC|SS) ?[0-9]' --dry-run   # car 262 starts 10 min after the first car: read the list
+rmp.py shift "<Event> <year> · Car 262" 2027-01-24 10 --from 10:30 --match '\b(MTC|TC|ATC|SS) ?[0-9]'             # then apply it
 rmp.py fill "<Event> <year> · Car 262" --side-trips         # first fill: ⚙ rows, side trips off the route
 rmp.py fill "<Event> <year> · Car 262"                      # later fills: ⚙ rows only; the chief's route choices stay
 rmp.py share "<Event> <year> · Car 262" [--brief]           # link + calendar feed; --brief: contacts, fuel, people per row
@@ -42,7 +43,7 @@ rmp.py share "<Event> <year> · Car 262" [--brief]           # link + calendar f
 
 `fill` replaces only rows that still start with ⚙ and changes nothing if any drive-time lookup fails (retry later or `--allow-partial`). A crew member who edits an assumption row and wants to keep it removes the ⚙; a later `fill` then leaves it alone. Drive legs are added only between stops whose people are named and overlap, and not where the plan already states a departure.
 
-The crew chief must **own** their car plan: guest names, the share link, the calendar feed and trip details are owner-only. Give them an account first (Admin → Users → Invite links, "Add to trip"), then `--owner` on `branch`, or `rmp handover TRIP EMAIL` afterwards. Admins keep admin rights; the agent account stays a member. The handover merges the crew chief's guest into their account: the guest named like the account ("Morgan Tervo · Crew chief" for "Morgan Tervo"), or the event plan's "Crew Chief" role guest. Its rows, bookings and tasks move to the account and the guest goes, so the plan lists the chief once and "Only my rows" finds them. A plan handed over before this existed: the chief (or anyone with their login as owner) runs `rmp merge-guest TRIP` once. `rmp shift` refuses a shift that would carry a row across 04:00 into another rally day; narrow it with `--from`/`--match`.
+The crew chief must **own** their car plan: guest names, the share link, the calendar feed and trip details are owner-only. Give them an account first (Admin → Users → Invite links, "Add to trip"), then `--owner` on `branch`, or `rmp handover TRIP EMAIL` afterwards. Admins keep admin rights; the agent account stays a member. The handover merges the crew chief's guest into their account: the guest named like the account ("Morgan Tervo · Crew chief" for "Morgan Tervo"), or the event plan's "Crew Chief" role guest. Its rows, bookings and tasks move to the account and the guest goes, so the plan lists the chief once and "Only my rows" finds them. A plan handed over before this existed: the chief (or anyone with their login as owner) runs `rmp merge-guest TRIP` once. `rmp shift` moves only the car's own controls: start with `--dry-run`, use `--from` (the car's first control) and a pattern anchored on control numbers, so rows that are the same for every car (parc exposé opens, the drivers' meeting, crew at service) stay put. It refuses a shift that would carry a row across 04:00 into another rally day.
 
 Then open the car plan, set crew names on the guests (Trip settings → people), adjust car-specific rows, enter the car's tank and MPG on the **Fuel** page (Save figures to Car note), and print a draft (`Print plan`, revision `REV 01-01`).
 

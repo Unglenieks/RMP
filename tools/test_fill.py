@@ -209,6 +209,15 @@ check('next-day tow carries', any('towing' in x for x in d2), d2)
 api2, res2 = run(b, {('Lodge', 'Motel'): (21600, 600000), ('Motel', 'Home'): (10800, 265000)})
 check('idempotent', res2['added'] == 0 and res2['removed'] == 0, res2)
 
+# ⚙ check-in not before the crew reaches the lodging (Panel FT2 R4, Opus N5).
+b = {'places': [lodge, motel], 'reservations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-04', 'notes_items': [],
+               'assignments': [stop('08:00', lodge, 'Crew departs towing'), stop('18:10', motel, 'Arrive Bloomington')]}],
+     'accommodations': [{'place_name': 'Motel', 'place_id': motel['id'], 'start_day_id': 1, 'end_day_id': 1, 'check_in': '15:00'}]}
+api, res = run(b, {('Lodge', 'Motel'): (36000, 900000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+check('check-in after arrival', rows.get('Check in: Motel') == '18:10', rows)
+
 # rmp shift (Panel FT2 R4, Astra): a shift that would carry a row across 04:00 changes nothing; others move.
 b = {'places': [lodge], 'reservations': [], 'accommodations': [],
      'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [{'id': 900, 'text': 'Pickup', 'time': '03:55'}],

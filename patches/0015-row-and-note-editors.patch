@@ -76,7 +76,7 @@ index efc3ef4..99420ed 100644
            )}
          </div>
 diff --git a/client/src/components/Planner/PlaceFormModal.tsx b/client/src/components/Planner/PlaceFormModal.tsx
-index 83987e5..c0dc967 100644
+index 83987e5..a5cf73b 100644
 --- a/client/src/components/Planner/PlaceFormModal.tsx
 +++ b/client/src/components/Planner/PlaceFormModal.tsx
 @@ -47,6 +47,7 @@ import { SoftPill, tintOf } from './planParts'
@@ -95,6 +95,15 @@ index 83987e5..c0dc967 100644
      isMobile,
      collectionsEnabled,
      form,
+@@ -524,7 +526,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+   // A stop on a drive is not an activity, and the title is the first thing that says
+   // which of the two this dialog is asking about. It is the band's eyebrow, and the
+   // place's own name is typed into the band under it, as on a booking.
+-  const title = place ? t('places.editPlace') : serviceStop ? t('roadtrip.stop.addTitle') : t('places.addPlace')
++  const title = place ? (S.assignmentId ? 'Edit row' : t('places.editPlace')) : serviceStop ? t('roadtrip.stop.addTitle') : t('places.addPlace') // RMP
+   // The tile wears what the place is: the kind of stop on a drive, otherwise
+   // the chosen category, otherwise a plain pin.
+   const kind = serviceStop && form.stop_type ? STOP_KIND_BY_KEY[form.stop_type] : undefined
 @@ -613,6 +615,17 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
        header={header}
        footer={footer}

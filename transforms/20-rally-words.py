@@ -155,7 +155,7 @@ replace(EN + 'share.ts', [
     ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people)'"),
 ])
 replace(EN + 'shared.ts', [
-    ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer load'"),
+    ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer'"),
     ("'shared.tabChat': 'Chat'", "'shared.tabChat': 'Crew brief'"),
 ])
 # Field test 3 (Show-Me Rally 2026): bookings, lists, places and settings words.
@@ -186,6 +186,7 @@ replace(EN + 'places.ts', [
 ])
 replace(EN + 'settings.ts', [
     ("'settings.mapProviderHint': 'Affects Trip Planner and Journey maps. Atlas always uses Leaflet.'", "'settings.mapProviderHint': 'Affects the plan and share maps.'"),
+    ("'settings.notifyTodoDue': 'Todo due soon'", "'settings.notifyTodoDue': 'Checklist item due soon'"),
 ])
 # Phone numbers: RRC works in North America.
 for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):

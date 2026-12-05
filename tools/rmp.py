@@ -848,7 +848,13 @@ def cmd_fill(api: Api, args) -> None:
             if acc['end_day_id'] in day_by_id and has(rows(day_by_id[acc['end_day_id']]), r'check.?out|\bkeys? (to|back|in)\b|\breturn (the )?keys\b'):
                 acc = {**acc, 'check_out': None}
             if acc.get('check_in') and acc['start_day_id'] in plan:
-                plan[acc['start_day_id']].append((mins(acc['check_in']), rules['bookings']['check_in'].format(name=name)))
+                ci = mins(acc['check_in'])
+                # Not before the crew gets there: the first row at the lodging that day, if it is later (Opus N5).
+                sd = day_by_id.get(acc['start_day_id'])
+                there = [r['t'] for r in (rows(sd) if sd else []) if r['kind'] == 'stop' and r['place'].get('id') == acc.get('place_id')]
+                if there and ci is not None and rally(min(there, key=rally)) > rally(ci):
+                    ci = min(there, key=rally)
+                plan[acc['start_day_id']].append((ci, rules['bookings']['check_in'].format(name=name)))
             if acc.get('check_out') and acc['end_day_id'] in plan:
                 co = mins(acc['check_out'])
                 # Out of the room before the crew leaves: a check-out after the day's first departure is wrong.
@@ -996,6 +1002,8 @@ def cmd_check(api: Api, args) -> None:
     if bad and args.fix:
         refile_bookings(api, t['id'], bad)
         b = api.call('GET', f"/trips/{t['id']}/bundle")
+        print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
+        bad = misfiled_bookings(b)
     # A day note in TREK's own day field (plans imported before field test 3) prints but has no editor in the app:
     # --fix moves it into untimed note rows the chief can edit, once (Panel FT2 R3, Sol).
     legacy = [d for d in b['days'] if str(d.get('notes') or '').strip()]
@@ -1009,8 +1017,6 @@ def cmd_check(api: Api, args) -> None:
         print(f'  moved {len(legacy)} day note(s) into editable rows')
         b = api.call('GET', f"/trips/{t['id']}/bundle")
         legacy = [d for d in b['days'] if str(d.get('notes') or '').strip()]
-        print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
-        bad = misfiled_bookings(b)
     print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
     for d in sorted(b['days'], key=lambda d: d['day_number']):
         a = d.get('assignments', [])
