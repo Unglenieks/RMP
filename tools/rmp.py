@@ -513,11 +513,52 @@ def handover(api: Api, tid: int, email: str) -> str:
     target = next((m for m in members if (m.get('email') or '').lower() == email.lower()), None)
     if not target:
         sys.exit(f'rmp: no account {email!r} (invite them first: Admin → Users → Invite links)')
+    # Guests are the owner's to manage: merge the chief's guest while this account still owns the plan.
+    merge_guest(api, tid, target)
     api.call('POST', f'/trips/{tid}/transfer', {'newOwnerId': target['id']})
     owner, _ = roster()
     if (owner.get('email') or '').lower() != email.lower():
         sys.exit(f'rmp: handover of trip {tid} to {email} did not take effect')
     return email
+
+
+def merge_guest(api: Api, tid: int, account: dict) -> int:
+    """The chief's guest ("Marisa Kettunen · Crew chief") and their account ("Marisa Kettunen") are one person: the
+    guest's rows, bookings and tasks move to the account and the guest goes, so the plan lists the chief once and
+    "Only my rows" finds them (field test 3, F6). Matched by name before any "·" role, or the guest named "Crew
+    Chief" in a freshly branched plan; nothing else is touched."""
+    def base(n):
+        return re.sub(r'\s+', ' ', str(n or '').split('·')[0]).strip().lower()
+    name = base(account.get('display_name') or account.get('username'))
+    r = api.call('GET', f'/trips/{tid}/members')
+    guests = [m for m in r.get('members') or [] if m.get('is_guest')]
+    # Their own name, else the event plan's role guest: the account taking over a car plan is its crew chief.
+    guest = next((m for m in guests if name and base(m.get('username')) == name), None) or \
+        next((m for m in guests if base(m.get('username')) in ('crew chief', 'crew-chief', 'chief')), None)
+    if not guest:
+        return 0
+    gid, aid = guest['id'], account['id']
+    b = api.call('GET', f'/trips/{tid}/bundle')
+    moved = 0
+    for d in b['days']:
+        for a in d.get('assignments', []):
+            ids = [p['user_id'] for p in a.get('participants') or []]
+            if gid in ids:
+                new = list(dict.fromkeys([aid if i == gid else i for i in ids]))
+                api.call('PUT', f"/trips/{tid}/assignments/{a['id']}/participants", {'user_ids': new})
+                moved += 1
+    for res in b.get('reservations', []):
+        ids = [t['user_id'] for t in res.get('travelers') or []]
+        if gid in ids:
+            new = list(dict.fromkeys([aid if i == gid else i for i in ids]))
+            api.call('PUT', f"/trips/{tid}/reservations/{res['id']}/travelers", {'user_ids': new})
+            moved += 1
+    for t in b.get('todoItems', []):
+        if t.get('assigned_user_id') == gid:
+            api.call('PUT', f"/trips/{tid}/todo/{t['id']}", {'assigned_user_id': aid})
+            moved += 1
+    api.call('DELETE', f'/trips/{tid}/guests/{gid}')
+    return moved
 
 
 def cmd_handover(api: Api, args) -> None:
