@@ -14,6 +14,7 @@ import { crossCheck, fuelInputs, parseFuelSchedule, planFuel } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { useMemoState } from './memoState'
 import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
+import { rmpGatedFetch } from './routeGate'
 import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
@@ -28,7 +29,7 @@ async function drive(a: Any, b: Any): Promise<Eta> {
   if (a?.lat == null || b?.lat == null) return null
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const r = await fetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
+      const r = await rmpGatedFetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
       const j = await r.json()
       if (j?.code === 'NoRoute') return 'none'
       const route = j?.routes?.[0]
