@@ -15,7 +15,7 @@ index 51a93fb..cc170bd 100644
    return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
  }
 diff --git a/client/src/pages/tripPlanner/useBookingEdits.ts b/client/src/pages/tripPlanner/useBookingEdits.ts
-index e165fc0..903296c 100644
+index e165fc0..bc0c934 100644
 --- a/client/src/pages/tripPlanner/useBookingEdits.ts
 +++ b/client/src/pages/tripPlanner/useBookingEdits.ts
 @@ -13,6 +13,7 @@ import { isEffectivelyOffline } from '../../sync/networkMode'
@@ -26,20 +26,22 @@ index e165fc0..903296c 100644
  
  interface BookingEditsOptions
    extends Pick<PlannerBase, 'tripId' | 'trip' | 'tripActions' | 'toast' | 't'>,
-@@ -104,11 +105,14 @@ export function useBookingEdits(options: BookingEditsOptions) {
+@@ -104,11 +105,16 @@ export function useBookingEdits(options: BookingEditsOptions) {
          // old day_id instead left it stale when the date changed. Omitting it lets
          // the server derive the day from the booking's date, or keep the current
          // one when there is no date.
 -        r = await tripActions.updateReservation(tripId, editingReservation.id, data)
 +        const rmpNight = rmpNightDayId((data as { reservation_time?: string | null }).reservation_time) // RMP: keep a night booking on its rally day
-+        r = await tripActions.updateReservation(tripId, editingReservation.id, rmpNight ? { ...data, day_id: rmpNight } : data)
++        const rmpEndNight = rmpNightDayId((data as { reservation_end_time?: string | null }).reservation_end_time)
++        r = await tripActions.updateReservation(tripId, editingReservation.id, { ...data, ...(rmpNight ? { day_id: rmpNight } : {}), ...(rmpEndNight ? { end_day_id: rmpEndNight } : {}) })
        } else if (earlier) {
          r = await tripActions.updateReservation(tripId, earlier.id, retriedSave(data, earlier))
        } else {
 -        r = await tripActions.addReservation(tripId, { ...data, day_id: selectedDayId || null })
 +        // RMP: a dated booking is filed under its own date (00:00-03:59 under the night before), not under the
 +        // day selected in the planner; that filed a Wednesday flight under "today" (rmp/bookingDay.ts).
-+        r = await tripActions.addReservation(tripId, { ...data, day_id: rmpBookingDayId((data as { reservation_time?: string | null }).reservation_time, selectedDayId) })
++        const rmpEndNight = rmpNightDayId((data as { reservation_end_time?: string | null }).reservation_end_time) // RMP: a 01:30 end is the same rally night
++        r = await tripActions.addReservation(tripId, { ...data, day_id: rmpBookingDayId((data as { reservation_time?: string | null }).reservation_time, selectedDayId), ...(rmpEndNight ? { end_day_id: rmpEndNight } : {}) })
          // An imported booking auto-creates a linked cost server-side; the saving client gets
          // no budget:created echo, so refresh the budget items here to surface it without a reload.
          if ((data as Record<string, unknown>).create_budget_entry) await tripActions.loadBudgetItems?.(tripId)

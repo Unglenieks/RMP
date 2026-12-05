@@ -65,7 +65,8 @@ export interface FuelPlan {
 
 function toNum(s?: string | null): number | null {
   if (s == null) return null
-  const m = /^\s*(-?\d+(?:\.\d+)?)/.exec(String(s).replace(/,/g, ''))
+  // "12,5" is a decimal comma, not 125: not read.
+  const m = /^\s*(-?\d+(?:\.\d+)?)(?![\d,])/.exec(String(s))
   return m ? Number(m[1]) : null
 }
 
@@ -109,6 +110,11 @@ export function parseFuelSchedule(text: string): FuelSchedule {
     // The distance stands on its own ("SS12" is a name, not 12 miles; "10,5" is not 5).
     const mm = /(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(body)
     if (!mm) { skipped.push({ line: i + 1, text: raw.trim() }); return }
+    // "SS 12" or "TC 4" names a control; only a comma (or a unit) makes the number a distance after one.
+    const before = body.slice(0, mm.index).trim()
+    if (!mm[0].trimStart().startsWith(',') && !mm[2] && /\b(SS|TC|MTC|ATC|RZ|PC|SR|Leg|Stage|Service|Section)$/i.test(before)) {
+      skipped.push({ line: i + 1, text: raw.trim() }); return
+    }
     const kind: Kind = head === 'stage' || head === 'ss' ? 'stage' : 'transit'
     const miles = Number(mm[1]) / (mm[2] && /^k/i.test(mm[2]) ? KM_PER_MI : 1)
     items.push({ kind, label: body.slice(0, mm.index).trim() || (kind === 'stage' ? 'Stage' : 'Transit'), miles, line: i + 1 })

@@ -365,6 +365,8 @@ def fuel_schedule_problems(text: str) -> list[str]:
             errs.append(f'line {i} {raw.strip()!r}: start with Stage:, Transit: or Fuel:')
         elif m.group(1).lower() not in ('fuel', 'refuel') and not FUEL_MILES.search(m.group(2)):
             errs.append(f'line {i} {raw.strip()!r}: miles go last ("…, 12.4")')
+        elif m.group(1).lower() not in ('fuel', 'refuel') and re.search(r'\b(SS|TC|MTC|ATC|RZ|PC|SR|Leg|Stage|Service|Section)\s+\d+(?:\.\d+)?\s*$', m.group(2), re.I):
+            errs.append(f'line {i} {raw.strip()!r}: a control number is not a distance; put the miles after a comma ("SS 12, 10.4")')
         else:
             items += 1
     if items == 0:
@@ -769,7 +771,11 @@ def misfiled_bookings(b: dict) -> list[dict]:
         if r.get('accommodation_id') is not None or r.get('type') == 'hotel' or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', when):
             continue
         r['_rally_day'] = rally_day_of(rt, id_of)
-        if r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None:
+        et = str(r.get('reservation_end_time') or '')
+        r['_rally_end_day'] = rally_day_of(et, id_of) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', et[:10]) else None
+        start_bad = r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None
+        end_bad = r['_rally_end_day'] is not None and r.get('end_day_id') is not None and r['end_day_id'] != r['_rally_end_day']
+        if start_bad or end_bad:
             out.append(r)
     return out
 
@@ -795,7 +801,7 @@ def cmd_check(api: Api, args) -> None:
             # Re-saving the times without a day lets the server file it under its own date (and end date).
             api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}",
                      {'reservation_time': r['reservation_time'], 'reservation_end_time': r.get('reservation_end_time'),
-                      'day_id': r['_rally_day']})
+                      'day_id': r['_rally_day'], **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {})})
         b = api.call('GET', f"/trips/{t['id']}/bundle")
         print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
         bad = misfiled_bookings(b)

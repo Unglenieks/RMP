@@ -43,6 +43,8 @@ replace(EN + 'dashboard.ts', [
     ("'dashboard.hero.destinations': '{count} destinations'", "'dashboard.hero.destinations': '{count} venues'"),
     ("'dashboard.hero.destinations.one': '{count} destination'", "'dashboard.hero.destinations.one': '{count} venue'"),
     ("'dashboard.places': 'Places'", "'dashboard.places': 'Venues'"),
+    ("'dashboard.pass.places': 'Places'", "'dashboard.pass.places': 'Venues'"),
+    ("'dashboard.upcoming.title': 'Upcoming reservations'", "'dashboard.upcoming.title': 'Upcoming bookings'"),
     ("'dashboard.mobile.places': 'Places'", "'dashboard.mobile.places': 'Venues'"),
 ])
 replace(EN + 'reservations.ts', [

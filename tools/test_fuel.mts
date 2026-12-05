@@ -112,4 +112,9 @@ const old = parseFuelSchedule('Stage: 12\nTransit: 8 mi\nStage: SS3 Bullet, 6')
 assert.equal(old.skipped.length, 0); near(old.items.reduce((s, i) => s + ((i as any).miles || 0), 0), 26, 'old formats')
 assert.equal(parseFuelSchedule('Stage: SS12').skipped.length, 1)
 
+// Control numbers and decimal commas are not figures (Panel FT round 3)
+assert.deepEqual(parseFuelSchedule('Stage: SS 12\nTransit: TC 4\nStage: SS 12, 10.4\nStage: SS 12 10.4 km').items.map(i => (i as any).miles?.toFixed(2)), ['10.40', '6.46'])
+assert.equal(fuelInputs({ 'stage l/100km': '12,5' }).stageMpg, null)
+assert.equal(fuelInputs({ 'mpg': '1,234' }).stageMpg, null)
+
 console.log('fuel: all checks passed')

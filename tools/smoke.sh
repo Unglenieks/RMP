@@ -72,7 +72,7 @@ sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
 a = rmp.Api(); a.login(); t = sys.argv[1]; b = a.call('GET', f'/trips/{t}/bundle')
 fri = next(d for d in b['days'] if d['date'] == '2026-02-06'); pid = b['places'][0]['id']
 a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke call 08:30 (CT)', 'type': 'other', 'place_id': pid, 'reservation_time': '2026-02-06T08:30'})
-a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night tow', 'type': 'other', 'day_id': fri['id'], 'reservation_time': '2026-02-07T00:30', 'reservation_end_time': '2026-02-07T01:15'})
+a.call('POST', f'/trips/{t}/reservations', {'title': 'Smoke night tow', 'type': 'other', 'day_id': fri['id'], 'end_day_id': fri['id'], 'reservation_time': '2026-02-07T00:30', 'reservation_end_time': '2026-02-07T01:15'})
 bad = rmp.misfiled_bookings(a.call('GET', f'/trips/{t}/bundle'))
 assert not bad, [r['title'] for r in bad]
 PY

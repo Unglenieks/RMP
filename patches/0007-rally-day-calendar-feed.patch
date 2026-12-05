@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..18110ab 100644
+index e991e11..2ea6e98 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -22,13 +22,13 @@ index e991e11..18110ab 100644
      // ends can sit in different zones, and its endpoints say which.
 +    // RMP: the arrival side's written zone, when the booking names two ("SEA 07:00 (PT) → MQT 18:05 (ET)").
 +    const writtenEndZone = (r: CalendarReservationRow): string | null => {
-+      const named = zonesFromText(`${r.title ?? ''} ${r.notes ?? ''}`);
++      const named = zonesFromText(r.title ?? '');
 +      return named.length > 1 ? named[named.length - 1] : null;
 +    };
      const placeZoneOf = (r: CalendarReservationRow): string | null => {
-+      // RMP: a zone written in the booking ("UA 1823 08:30 (CT)") wins over its place: the place may be
-+      // where the crew is going, not where the clock is read.
-+      const written = zoneFromText(`${r.title ?? ''} ${r.notes ?? ''}`);
++      // RMP: a zone written in the booking's title ("UA 1823 08:30 (CT)") wins over its place: the place may be
++      // where the crew is going, not where the clock is read. Notes don't count ("confirm by phone 06:00 ET").
++      const written = zoneFromText(r.title ?? '');
 +      if (written) return written;
        const stop = linkedStop(r);
        const own =
