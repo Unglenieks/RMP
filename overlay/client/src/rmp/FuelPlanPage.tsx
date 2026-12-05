@@ -4,21 +4,22 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { apiClient } from '../api/client'
 import { keyValues } from './printModel'
-import { DEFAULT_RESERVE_PCT, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, type FuelInputs } from './fuel'
+import { DEFAULT_RESERVE_PCT, L_PER_GAL, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, type FuelInputs } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { rmpPrintPath } from './PrintPlanButton'
 import { useMemoState } from './memoState'
 import './print.css'
 
 type Any = Record<string, any>
-type Fields = Record<keyof FuelInputs, string>
+type Fields = Record<Exclude<keyof FuelInputs, 'jugGal'>, string> & { jugL: string }
 
-const FIELDS: { key: keyof FuelInputs; label: string; note: string; hint: string }[] = [
+const FIELDS: { key: keyof Fields; label: string; note: string; hint: string }[] = [
   { key: 'tank', label: 'Tank (gal)', note: 'Tank (gal)', hint: 'required' },
   { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}` },
   { key: 'stageMpg', label: 'Stage MPG', note: 'Stage MPG', hint: 'on stages' },
   { key: 'transitMpg', label: 'Transit MPG', note: 'Transit MPG', hint: 'on road sections' },
   { key: 'startGal', label: 'Start fuel (gal)', note: 'Start fuel (gal)', hint: 'default full tank' },
+  { key: 'jugL', label: 'Jug (L)', note: 'Jug (L)', hint: 'for jug count' },
 ]
 
 const EXAMPLE = `Transit: Service A → SS1, 14.2
@@ -29,13 +30,15 @@ Fuel: Service A
 Stage: SS3 …, 12.0
 Fuel: Remote refuel, splash 5`
 
+const r2 = (v: number | null | undefined) => (v == null ? '' : String(Math.round(v * 100) / 100))
 const toFields = (i: FuelInputs): Fields => ({
-  tank: i.tank?.toString() ?? '', reservePct: i.reservePct?.toString() ?? '', stageMpg: i.stageMpg?.toString() ?? '',
-  transitMpg: i.transitMpg?.toString() ?? '', startGal: i.startGal?.toString() ?? '',
+  tank: r2(i.tank), reservePct: r2(i.reservePct), stageMpg: r2(i.stageMpg), transitMpg: r2(i.transitMpg), startGal: r2(i.startGal),
+  jugL: i.jugGal ? String(Math.round(i.jugGal * L_PER_GAL)) : '',
 })
 const fromFields = (f: Fields): FuelInputs => {
-  const n = (s: string) => { const v = Number(String(s).trim()); return String(s).trim() !== '' && Number.isFinite(v) ? v : null }
-  return { tank: n(f.tank), reservePct: n(f.reservePct), stageMpg: n(f.stageMpg), transitMpg: n(f.transitMpg), startGal: n(f.startGal) }
+  const n = (s: string) => { const v = Number(String(s).trim()); return String(s).trim() !== '' && Number.isFinite(v) && v >= 0 ? v : null }
+  const jug = n(f.jugL)
+  return { tank: n(f.tank), reservePct: n(f.reservePct), stageMpg: n(f.stageMpg), transitMpg: n(f.transitMpg), startGal: n(f.startGal), jugGal: jug ? jug / L_PER_GAL : null }
 }
 
 export default function FuelPlanPage() {
@@ -143,7 +146,7 @@ export default function FuelPlanPage() {
           : parsed.items.length === 0
             ? <p className="rmp-sub">No schedule yet.</p>
             : <>
-                <FuelSummary plan={plan} />
+                <FuelSummary plan={plan} jugGal={fromFields(fields).jugGal} notes={crossCheck(keyValues(carNote?.content || ''), plan)} />
                 <FuelTable plan={plan} />
               </>}
       </section>

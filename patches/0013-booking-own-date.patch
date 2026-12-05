@@ -1,0 +1,15 @@
+diff --git a/client/src/pages/tripPlanner/useBookingEdits.ts b/client/src/pages/tripPlanner/useBookingEdits.ts
+index e165fc0..b660f10 100644
+--- a/client/src/pages/tripPlanner/useBookingEdits.ts
++++ b/client/src/pages/tripPlanner/useBookingEdits.ts
+@@ -108,7 +108,9 @@ export function useBookingEdits(options: BookingEditsOptions) {
+       } else if (earlier) {
+         r = await tripActions.updateReservation(tripId, earlier.id, retriedSave(data, earlier))
+       } else {
+-        r = await tripActions.addReservation(tripId, { ...data, day_id: selectedDayId || null })
++        // RMP: a dated booking is filed under its own date (the server derives it); the selected day only
++        // places an undated one. Sending the selected day filed a Wednesday flight under "today".
++        r = await tripActions.addReservation(tripId, { ...data, day_id: (data as { reservation_time?: string | null }).reservation_time ? undefined : (selectedDayId || null) })
+         // An imported booking auto-creates a linked cost server-side; the saving client gets
+         // no budget:created echo, so refresh the budget items here to surface it without a reload.
+         if ((data as Record<string, unknown>).create_budget_entry) await tripActions.loadBudgetItems?.(tripId)

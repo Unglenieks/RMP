@@ -14,7 +14,7 @@ export const RMP_TRAVEL_RADIUS_KM = 120
 
 const EVENT_TYPES = /^(rally hq|service park)$/i
 
-function km(a: [number, number], b: [number, number]): number {
+export function km(a: [number, number], b: [number, number]): number {
   const r = Math.PI / 180
   const dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2
@@ -22,7 +22,7 @@ function km(a: [number, number], b: [number, number]): number {
 }
 
 const median = (xs: number[]) => { const s = [...xs].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
-const pt = (p: Any | undefined): [number, number] | null => (p && p.lat != null && p.lng != null ? [Number(p.lat), Number(p.lng)] : null)
+export const pt = (p: Any | undefined): [number, number] | null => (p && p.lat != null && p.lng != null ? [Number(p.lat), Number(p.lng)] : null)
 
 export function eventCentre(places: Any[]): [number, number] | null {
   const anchors = places.filter(p => EVENT_TYPES.test(String(p.category?.name ?? p.category_name ?? ''))).map(pt).filter(Boolean) as [number, number][]
@@ -50,4 +50,12 @@ export function rmpOverviewDays<D extends Any>(days: D[], assignments: Record<st
 
 export function useRmpOverviewDays<D extends Any>(days: D[], assignments: Record<string, Any[]>, places: Any[]): D[] {
   return useMemo(() => rmpOverviewDays(days, assignments, places), [days, assignments, places])
+}
+
+/** The places a whole-trip map should frame: the ones near the event (all of them if none are). */
+export function rmpEventPlaces<P extends Any>(places: P[]): P[] {
+  const centre = eventCentre(places)
+  if (!centre) return places
+  const near = places.filter(p => { const a = pt(p); return a != null && km(a, centre) <= RMP_TRAVEL_RADIUS_KM })
+  return near.length ? near : places
 }

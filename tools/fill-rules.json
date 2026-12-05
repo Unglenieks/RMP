@@ -14,12 +14,14 @@
     {
       "match": "lunch",
       "time": "12:00",
-      "text": "Lunch"
+      "text": "Lunch",
+      "window_minutes": 90
     },
     {
       "match": "dinner|supper",
       "time": "18:30",
-      "text": "Dinner"
+      "text": "Dinner",
+      "window_minutes": 90
     }
   ],
   "drive_legs": {
@@ -27,7 +29,15 @@
     "min_minutes": 5,
     "buffer_minutes": 10,
     "text": "Leave for {to} ({minutes} min, {miles} mi)",
-    "skip_after_match": "\\bdepart|\\bleave|\\bleaves\\b"
+    "skip_after_match": "\\bdepart|\\bleave|\\bleaves\\b",
+    "skip_categories": [
+      "Stage/recce",
+      "Parc exposé/fermé"
+    ],
+    "skip_text": "\\b(MTC|TC|SS|ATC|RZ)\\s?\\d|\\bstage\\b|\\bparc (expos|ferm)|\\bservice [a-z0-9]+ (in|out)\\b",
+    "tow_match": "\\btow(ing)?\\b|\\btrailer\\b",
+    "tow_factor": 1.25,
+    "_doc": "No leg when either end is a stage or parc place, or its row text names a control (competition: the time card sets transits). Days with towing scale drive times by tow_factor. A leg starts from the earlier row's end time when it has one."
   },
   "bed": {
     "match": "\\bbed(time)?\\b",
@@ -39,5 +49,11 @@
     "enabled": true,
     "check_in": "Check in: {name}",
     "check_out": "Check out: {name}"
+  },
+  "meal_gap": {
+    "_doc": "A ⚙ meal goes at the nominal time or the nearest time within window_minutes where no other row is within before/after minutes; otherwise it is left out.",
+    "before": 20,
+    "after": 40,
+    "step": 15
   }
 }

@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..0cdc201 100644
+index e991e11..72ca093 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -7,7 +7,7 @@ index e991e11..0cdc201 100644
  import { InjectRepository } from '@mikro-orm/nestjs';
  import { Injectable } from '@nestjs/common';
 -import { isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
-+import { isAfterMidnight, isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, type TripCalendarQuery } from '@trek/shared';
  
  /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
  export const CALENDAR_HEADER =
@@ -16,9 +16,34 @@ index e991e11..0cdc201 100644
  
  /** One trip's calendar in parts, so callers can merge several without re-parsing text. */
  export interface TripCalendar {
-@@ -604,10 +604,13 @@ export class CalendarService {
+@@ -279,9 +279,15 @@ export class CalendarService {
+       const own =
+         resolveTimeZone(r.place_lat, r.place_lng) ?? (stop ? resolveTimeZone(stop.place_lat, stop.place_lng) : null);
+       if (own || isTransportReservationType(r.type)) return own;
++      // RMP: a zone written in the booking ("(CT)", "Pacific time") wins; else where the crew is at that
++      // time on the booking's own date, not the zone of whatever day it was filed under.
++      const tagged = zoneFromText(`${r.title ?? ''} ${r.notes ?? ''}`);
++      if (tagged) return tagged;
+       const startDate = dateOf(r.reservation_time);
+-      const dayId = r.day_id ?? days.find((d) => startDate && d.date === startDate)?.id;
+-      return (dayId == null ? null : soleZone(stopsByDay.get(Number(dayId)) ?? [])) ?? tripZone;
++      const dayId = days.find((d) => startDate && d.date === startDate)?.id ?? r.day_id;
++      const dayStops = dayId == null ? [] : stopsByDay.get(Number(dayId)) ?? [];
++      const at = zoneAtTime(rallyClock(r.reservation_time), dayStops.map((a) => [rallyClock(a.effective_time) ?? 0, resolveTimeZone(a.place_lat, a.place_lng)] as [number, string | null]));
++      return at ?? (dayId == null ? null : soleZone(dayStops)) ?? tripZone;
+     };
+ 
+     // Per stay, the booking whose all-day block its two markers replace. Decided
+@@ -601,13 +607,21 @@ export class CalendarService {
+       const untimed = assignments.filter((a) => !a.effective_time);
+ 
+       // Timed assignments → individual events
++      // RMP: [rally minutes, zone] of the day's place rows, for rows without a place of their own.
++      const dayZones = timed.map((a) => [rallyClock(a.effective_time) ?? 0, resolveTimeZone(a.place_lat, a.place_lng)] as [number, string | null]);
        for (const a of timed) {
-         const zone = resolveTimeZone(a.place_lat, a.place_lng);
+-        const zone = resolveTimeZone(a.place_lat, a.place_lng);
++        // RMP: a zone written in the row wins over the place's ("Breakfast at the gate 05:30 (ET)").
++        const zone = zoneFromText(a.notes) ?? resolveTimeZone(a.place_lat, a.place_lng);
          let ev = `BEGIN:VEVENT\r\nUID:${uid(a.id, 'assign')}\r\nDTSTAMP:${now}\r\n`;
 -        ev += dtLine('DTSTART', a.effective_time, zone, day.date + 'T00:00');
 -        const end = stopEnd(a, day.date);
@@ -26,6 +51,8 @@ index e991e11..0cdc201 100644
 +        const onDate = isAfterMidnight(a.effective_time) ? addDays(day.date, 1) : day.date;
 +        ev += dtLine('DTSTART', a.effective_time, zone, onDate + 'T00:00');
 +        const end = stopEnd(a, onDate);
++        // RMP: an end clock earlier than the start (service 23:50-00:10) is on the next calendar day.
++        if (end && end.date === onDate && end.time.slice(0, 5) < String(a.effective_time).slice(0, 5)) end.date = addDays(onDate, 1);
          if (end) ev += dtLine('DTEND', end.time, zone, end.date + 'T00:00');
 -        ev += `SUMMARY:${esc(a.place_name)}\r\n`;
 +        // RMP: the row's text leads ("Crew arrives at lodging · Team lodging"), so a day of events at the same place stays readable.
@@ -33,13 +60,12 @@ index e991e11..0cdc201 100644
          let desc = '';
          if (a.notes) desc += a.notes;
          if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
-@@ -617,6 +620,27 @@ export class CalendarService {
+@@ -617,6 +631,28 @@ export class CalendarService {
          events.push(ev);
        }
  
 +      // RMP: a timed day note ("18:00 FCO Leg 1") is an instruction crew want an alert for,
 +      // so it becomes its own 15-minute event, after-midnight times on the next calendar day.
-+      const noteZone = timed.length > 0 ? resolveTimeZone(timed[0].place_lat, timed[0].place_lng) : null;
 +      for (const n of notes) {
 +        // The note's time field may carry detail after the clock ("00:25 Meet by trailer"), as the planner allows.
 +        const raw = typeof n.time === 'string' ? n.time.trim() : '';
@@ -48,6 +74,8 @@ index e991e11..0cdc201 100644
 +        const hhmm = `${clock[1].padStart(2, '0')}:${clock[2]}`;
 +        const detail = clock[3].trim().replace(/^[·•\-–—:,]\s*/, '');
 +        const onDate = isAfterMidnight(hhmm) ? addDays(day.date, 1) : day.date;
++        // RMP: the zone written in the note, else where the crew is at that time (the place row before it).
++        const noteZone = zoneFromText(`${n.text ?? ''} ${detail}`) ?? zoneAtTime(rallyClock(hhmm), dayZones);
 +        let ev = `BEGIN:VEVENT\r\nUID:${uid(n.id, 'note')}\r\nDTSTAMP:${now}\r\n`;
 +        ev += dtLine('DTSTART', hhmm, noteZone, onDate + 'T00:00');
 +        const stop = plusMinutes(onDate, hhmm, 15);

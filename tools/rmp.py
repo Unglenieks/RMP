@@ -3,10 +3,12 @@
 
     rmp bootstrap                       apply RMP's admin defaults (addons, categories, defaults, permissions, backups)
     rmp import PLAN.json [--replace]    create an event trip from a reviewed plan JSON (agent/plan.schema.json)
-    rmp branch TRIP --car 262 [--title T]  copy an event trip into a car plan, keeping people, participants and travelers
+    rmp branch TRIP --car 262 [--title T] [--owner EMAIL]  copy an event trip into a car plan, keeping people,
+                                        participants and travelers; --owner hands it to the crew chief
     rmp fill TRIP [--rules F]           add or refresh ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out)
+    rmp handover TRIP EMAIL             make a crew chief's account the car plan's owner (adds them as a member first)
     rmp share TRIP                      create the read-only share link and calendar feed, print both URLs
-    rmp check TRIP                      print a one-screen summary (rows per day, people, bookings, checklists)
+    rmp check TRIP [--fix]              print a one-screen summary; report (and with --fix repair) bookings filed on the wrong day
     rmp set-password --new-file F       change this account's password (the first admin must)
     rmp validate PLAN.json              check a plan JSON offline
 
@@ -349,7 +351,7 @@ def validate_plan(plan: dict) -> None:
 
 # The Fuel note's grammar, as the Fuel page and printout read it (overlay/client/src/rmp/fuel.ts).
 FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$', re.I)
-FUEL_MILES = re.compile(r',?\s*(\d+(?:\.\d+)?)\s*(?:mi(?:les)?)?\s*$', re.I)
+FUEL_MILES = re.compile(r',?\s*(?<![-\d.])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
 
 
 def fuel_schedule_problems(text: str) -> list[str]:
@@ -445,10 +447,42 @@ def cmd_branch(api: Api, args) -> None:
         if re.match(r'^\s*car\b', n.get('title') or '', re.I):
             content = car_note_for(content, args.car)
         api.call('POST', f'/trips/{nid}/collab/notes', {'title': n['title'], 'content': content})
-    desc = (src.get('description') or '').strip()
-    api.call('PUT', f'/trips/{nid}', {'description': (desc + '\n\n' if desc else '') + f'Car {args.car} plan, branched from trip #{sid} ({src["title"]}).'})
-    print(json.dumps({'trip_id': nid, 'title': title, 'base_trip': sid, 'people': len(idmap),
-                      'rows_with_participants': n_part, 'bookings_with_travelers': n_trav}))
+    # The trip description is public (cover, share page): it keeps the event's text only. The base trip is
+    # reported here, not written into the plan.
+    out = {'trip_id': nid, 'title': title, 'base_trip': sid, 'people': len(idmap),
+           'rows_with_participants': n_part, 'bookings_with_travelers': n_trav}
+    if args.owner:
+        out['owner'] = handover(api, nid, args.owner)
+    print(json.dumps(out))
+
+
+# ── handover ────────────────────────────────────────────────────────────────────
+def handover(api: Api, tid: int, email: str) -> str:
+    """Make EMAIL's account the owner of trip TID. Guest names, the share link, the calendar feed and trip
+    details are owner-only in TREK, so a crew chief needs to own their car plan. The previous owner (the agent
+    account) stays a member; admins keep admin rights."""
+    def roster():
+        r = api.call('GET', f'/trips/{tid}/members')
+        return r.get('owner') or {}, r.get('members') or []
+    owner, members = roster()
+    if (owner.get('email') or '').lower() == email.lower():
+        return email
+    if not any((m.get('email') or '').lower() == email.lower() for m in members):
+        api.call('POST', f'/trips/{tid}/members', {'identifier': email})
+        owner, members = roster()
+    target = next((m for m in members if (m.get('email') or '').lower() == email.lower()), None)
+    if not target:
+        sys.exit(f'rmp: no account {email!r} (invite them first: Admin → Users → Invite links)')
+    api.call('POST', f'/trips/{tid}/transfer', {'newOwnerId': target['id']})
+    owner, _ = roster()
+    if (owner.get('email') or '').lower() != email.lower():
+        sys.exit(f'rmp: handover of trip {tid} to {email} did not take effect')
+    return email
+
+
+def cmd_handover(api: Api, args) -> None:
+    t = find_trip(api, args.trip)
+    print(json.dumps({'trip_id': t['id'], 'owner': handover(api, t['id'], args.email)}))
 
 
 # ── fill ────────────────────────────────────────────────────────────────────────
@@ -516,7 +550,8 @@ def cmd_fill(api: Api, args) -> None:
         out = []
         for a in d.get('assignments', []):
             p = a.get('place') or places.get(a['place_id']) or {}
-            out.append({'t': mins(a.get('assignment_time') or p.get('place_time')), 'text': a.get('notes') or '', 'place': p, 'kind': 'stop',
+            out.append({'t': mins(a.get('assignment_time') or p.get('place_time')), 'end': mins(a.get('assignment_end_time')),
+                        'text': a.get('notes') or '', 'place': p, 'kind': 'stop',
                         'who': {x['user_id'] for x in a.get('participants') or []}})
         for n in d.get('notes_items', []):
             if str(n.get('text', '')).startswith(AUTO):
@@ -541,18 +576,42 @@ def cmd_fill(api: Api, args) -> None:
             wake_at[d['id']] = w
             plan[d['id']].append((w, rules['wake']['text']))
         span = (rally(rs[0]['t']), rally(rs[-1]['t']))
+        gap = rules.get('meal_gap', {'before': 20, 'after': 40, 'step': 15})
+        busy = [rally(r['t']) for r in rs]
+
+        def free(t: int) -> bool:
+            return not any(t - gap['before'] <= b <= t + gap['after'] for b in busy)
         for meal in rules['meals']:
             if has(rs, meal['match']):
                 continue
             at = mins(meal['time']) if meal.get('time') else wake_at[d['id']] + meal.get('after_wake', 30)
+            if meal.get('time'):
+                # A fixed-time meal moves to the nearest free slot in its window, or is left out: a rally day's
+                # rows (parc, service, a tow) are the plan, and a meal on top of one is noise.
+                w, step = meal.get('window_minutes', 0), gap['step']
+                tries = sorted({rally(at) + k for k in range(-w, w + 1, step)}, key=lambda t: abs(t - rally(at)))
+                slot = next((t for t in tries if span[0] <= t <= span[1] and free(t)), None)
+                if slot is None:
+                    continue
+                at = slot % 1440
             if span[0] <= rally(at) <= span[1]:
                 plan[d['id']].append((at, meal['text']))
         if rules['drive_legs']['enabled']:
             stops = [r for r in rs if r['kind'] == 'stop' and r['place'].get('lat') is not None]
             skip_from = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
+            comp_text = re.compile(rules['drive_legs'].get('skip_text', r'$^'), re.I)
+            comp_cats = {c.lower() for c in rules['drive_legs'].get('skip_categories', [])}
+            towing = bool(re.search(rules['drive_legs'].get('tow_match', r'$^'), ' '.join(r['text'] for r in rs), re.I))
+            factor = rules['drive_legs'].get('tow_factor', 1.0) if towing else 1.0
+
+            def competitive(r) -> bool:
+                cat = str(r['place'].get('category_name') or (r['place'].get('category') or {}).get('name') or '').lower()
+                return cat in comp_cats or bool(comp_text.search(r['text']))
             for x, y in zip(stops, stops[1:]):
                 if x['place'].get('id') == y['place'].get('id'):
                     continue
+                if competitive(x) or competitive(y):
+                    continue  # in competition the time card sets the transits
                 if not x['who'] or not y['who'] or not (x['who'] & y['who']):
                     continue  # unknown or different people at each end: nobody we know drives this leg
                 between = [r for r in rs if rally(x['t']) <= rally(r['t']) <= rally(y['t']) and r is not y]
@@ -565,11 +624,14 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
                     continue
-                leave = rally(y['t']) - round(leg[0] / 60) - rules['drive_legs']['buffer_minutes']
-                if leave <= rally(x['t']):
+                minutes = round(leg[0] * factor / 60)
+                leave = rally(y['t']) - minutes - rules['drive_legs']['buffer_minutes']
+                start = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
+                if leave <= start:
                     continue  # no room before the next stop: the times already include the drive
                 plan[d['id']].append((leave % 1440, rules['drive_legs']['text'].format(
-                    to=y['place'].get('name', ''), minutes=round(leg[0] / 60), miles=f'{leg[1] / 1609.34:.0f}')))
+                    to=y['place'].get('name', ''), minutes=minutes, miles=f'{leg[1] / 1609.34:.0f}')
+                    + (' · towing' if factor != 1.0 else '')))
     for i, d in enumerate(days):
         rs = rows(d)
         if not rs or has(rs, rules['bed']['match']) or i + 1 >= len(days) or days[i + 1]['id'] not in wake_at:
@@ -635,9 +697,33 @@ def cmd_share(api: Api, args) -> None:
     print(json.dumps({'trip_id': t['id'], 'share_url': f'{api.base}/shared/{tok}', 'calendar_feed': feed.get('feed_url')}))
 
 
+def misfiled_bookings(b: dict) -> list[dict]:
+    """Dated bookings (not stays) whose day isn't their date: TREK's booking form used to file a new booking under
+    the day selected in the planner instead of its own date."""
+    date_of = {d['id']: d.get('date') for d in b.get('days', [])}
+    out = []
+    for r in b.get('reservations', []):
+        when = str(r.get('reservation_time') or '')[:10]
+        if r.get('accommodation_id') is not None or r.get('type') == 'hotel' or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', when):
+            continue
+        if r.get('day_id') is not None and date_of.get(r['day_id']) not in (None, when):
+            out.append(r)
+    return out
+
+
 def cmd_check(api: Api, args) -> None:
     t = find_trip(api, args.trip)
     b = api.call('GET', f"/trips/{t['id']}/bundle")
+    bad = misfiled_bookings(b)
+    if bad and args.fix:
+        for r in bad:
+            # Re-saving the times without a day lets the server file it under its own date (and end date).
+            api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}",
+                     {'reservation_time': r['reservation_time'], 'reservation_end_time': r.get('reservation_end_time'),
+                      'day_id': None})
+        b = api.call('GET', f"/trips/{t['id']}/bundle")
+        print(f'  fixed {len(bad)} booking(s) filed on the wrong day')
+        bad = misfiled_bookings(b)
     print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
     for d in sorted(b['days'], key=lambda d: d['day_number']):
         a = d.get('assignments', [])
@@ -648,6 +734,9 @@ def cmd_check(api: Api, args) -> None:
           f"  travelers {sum(len(r.get('travelers', [])) for r in b.get('reservations', []))}"
           f"  participants {sum(len(a.get('participants', [])) for d in b['days'] for a in d.get('assignments', []))}"
           f"  checklist {len(b.get('todoItems', []))}  packing {len(b.get('packingItems', []))}")
+    for r in bad:
+        print(f"  WRONG DAY: booking #{r['id']} {r.get('title')!r} is dated {str(r['reservation_time'])[:10]}"
+              f" but filed under another day (rmp check --fix)")
 
 
 def main() -> None:
@@ -656,11 +745,13 @@ def main() -> None:
     s = sub.add_parser('bootstrap'); s.add_argument('--prune-categories', action='store_true', help="delete TREK's default categories")
     s = sub.add_parser('import'); s.add_argument('plan'); s.add_argument('--replace', action='store_true')
     s = sub.add_parser('branch'); s.add_argument('trip'); s.add_argument('--car', required=True); s.add_argument('--title')
+    s.add_argument('--owner', help="crew chief's account e-mail: hand the new car plan to them")
+    s = sub.add_parser('handover'); s.add_argument('trip'); s.add_argument('email')
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
     s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
     s = sub.add_parser('share'); s.add_argument('trip')
     s = sub.add_parser('set-password'); s.add_argument('--new-file', required=True)
-    s = sub.add_parser('check'); s.add_argument('trip')
+    s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day')
     s = sub.add_parser('validate', help='check a plan JSON without an instance'); s.add_argument('plan')
     args = ap.parse_args()
     if args.cmd == 'validate':
@@ -670,7 +761,7 @@ def main() -> None:
     api = Api()
     api.login()
     {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
-     'share': cmd_share, 'check': cmd_check, 'set-password': cmd_set_password}[args.cmd](api, args)
+     'share': cmd_share, 'check': cmd_check, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
 
 
 if __name__ == '__main__':

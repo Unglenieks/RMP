@@ -137,6 +137,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
 export function keyValues(content: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const line of String(content || '').split('\n')) {
+    if (/^\s*#/.test(line)) continue  // comment lines, as in the Fuel note
     const m = /^\s*[-*]?\s*([^:]{1,40}):\s*(.+?)\s*$/.exec(line)
     if (m) out[m[1].trim().toLowerCase()] = m[2]
   }

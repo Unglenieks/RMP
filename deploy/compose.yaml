@@ -25,6 +25,10 @@ services:
       TREK_PLUGINS_ENABLED: "false"
       TREK_API_DOCS_ENABLED: "false"
       TREK_DB_PRE_MIGRATE_SNAPSHOT: "true"
+      # TREK's hosted places/routing services (liketrek.com) receive venue coordinates and searches under a
+      # registered key and have a daily allowance; off, place search uses OpenStreetMap Nominatim and routes
+      # come from the public OSRM router in the browser, as the printout already does.
+      TREK_SERVICES: "off"
     volumes:
       - rmp-data:/app/data
       - rmp-uploads:/app/uploads

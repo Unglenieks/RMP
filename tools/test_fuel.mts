@@ -1,7 +1,7 @@
 // Unit checks for the fuel planner (overlay/client/src/rmp/fuel.ts). No dependencies:
 //   node --experimental-strip-types tools/test_fuel.mts
 import assert from 'node:assert/strict'
-import { fuelInputs, parseFuelSchedule, planFuel, setNoteValues } from '../overlay/client/src/rmp/fuel.ts'
+import { L_PER_GAL, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues } from '../overlay/client/src/rmp/fuel.ts'
 
 const near = (a: number, b: number, msg: string) => assert.ok(Math.abs(a - b) < 0.05, `${msg}: ${a} ≠ ${b}`)
 
@@ -25,7 +25,7 @@ assert.equal(s.items[6].kind, 'transit'); assert.equal((s.items[6] as any).miles
 
 // Inputs: "MPG" stands in for missing stage/transit MPG; "(confirm…)" is not a number
 const kv = { 'tank (gal)': '15', 'reserve %': '20', 'mpg': '12', 'stage mpg': '(confirm for car 262)' }
-assert.deepEqual(fuelInputs(kv), { tank: 15, reservePct: 20, stageMpg: 12, transitMpg: 12, startGal: null })
+assert.deepEqual(fuelInputs(kv), { tank: 15, reservePct: 20, stageMpg: 12, transitMpg: 12, startGal: null, jugGal: null })
 
 // Missing figures → no rows, names what is missing
 const miss = planFuel(parseFuelSchedule('Stage: SS1, 10'), { tank: null, reservePct: null, stageMpg: null, transitMpg: null, startGal: null })
@@ -70,5 +70,25 @@ near(sp.rows[1].add!, 1, 'splash capped by tank'); assert.match(sp.rows[1].warn!
 assert.equal(
   setNoteValues('Car: 262\nTank (gal): (confirm for car 262)\nStage miles: 98.4', [['Tank (gal)', '15'], ['Stage MPG', '6.5'], ['Reserve %', null]]),
   'Car: 262\nTank (gal): 15\nStage miles: 98.4\nStage MPG: 6.5')
+
+// Metric notice boards: km and litres convert; an unreadable amount or unit is never guessed at
+const m = parseFuelSchedule(`Stage: SS1, 16.09 km
+Transit: A → B, 10 kms
+Fuel: RZ 1, splash 20 L
+Fuel: RZ 2, splash 5 jerrycans
+Transit: B, -10
+Stage: SS9, 10 furlongs`)
+assert.equal(m.items.length, 3)
+near((m.items[0] as any).miles, 10, '16.09 km'); near((m.items[1] as any).miles, 6.21, '10 km')
+assert.equal((m.items[2] as any).mode, 'splash'); near((m.items[2] as any).gal, 20 / L_PER_GAL, 'splash 20 L')
+assert.deepEqual(m.skipped.map(x => x.line), [4, 5, 6])
+const mk = fuelInputs({ 'tank (l)': '60', 'stage l/100km': '47', 'transit mpg': '14', 'jug (l)': '20' })
+near(mk.tank!, 60 / L_PER_GAL, 'tank 60 L'); near(mk.stageMpg!, 5.0, '47 L/100km'); near(mk.jugGal!, 5.28, 'jug 20 L')
+near(fuelInputs({ tank: '60 L' }).tank!, 15.85, 'tank "60 L"')
+
+// The Car note's totals are checked against the schedule
+assert.equal(crossCheck({ 'stage miles': '103.51', 'transit miles': '105.33' }, { stageMiles: 105.3, transitMiles: 103.5 }).length, 2)  // the field test's swapped columns
+assert.equal(crossCheck({ 'stage miles': '90', 'transit miles': '105.33' }, { stageMiles: 105.3, transitMiles: 105.3 }).length, 1)
+assert.equal(crossCheck({ 'stage miles': '98.4' }, { stageMiles: 98.4, transitMiles: 0 }).length, 0)
 
 console.log('fuel: all checks passed')

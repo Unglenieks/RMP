@@ -1,0 +1,156 @@
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index 85075f9..5c16dc9 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -93,6 +93,7 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
+ import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
+ import { rmpHidden } from '../../rmp/hidden' // RMP
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
++import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
+ 
+ export interface DayPlanSidebarProps {
+   tripId: number
+@@ -1344,6 +1345,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+ 
+   // ── Per-segment / per-day travel mode (#1281) ──────────────────────────────
+   const { legModeMenu, persistLegMode } = useLegModeActions({ tripId, toast, t, tripActions })
++  const rmpPeople = useRmpPeople(tripId) // RMP: guests' names, not "G"
+ 
+   // Set the mode of the leg LEAVING this stop. Optimistic (the connector + map
+   // recompute from the store), then persisted; null clears the override so the leg
+@@ -2087,9 +2089,9 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                               {assignment.participants?.length > 0 && (
+                                 <div className="mt-1 flex items-center">
+                                   {assignment.participants.slice(0, 5).map((p, pi) => (
+-                                    <div key={p.user_id} className="grid h-4 w-4 flex-none place-items-center overflow-hidden rounded-full border-[1.5px] border-surface-card bg-surface-tertiary font-bold text-content-muted"
++                                    <div key={p.user_id} title={rmpPersonName(p, rmpPeople) /* RMP */} className="grid h-4 w-4 flex-none place-items-center overflow-hidden rounded-full border-[1.5px] border-surface-card bg-surface-tertiary font-bold text-content-muted"
+                                       style={{ ...fs(7), marginInlineStart: pi > 0 ? -4 : 0 }}>
+-                                      {p.avatar ? <img src={avatarSrc(p.avatar)!} alt={p.username ?? ''} className="h-full w-full object-cover" /> : p.username?.[0]?.toUpperCase()}
++                                      {p.avatar ? <img src={avatarSrc(p.avatar)!} alt={p.username ?? ''} className="h-full w-full object-cover" /> : rmpInitials(p, rmpPeople) /* RMP */}
+                                     </div>
+                                   ))}
+                                   {assignment.participants.length > 5 && (
+diff --git a/client/src/pages/DashboardPage.tsx b/client/src/pages/DashboardPage.tsx
+index fa0c5ed..49c48f7 100644
+--- a/client/src/pages/DashboardPage.tsx
++++ b/client/src/pages/DashboardPage.tsx
+@@ -37,6 +37,7 @@ import { useSettingsStore } from '../store/settingsStore'
+ import { useAddonStore } from '../store/addonStore'
+ import { normalizeAppearance } from '@trek/shared'
+ import '../styles/dashboard.css'
++import { useCanDo } from '../store/permissionsStore' // RMP
+ 
+ const GRADIENTS = [
+   'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
+@@ -98,6 +99,7 @@ export default function DashboardPage(): React.ReactElement {
+ }
+ 
+ function DashboardPageDesktop(): React.ReactElement {
++  const rmpCanCreate = useCanDo()('trip_create') // RMP: crew chiefs don't create trips; don't offer it
+   // Page = wiring container: all state, data loading and mutations live in the
+   // useDashboard data hook; this component only renders what it returns.
+   const {
+@@ -258,7 +260,7 @@ function DashboardPageDesktop(): React.ReactElement {
+                     <TripCardSkeleton />
+                   </>
+                 )}
+-                {tripFilter === 'planned' && !search.active && !isLoading && (
++                {rmpCanCreate && tripFilter === 'planned' && !search.active && !isLoading && (
+                   <button type="button" className="add-trip-card" onClick={() => { setEditingTrip(null); setShowForm(true) }}>
+                     <div>
+                       <div className="circ"><Plus size={20} /></div>
+@@ -283,7 +285,7 @@ function DashboardPageDesktop(): React.ReactElement {
+         </main>
+       </div>
+ 
+-      <button type="button"
++      {rmpCanCreate && <button type="button"
+         className="fab-new-trip"
+         onClick={() => { setEditingTrip(null); setShowForm(true) }}
+         aria-label={t('dashboard.newTrip')}
+@@ -291,7 +293,7 @@ function DashboardPageDesktop(): React.ReactElement {
+       >
+         <Plus size={22} strokeWidth={2.4} />
+         <span className="fab-label">{t('dashboard.newTrip')}</span>
+-      </button>
++      </button>}
+ 
+       {showForm && (
+         <TripFormModal
+diff --git a/client/src/pages/LoginPage.tsx b/client/src/pages/LoginPage.tsx
+index 9f1409a..27595c5 100644
+--- a/client/src/pages/LoginPage.tsx
++++ b/client/src/pages/LoginPage.tsx
+@@ -14,7 +14,7 @@ import {
+ import React from 'react';
+ import ToggleSwitch from '../components/Settings/ToggleSwitch';
+ import { SUPPORTED_LANGUAGES, useTranslation } from '../i18n';
+-import { RMP_ENGLISH_ONLY } from '../rmp/hidden'; // RMP
++import { RMP_ENGLISH_ONLY, rmpHidden } from '../rmp/hidden'; // RMP
+ import { IDP_LOGIN_URL, useLogin } from './login/useLogin';
+ import LoginWorld from './login/LoginWorld';
+ import AppLogin from './login/AppLogin';
+@@ -939,7 +939,7 @@ export default function LoginPage(): React.ReactElement {
+                               {t('login.rememberMe')}
+                             </span>
+                           </div>
+-                          <button
++                          {!rmpHidden('login:forgot') /* RMP: no e-mail, so no reset link */ && <button
+                             type="button"
+                             onClick={() => navigate('/forgot-password')}
+                             style={{
+@@ -960,7 +960,7 @@ export default function LoginPage(): React.ReactElement {
+                             }}
+                           >
+                             {t('login.forgotPassword')}
+-                          </button>
++                          </button>}
+                         </div>
+                       )}
+                     </div>
+diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/sharedTrip/SharedMap.tsx
+index 1f34e57..c379a4d 100644
+--- a/client/src/pages/sharedTrip/SharedMap.tsx
++++ b/client/src/pages/sharedTrip/SharedMap.tsx
+@@ -17,6 +17,7 @@ import { renderIconMarkup } from '../../utils/iconMarkup'
+ import { computeMapViewport, TILE_SIZE_RASTER } from '../../utils/mapViewport'
+ import { safeHexColor } from '../../utils/safeColor'
+ import { resolveBasemap } from '../../utils/tileUrl'
++import { rmpEventPlaces } from '../../rmp/overviewDays' // RMP
+ 
+ // Injected into Leaflet's marker HTML, where CSS variables cannot reach, the same
+ // reason MapView.tsx is exempt from theme:lint outright.
+@@ -118,7 +119,9 @@ export function SharedMap({ places, line, orderByPlace, cartoApiKey, days, selec
+   const measured = card !== null && card.width > 0 && card.height > 0
+   // Open framed on the trip's places instead of on Paris. MapContainer only reads
+   // center/zoom at mount, so recomputing this per render is free.
+-  const framed = computeMapViewport(places, {
++  // RMP: the whole trip opens on the event, not on the shop-to-venue drive across the continent.
++  const framePlaces = selectedDay == null ? rmpEventPlaces(places) : places
++  const framed = computeMapViewport(framePlaces, {
+     tileSize: TILE_SIZE_RASTER,
+     padding: FRAME_PADDING,
+     maxZoom: FRAME_MAX_ZOOM,
+@@ -153,7 +156,7 @@ export function SharedMap({ places, line, orderByPlace, cartoApiKey, days, selec
+         ) : (
+           <TileLayer url={basemap.url} attribution={attributionForTile(basemap.url)} referrerPolicy="strict-origin-when-cross-origin" />
+         )}
+-        <FitBoundsToPlaces places={places} framedOnMount={measured && framed !== null} />
++        <FitBoundsToPlaces places={framePlaces} framedOnMount={measured && framed !== null} />
+         {selectedDay != null && line.length > 1 && (
+           <Polyline
+             positions={line.map(p => [p.lat, p.lng])}
+diff --git a/client/src/theme/applyAppearance.ts b/client/src/theme/applyAppearance.ts
+index b7a7183..a7b79f7 100644
+--- a/client/src/theme/applyAppearance.ts
++++ b/client/src/theme/applyAppearance.ts
+@@ -44,7 +44,8 @@ interface AppearanceSnapshot {
+ }
+ 
+ function resolveDark(darkMode: DarkModeSetting, isSharedPage: boolean): boolean {
+-  if (isSharedPage) return false
++  // RMP: crew open the share link on a phone in the dark; it follows the phone's setting.
++  if (isSharedPage) return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+   if (darkMode === 'auto') {
+     return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+   }
