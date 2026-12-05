@@ -162,10 +162,26 @@ index 4da917f..679523e 100644
              <DialogSection className={mode === 'trip' && onRate ? 'flex-none' : 'hidden flex-none md:block'} label={t('places.details.fact.rating')}>
                <div className="flex flex-col gap-1.5">
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
-index efb30e8..29d29ea 100644
+index efb30e8..7895963 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
-@@ -337,6 +337,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -30,6 +30,7 @@ import { openRouteTarget } from './openRouteTarget'
+ import MDayPager from '../../../components/MDayPager'
+ import { edgeFadeClass, useEdgeFade } from '../../../components/useEdgeFade'
+ import { useDayPreviewStore } from '../../../dayPreviewStore'
++import { rmpTowSeg, useRmpTowing } from '../../../../rmp/tow'
+ import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ 
+ /**
+@@ -113,6 +114,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+   onDragging?: (dragging: boolean) => void
+ }) {
+   const tl = useMPlanTimeline(planner, pageDayId)
++  const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
+   const { t, trip, can } = planner
+   const canEdit = can('day_edit', trip)
+   const canEditPlaces = can('place_edit', trip)
+@@ -337,13 +339,14 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
                    reorder={reorderFor(row.item)}
                    drag={dragFor(row)}
                    onEdit={() => shell.openSheet('note', { dayId: day.id, note: row.note })}
@@ -173,6 +189,14 @@ index efb30e8..29d29ea 100644
                  />
                )
              case 'conn':
+               return (
+                 <ConnRow
+                   key={row.key}
+-                  seg={row.seg}
++                  seg={rmpTowSeg(row.seg, row.assignmentId != null && rmpTow.has(row.assignmentId))}
+                   onTap={legTap(row.seg, row.assignmentId != null ? owned(row.assignmentId, false) : owned(row.incomingAssignmentId, true))}
+                 />
+               )
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 index 7b4d292..8103ed0 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx

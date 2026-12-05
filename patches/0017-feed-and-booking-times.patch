@@ -1,8 +1,38 @@
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 5c16dc9..1fd8734 100644
+index 5c16dc9..cb4f002 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
-@@ -2284,8 +2284,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -93,6 +93,7 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
+ import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
+ import { rmpHidden } from '../../rmp/hidden' // RMP
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
++import { rmpTowSeg, useRmpTowing } from '../../rmp/tow'
+ import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
+ 
+ export interface DayPlanSidebarProps {
+@@ -1181,6 +1182,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+ const NARROW_PLAN_PX = 320
+ 
+ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarProps) {
++  const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
+   const S = useDayPlanSidebar(props)
+   const {
+     tripId,
+@@ -2130,11 +2132,11 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                           {routeLegs[day.id]?.[assignment.id] && (canEditDays ? (
+                             <Tooltip label={t('dayplan.transportMode.change')} placement="top">
+                               <div role="button" tabIndex={0}  onClick={e => openLegModeMenu(e, assignment.id, day.id, routeLegs[day.id]![assignment.id])} onKeyDown={e => openLegMenuByKey(e, m => openLegModeMenu(m, assignment.id, day.id, routeLegs[day.id]![assignment.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
+-                                <RouteConnector seg={routeLegs[day.id]![assignment.id]} profile={routeProfile} />
++                                <RouteConnector seg={rmpTowSeg(routeLegs[day.id]![assignment.id], rmpTow.has(assignment.id))} profile={routeProfile} />
+                               </div>
+                             </Tooltip>
+                           ) : (
+-                            <RouteConnector seg={routeLegs[day.id]![assignment.id]} profile={routeProfile} />
++                            <RouteConnector seg={rmpTowSeg(routeLegs[day.id]![assignment.id], rmpTow.has(assignment.id))} profile={routeProfile} />
+                           ))}
+                           </React.Fragment>
+                         )
+@@ -2284,8 +2286,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  // What the time pill actually says: a day in the middle of a
                                  // span has no time of its own, and an empty pill is noise.
                                  const timeText = [
