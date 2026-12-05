@@ -1,0 +1,113 @@
+diff --git a/client/src/App.tsx b/client/src/App.tsx
+index 8337fa6..e17502c 100644
+--- a/client/src/App.tsx
++++ b/client/src/App.tsx
+@@ -20,7 +20,7 @@ import ErrorBoundary from './components/shared/ErrorBoundary'
+ import AppBootScreen from './components/shared/AppBootScreen'
+ import { endAppBoot, isAppBoot } from './native/appBoot'
+ import { lazyWithRetry } from './utils/lazyWithRetry'
+-import { rmpHidden, RMP_HIDE_UPSTREAM_NOTICES } from './rmp/hidden' // RMP
++import { rmpHidden, RMP_HIDE_UPSTREAM_NOTICES, RMP_START_DASHBOARD } from './rmp/hidden' // RMP
+ import { reconcileAppVersion } from './utils/versionHandover'
+ import { useServerVersionStore } from './store/serverVersionStore'
+ import { useIsPhone } from './mobile/useIsPhone'
+@@ -264,6 +264,9 @@ function RootRedirect() {
+ 
+   useEffect(() => {
+     if (isLoading || !isAuthenticated || target) return
++    // RMP: the start page is always the dashboard; TREK's start-destination setting waited on settings and could
++    // leave "/" on a spinner (field test 3, B10).
++    if (RMP_START_DASHBOARD) { setTarget('/dashboard'); return }
+     // The installed app coming back after the system threw it away (#1024):
+     // back to the trip and tab it was in, ahead of the start page.
+     const resume = takeResumeRoute()
+diff --git a/client/src/components/Map/valhallaRoute.ts b/client/src/components/Map/valhallaRoute.ts
+index 5753c4a..a90f211 100644
+--- a/client/src/components/Map/valhallaRoute.ts
++++ b/client/src/components/Map/valhallaRoute.ts
+@@ -11,6 +11,7 @@ import { useSettingsStore } from '../../store/settingsStore'
+ import { decodePolyline } from './transitGeometry'
+ import { ferrySpansOf, type ValhallaManeuver } from './valhallaFerries'
+ import { haversineKm } from '../../utils/geo'
++import { RMP_TREK_SERVICES } from '../../rmp/config'
+ import type { Waypoint, SnappedWaypoint, RouteAvoidClass } from '../../types'
+ 
+ /**
+@@ -242,7 +243,7 @@ function currentProvider(ignoreRest = false): { provider: ValhallaProvider | nul
+     provider: settings.routing_valhalla_provider,
+     valhallaUrl: own,
+     routingUrl: settings.routing_base_url,
+-    trekAvailable: ignoreRest || Date.now() >= relayRestingUntil,
++    trekAvailable: RMP_TREK_SERVICES && (ignoreRest || Date.now() >= relayRestingUntil),
+   })
+   return { provider, own }
+ }
+diff --git a/client/src/components/Planner/placeGoogleMaps.test.ts b/client/src/components/Planner/placeGoogleMaps.test.ts
+index 7048d66..f8f5639 100644
+--- a/client/src/components/Planner/placeGoogleMaps.test.ts
++++ b/client/src/components/Planner/placeGoogleMaps.test.ts
+@@ -27,7 +27,8 @@ describe('getGoogleMapsUrlForPlace', () => {
+   it('FE-PLACE-GMAPS-005: searches by name and address when Google knows the place by neither id', () => {
+     // #1278: coordinates alone open a nameless pin rather than the place, and
+     // Google documents query=PLACE_NAME,ADDRESS for precisely this case.
+-    const url = getGoogleMapsUrlForPlace({ ...base, address: 'Champ de Mars, 75007 Paris' })
++    // RMP: only without a stored position; a rally venue's coordinates win (field test 2, B5).
++    const url = getGoogleMapsUrlForPlace({ ...base, lat: null, lng: null, address: 'Champ de Mars, 75007 Paris' } as any)
+     expect(url).toBe('https://www.google.com/maps/search/?api=1&query=Eiffel%20Tower%2C%20Champ%20de%20Mars%2C%2075007%20Paris')
+   })
+ 
+diff --git a/client/src/components/Planner/placeGoogleMaps.ts b/client/src/components/Planner/placeGoogleMaps.ts
+index 34d6839..78c32b2 100644
+--- a/client/src/components/Planner/placeGoogleMaps.ts
++++ b/client/src/components/Planner/placeGoogleMaps.ts
+@@ -14,6 +14,9 @@ export function getGoogleMapsUrlForPlace(place: PlaceLike | null | undefined, de
+     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name)}&query_place_id=${encodeURIComponent(placeId)}`
+   }
+   if (detailsUrl) return detailsUrl
++  // RMP: rally venues are named for the crew ("Stages · Old Detlor / Old Hastings", a private cottage, a GPS-only
++  // service park), so Google can't find them by name; the stored position is the place (field test 2, B5).
++  if (place.lat != null && place.lng != null) return `https://www.google.com/maps/search/?api=1&query=${place.lat},${place.lng}`
+ 
+   // No Google identifier of any kind. Coordinates alone drop a pin on a spot
+   // with no name attached, which is what #1278 reported: the map opens, but not
+diff --git a/client/src/store/slices/budgetSlice.ts b/client/src/store/slices/budgetSlice.ts
+index 0cb5b68..858ec43 100644
+--- a/client/src/store/slices/budgetSlice.ts
++++ b/client/src/store/slices/budgetSlice.ts
+@@ -6,6 +6,7 @@ import type { BudgetCreateItemRequest, BudgetFallbackFx, BudgetFreezeRatesRespon
+ import { getApiErrorMessage } from '../../types'
+ import { withFallbackFx } from '../../hooks/useExchangeRates'
+ import { notify } from '../notify'
++import { RMP_HIDDEN_TABS } from '../../rmp/hidden'
+ import { orderBudgetByCategories } from './budgetOrder'
+ 
+ type SetState = StoreApi<TripStoreState>['setState']
+@@ -34,6 +35,7 @@ function openTripCurrency(get: GetState, tripId: number | string): string | null
+ 
+ export const createBudgetSlice = (set: SetState, get: GetState): BudgetSlice => ({
+   loadBudgetItems: async (tripId) => {
++    if (RMP_HIDDEN_TABS.includes('finanzplan')) return  // RMP: Costs is hidden and its addon off (no 503 per trip open)
+     try {
+       const data = await budgetRepo.list(tripId)
+       set({ budgetItems: data.items })
+diff --git a/client/src/store/tripStore.ts b/client/src/store/tripStore.ts
+index 8323bba..dc3b2fd 100644
+--- a/client/src/store/tripStore.ts
++++ b/client/src/store/tripStore.ts
+@@ -39,6 +39,7 @@ import type { BudgetSlice } from './slices/budgetSlice'
+ import type { ReservationsSlice } from './slices/reservationsSlice'
+ import type { FilesSlice } from './slices/filesSlice'
+ import type { TripTagsSlice } from './slices/tripTagsSlice'
++import { RMP_HIDDEN_TABS } from '../rmp/hidden'
+ import type { PlacesRatingFloor } from '../utils/placesFilter'
+ 
+ /** The part of the world the trip's plan map shows, as its last move left it. */
+@@ -204,7 +205,7 @@ export const useTripStore = create<TripStoreState>((set, get) => ({
+         // Budget / reservations / files are hydrated here too so the offline
+         // path is uniform (no separate tab-gated effects). Non-fatal: a failure
+         // in any of these must not blank the whole trip.
+-        budgetRepo.list(tripId).catch(() => ({ items: [] as BudgetItem[] })),
++        (RMP_HIDDEN_TABS.includes('finanzplan') ? Promise.resolve({ items: [] as BudgetItem[] }) : budgetRepo.list(tripId).catch(() => ({ items: [] as BudgetItem[] }))), // RMP: Costs off
+         reservationRepo.list(tripId).catch(() => ({ reservations: [] as Reservation[] })),
+         fileRepo.list(tripId).catch(() => ({ files: [] as TripFile[] })),
+         isEffectivelyOnline()

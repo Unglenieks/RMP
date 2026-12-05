@@ -6,9 +6,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
+import { useTranslation } from '../i18n'
 import {
   type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
-  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType,
+  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneShort,
 } from './printModel'
 import { crossCheck, fuelInputs, parseFuelSchedule, planFuel } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
@@ -18,6 +19,9 @@ import { rmpGatedFetch } from './routeGate'
 import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
+
+// One decimal for figures on paper (a converted 26 L/100km is 9.046714… mpg).
+const r1 = (n: number) => Math.round(n * 10) / 10
 
 type Eta = { s: number; m: number } | 'none' | null
 
@@ -54,18 +58,27 @@ export default function PrintPlanPage() {
   const { id } = useParams()
   const [params, setParams] = useSearchParams()
   const mine = params.get('mine') === '1'
-  const rev = params.get('rev') || ''
+  // The revision is remembered per plan on this device, so a reprint keeps its REV mark (field test 2, F9).
+  const revKey = `rmp:print-rev:${id}`
+  const rev = params.get('rev') ?? (() => { try { return localStorage.getItem(revKey) || '' } catch { return '' } })()
+  const { t } = useTranslation()
+  useEffect(() => { const r = params.get('rev'); if (r != null) try { localStorage.setItem(revKey, r) } catch { /* private window */ } }, [params, revKey])
+  // Booking types in the app's words ("Entry, permits & tickets", "Accommodation"), not TREK's ids (B7).
+  const typeLabel = (type: string) => { const k = `reservations.type.${type}`; const v = t(k); return v && v !== k ? v : type }
   const me = useAuthStore(s => s.user)
   // Kept across remounts (see memoState): a print preview can remount the page.
   const [b, setB] = useMemoState<Any | null>(`print:${id}:bundle`, null)
   const [notes, setNotes] = useMemoState<Any[]>(`print:${id}:notes`, [])
+  const [notesState, setNotesState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [err, setErr] = useState<string | null>(null)
   const [weather, setWeather] = useMemoState<Record<string, Any>>(`print:${id}:weather`, {})
   const [etas, setEtas] = useMemoState<Record<string, { svc?: Eta; lodge?: Eta }>>(`print:${id}:etas`, {})
 
   useEffect(() => {
     tripsApi.bundle(id!).then(setB).catch(e => setErr(String(e?.message || e)))
-    apiClient.get(`/trips/${id}/collab/notes`).then(r => setNotes(r.data?.notes || [])).catch(() => setNotes([]))
+    // Contacts, Car and Fuel come from these notes: Print waits for them (Panel FT2 R1, Sol 9).
+    setNotesState('loading')
+    apiClient.get(`/trips/${id}/collab/notes`).then(r => { setNotes(r.data?.notes || []); setNotesState('ready') }).catch(() => setNotesState('error'))
   }, [id])
 
   const model = useMemo(() => {
@@ -94,7 +107,9 @@ export default function PrintPlanPage() {
     const enRoute = allResources.filter(p => !resources.includes(p))
     const days: Any[] = (b.days || []).slice().sort((a: Any, c: Any) => a.day_number - c.day_number)
     const dayById = new Map<number, Any>(days.map(d => [d.id, d]))
-    return { places, placeById, venues, resources, enRoute, service, lodging, hq, days, dayById, centre }
+    // The event's zone: times in another zone (the drive from Marquette, ET) are marked on paper (field test 3, M6).
+    const zone = placeZone(service) || placeZone(hq) || placeZone(centre)
+    return { places, placeById, venues, resources, enRoute, service, lodging, hq, days, dayById, centre, zone }
   }, [b])
 
   // ETAs from each local resource to service and to lodging.
@@ -181,9 +196,9 @@ export default function PrintPlanPage() {
   return (
     <div className="rmp-print">
       <div className="rmp-toolbar no-print">
-        <button onClick={printWhenReady}>Print / Save as PDF</button>
+        <button onClick={printWhenReady} disabled={notesState !== 'ready'}>{notesState === 'ready' ? 'Print / Save as PDF' : notesState === 'loading' ? 'Loading contacts and fuel…' : 'Contacts and fuel did not load: reload to print'}</button>
         <label>Revision <input value={rev} placeholder="REV 01-01"
-          onChange={e => { const p = new URLSearchParams(params); if (e.target.value) p.set('rev', e.target.value); else p.delete('rev'); setParams(p, { replace: true }) }} /></label>
+          onChange={e => { const p = new URLSearchParams(params); p.set('rev', e.target.value); try { localStorage.setItem(revKey, e.target.value) } catch { /* private window */ } setParams(p, { replace: true }) }} /></label>
         <label><input type="checkbox" checked={mine}
           onChange={e => { const p = new URLSearchParams(params); if (e.target.checked) p.set('mine', '1'); else p.delete('mine'); setParams(p, { replace: true }) }} /> Only my rows</label>
         <a href={`/trips/${id}`}>Back to plan</a>
@@ -224,12 +239,12 @@ export default function PrintPlanPage() {
           ? <>
               <table className="rmp-table rmp-kv"><tbody>
                 {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
-                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${fuelIn.tank} gal` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
+                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${r1(fuelIn.tank)} gal${kv['tank (l)'] ? ` (${kv['tank (l)']} L)` : ''}` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
                 <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
-                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg ?? confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
-                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg ?? confirm(kv['transit mpg'] ?? kv['mpg'])}</td></tr>
+                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg != null ? r1(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}{kv['stage l/100km'] ? ` (${kv['stage l/100km']} L/100km)` : ''}</td></tr>
+                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg != null ? r1(fuelIn.transitMpg) : confirm(kv['transit mpg'] ?? kv['mpg'])}{kv['transit l/100km'] ? ` (${kv['transit l/100km']} L/100km)` : ''}</td></tr>
                 {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{fuelIn.startGal} gal</td></tr>}
-                {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
+                {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{keyLabel(k)}</td><td>{v}</td></tr>)}
               </tbody></table>
               {fuelPlan.missing.length > 0
                 ? <>
@@ -240,7 +255,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> over {fuelPlan.stops} stops{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
@@ -263,9 +278,10 @@ export default function PrintPlanPage() {
         <section className="rmp-page">
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
-          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} /></div>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} /></div>
+          {/* Above the table, so it never spills onto a page of its own (Panel FT2 R2, Sol 6). */}
+          <p className="rmp-sub">Burn at {r1(fuelIn.stageMpg ?? 0)} mpg on stages and {r1(fuelIn.transitMpg ?? 0)} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
           <FuelTable plan={fuelPlan} />
-          <p className="rmp-sub">Burn at {fuelIn.stageMpg} mpg on stages and {fuelIn.transitMpg} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
         </section>
       )}
 
@@ -278,7 +294,7 @@ export default function PrintPlanPage() {
           <div key={t} className="rmp-keep">
             <h3>{t}</h3>
             <table className="rmp-table">
-              <thead><tr><th>Place</th><th>Address / phone</th><th>Hours</th><th>To service</th><th>To lodging</th></tr></thead>
+              <thead><tr><th>Place</th><th>Address / phone</th><th>Hours</th><th>To service</th><th>To {model.lodging ? String(model.lodging.name).split(' · ').pop() : 'lodging'}</th></tr></thead>
               <tbody>{model.resources.filter(p => p.rmpType === t).map(p => (
                 <tr key={p.id}>
                   <td><b>{p.name}</b>{placeNotes(p) && <div className="rmp-sub">{placeNotes(p)}</div>}</td>
@@ -330,11 +346,11 @@ export default function PrintPlanPage() {
                 <tr className="rmp-dayhead"><th colSpan={4}>
                   {d.title || `Day ${d.day_number}`} <span>{fmtDate(d.date)}{car ? ` · Car ${car}` : ''}{rev ? ` · ${rev}` : ''}</span>
                 </th></tr>
-                <tr><th>Time</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
+                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}</td>
+                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && model.zone && r.zone !== model.zone ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>
@@ -358,7 +374,7 @@ export default function PrintPlanPage() {
               : fmtWhen(r.reservation_end_time)
             return (
               <tr key={r.id}>
-                <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{r.type}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
+                <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
                 <td>{inDate}</td><td>{outDate}</td>
                 <td>{r.accommodation_name || r.location || r.place_name}</td>
                 <td>{r.confirmation_number}</td>
@@ -391,7 +407,10 @@ export function publicDescription(d?: string | null): string {
   return String(d || '').replace(/\n*\s*Car \S+ plan, branched from trip #\d+[^\n]*/g, '').trim()
 }
 
-const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'reserve', 'reserve %', 'reserve (%)', 'mpg', 'fuel economy', 'stage mpg', 'transit mpg', 'start fuel', 'start fuel (gal)', 'stage miles', 'transit miles']
+const FUEL_KEYS = ['car', 'tank', 'tank (gal)', 'tank (l)', 'reserve', 'reserve %', 'reserve (%)', 'mpg', 'fuel economy', 'stage mpg', 'transit mpg',
+  'stage l/100km', 'stage l/100 km', 'transit l/100km', 'transit l/100 km', 'l/100km', 'l/100 km', 'start fuel', 'start fuel (gal)', 'start fuel (l)', 'stage miles', 'transit miles']
+/** A Car-note key as written on a car sheet: "jug (l)" → "Jug (L)", "stage km" → "Stage km". */
+const keyLabel = (k: string) => (k[0].toUpperCase() + k.slice(1)).replace(/\(l\)/g, '(L)').replace(/\bl\/100 ?km\b/g, 'L/100km')
 
 /** A Car-note value that is not a number yet ("(confirm for car 262)") prints as written, or "confirm". */
 function confirm(v?: string): string {

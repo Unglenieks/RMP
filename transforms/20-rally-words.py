@@ -49,8 +49,9 @@ replace(EN + 'dashboard.ts', [
 ])
 replace(EN + 'reservations.ts', [
     ("'reservations.type.tour': 'Guided tour'", "'reservations.type.tour': 'Entry, permits & tickets'"),
+    ("'reservations.type.hotel': 'Accommodation'", "'reservations.type.hotel': 'Lodging'"),
     ("'reservations.titlePlaceholder': 'e.g. Lufthansa LH123, Hotel Adlon, ...'",
-     "'reservations.titlePlaceholder': 'e.g. UA 1823 ORD → SEA, The Inn at Big White, Service spot 27'"),
+     "'reservations.titlePlaceholder': 'e.g. Crew lodging, Service bay 14, Light tower rental'"),
     ("'reservations.locationPlaceholder': 'Address, Airport, Hotel...'",
      "'reservations.locationPlaceholder': 'Address, airport, service park…'"),
     ("'reservations.travelers.label': 'Travelers'", "'reservations.travelers.label': 'People'"),
@@ -66,11 +67,11 @@ replace(EN + 'admin.ts', [
     ("'admin.packingTemplates.categoryName': 'Category name (e.g. Clothing)'",
      "'admin.packingTemplates.categoryName': 'Category name (e.g. Trailer load)'"),
 ])
-# The day-note editor's one text box carries the time first (the rally plan's convention), then details.
+# The day-note editor: a Time field (rmp/noteTime.tsx) and the Details box; both are TREK's one note text.
 replace(EN + 'dayplan.ts', [
-    ("'dayplan.noteSubtitle': 'Daily Note'", "'dayplan.noteSubtitle': 'Time and details'"),
+    ("'dayplan.noteSubtitle': 'Daily Note'", "'dayplan.noteSubtitle': 'Details',\n  'dayplan.noteTime': 'Time'"),
     ("'notes.bodyPlaceholder': 'Details, links, reminders…'",
-     "'notes.bodyPlaceholder': 'Start with the time (24 h), then details: 18:30 Dinner at the inn. 00:00–03:59 is the night after the day.'"),
+     "'notes.bodyPlaceholder': 'Where, what to bring, links. End with [Crew] or [Drivers] for one group.'"),
 ])
 replace(EN + 'members.ts', [
     ("'People without an account. They can be assigned to costs, packing and tasks, but cannot sign in.'",
@@ -110,4 +111,84 @@ replace('server/src/nest/notifications/mailer/email-html.ts', [
 replace('client/src/pages/LoginPage.tsx', [
     ('placeholder="admin"', 'placeholder="First Last"'),
 ])
+# Field test 2 (Tall Pines 2026): lists, guests, sharing, venue and settings text still read as a holiday planner.
+replace(EN + 'packing.ts', [
+    ("'packing.packedCount': '{packed} of {total} packed'", "'packing.packedCount': '{packed} of {total} loaded'"),
+    ("'packing.title': 'Packing List'", "'packing.title': 'Trailer load'"),
+    ("'packing.importTitle': 'Import Packing List'", "'packing.importTitle': 'Import trailer load list'"),
+    ("'packing.progress': '{packed} of {total} packed ({percent}%)'", "'packing.progress': '{packed} of {total} loaded ({percent}%)'"),
+    ("'packing.hideDone': 'Hide packed'", "'packing.hideDone': 'Hide loaded'"),
+    ("'packing.viewCommon': 'Shared'", "'packing.viewCommon': 'Team load'"),
+    ("'packing.viewPersonal': 'My list'", "'packing.viewPersonal': 'My bag'"),
+])
+replace(EN + 'todo.ts', [
+    ("'todo.subtab.packing': 'Packing List'", "'todo.subtab.packing': 'Trailer load'"),
+    ("'todo.subtab.todo': 'To-Do'", "'todo.subtab.todo': 'Checklists'"),
+    ("'todo.addItem': 'Add new task'", "'todo.addItem': 'Add item'"),
+    ("'todo.filter.my': 'My Tasks'", "'todo.filter.my': 'Mine'"),
+])
+replace(EN + 'trip.ts', [
+    ("'trip.tabs.packing': 'Packing List'", "'trip.tabs.packing': 'Trailer load'"),
+    ("Anyone with a RMP account who opens this link joins the trip as a member.", "Anyone with an RMP account who opens this link joins the plan as a member."),
+])
+replace(EN + 'planner.ts', [("'planner.packingList': 'Packing List'", "'planner.packingList': 'Trailer load'")])
+replace(EN + 'share.ts', [
+    ("'share.optTravelOnly': 'Travel & stays only'", "'share.optTravelOnly': 'Travel & lodging only'"),
+    ("'share.optTravelOnlyHint': 'Shows only transport and accommodation, without activities, day notes and empty days'",
+     "'share.optTravelOnlyHint': 'Shows only travel and lodging, without the schedule rows, day notes and empty days'"),
+])
+replace(EN + 'members.ts', [
+    ("'Remove this guest? Their assignments are removed and their share of each expense goes to the others in its split.'",
+     "'Remove this person from the plan? They come off every row and booking they are on.'"),
+])
+replace(EN + 'places.ts', [
+    ("Search and Wikipedia often fill it in.", "Say what the crew needs to know here: gate, parking, who to ask."),
+])
+replace(EN + 'settings.ts', [
+    ("'Show station / airport names on the map. When off, only the icon is shown.'", "'Show the airport or terminal name on the map. When off, only the icon is shown.'"),
+    ("find nearby restaurants, hotels and more from OpenStreetMap.", "find fuel, parts, tires, food and more nearby from OpenStreetMap."),
+    ("start the route at the hotel you wake up in and end it at the one you check into that evening.", "start the route at the lodging you wake up in and end it at the one you check into that evening."),
+])
+# The share link's Chat (hidden in RMP) carries the crew brief instead (rmp/SharedBrief.tsx).
+replace(EN + 'share.ts', [
+    ("'share.permPacking': 'Packing'", "'share.permPacking': 'Trailer load'"),
+    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people)'"),
+])
+replace(EN + 'shared.ts', [
+    ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer'"),
+    ("'shared.tabChat': 'Chat'", "'shared.tabChat': 'Crew brief'"),
+])
+# Field test 3 (Show-Me Rally 2026): bookings, lists, places and settings words.
+replace(EN + 'reservations.ts', [
+    ("'reservations.empty': 'No reservations yet'", "'reservations.empty': 'No bookings yet'"),
+    ("'reservations.addManual': 'Manual Booking'", "'reservations.addManual': 'Add booking'"),
+    ("'reservations.newTitle': 'New Reservation'", "'reservations.newTitle': 'New booking'"),
+])
+replace(EN + 'day.ts', [
+    ("'day.addAccommodation': 'Add accommodation'", "'day.addAccommodation': 'Add lodging'"),
+    ("'day.reservations': 'Reservations'", "'day.reservations': 'Bookings'"),
+])
+replace(EN + 'planner.ts', [("'planner.reservations': 'Reservations'", "'planner.reservations': 'Bookings'")])
+replace(EN + 'mobileTrip.ts', [("'mobileTrip.newReservation': 'New Reservation'", "'mobileTrip.newReservation': 'New booking'")])
+replace(EN + 'dashboard.ts', [
+    ("'dashboard.tripTitlePlaceholder': 'e.g. Summer in Japan'", "'dashboard.tripTitlePlaceholder': 'e.g. Sno*Drift 2027 · Car 262'"),
+    ("'dashboard.unsplashSearchPlaceholder': 'Search destination photos'", "'dashboard.unsplashSearchPlaceholder': 'Search cover photos'"),
+    ("'dashboard.searchUnsplash': 'Search Unsplash'", "'dashboard.searchUnsplash': 'Search photos'"),
+])
+replace(EN + 'packing.ts', [
+    ("'packing.empty': 'Packing list is empty'", "'packing.empty': 'Trailer load list is empty'"),
+    ("'packing.emptyTitle': 'Packing list is empty'", "'packing.emptyTitle': 'Trailer load list is empty'"),
+])
+replace(EN + 'places.ts', [
+    ("'places.addPlace': 'Add Place/Activity'", "'places.addPlace': 'Add venue'"),
+    ("'places.addPlaceShort': 'New place'", "'places.addPlaceShort': 'New venue'"),
+    ("'places.openPhotos': 'Show photos'", "'places.openPhotos': 'Venue photos'"),
+])
+replace(EN + 'settings.ts', [
+    ("'settings.mapProviderHint': 'Affects Trip Planner and Journey maps. Atlas always uses Leaflet.'", "'settings.mapProviderHint': 'Affects the plan and share maps.'"),
+    ("'settings.notifyTodoDue': 'Todo due soon'", "'settings.notifyTodoDue': 'Checklist item due soon'"),
+])
+# Phone numbers: RRC works in North America.
+for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):
+    replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])
 print(f'rally words: {count} strings')

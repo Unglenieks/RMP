@@ -18,10 +18,11 @@
 export type Kind = 'stage' | 'transit'
 
 export type FuelItem =
-  | { kind: Kind; label: string; miles: number; line: number }
-  | { kind: 'fuel'; label: string; mode: 'auto' | 'full' | 'splash'; gal?: number; line: number }
+  | { kind: Kind; label: string; miles: number; line: number; est?: boolean }
+  | { kind: 'fuel'; label: string; mode: 'auto' | 'full' | 'splash' | 'unknown'; gal?: number; line: number }
 
-export interface FuelSchedule { items: FuelItem[]; skipped: { line: number; text: string }[] }
+/** `sources`: the note's "# Source: …" / "# Distances: …" comment lines, printed with the plan. */
+export interface FuelSchedule { items: FuelItem[]; skipped: { line: number; text: string }[]; sources?: string[] }
 
 export interface FuelInputs {
   tank: number | null
@@ -31,6 +32,8 @@ export interface FuelInputs {
   startGal: number | null
   /** Jug size in gallons, for "fuel to bring" (Car note "Jug (L): 20" or "Jug (gal): 5"). */
   jugGal?: number | null
+  /** The supps' limit on stage distance between refuels, in miles (Car note "Max stage km between refuels: 45"). */
+  maxStageMi?: number | null
 }
 
 export const L_PER_GAL = 3.785411784
@@ -61,6 +64,10 @@ export interface FuelPlan {
   reserveGal: number
   finishGal: number
   warnings: number
+  /** Stage/transit lines whose distance is an estimate (`~14.2`, `14.2 est`), not from the itinerary. */
+  estimated: number
+  /** Fuel stops that actually add fuel (a stop already full adds none); the one count paper and page show. */
+  adding: number
 }
 
 function toNum(s?: string | null): number | null {
@@ -84,19 +91,43 @@ function toGal(s: string | undefined, keyUnit: 'gal' | 'l' = 'gal'): number | nu
   return unit === 'l' ? Number(m[1]) / L_PER_GAL : Number(m[1])
 }
 
+/** A volume in US gallons, the whole value read: "10.6", "10.6 gal", "40 L"; a bare number is in `unit`.
+ *  null when it isn't one ("40 qt", "10,6", "about 40"). Shared by the Fuel page and the notes. */
+export function volumeGal(s: string | null | undefined, unit: 'gal' | 'l' = 'gal'): number | null {
+  return toGal(s ?? undefined, unit)
+}
+
+/** Fuel consumption in US mpg, the whole value read: "9", "9 mpg", "26 L/100km", "26 l/100 km"; a bare
+ *  number is in `unit`. null when it isn't one: "26 L/100km" is never read as 26 mpg (field test 2, B4). */
+export function consumptionMpg(s: string | null | undefined, unit: 'mpg' | 'l100' = 'mpg'): number | null {
+  if (s == null) return null
+  const m = /^\s*(\d+(?:\.\d+)?)\s*(mpg|(?:l|litres?|liters?)\s*\/\s*100\s*km)?\s*(?:[(#].*)?$/i.exec(String(s))
+  if (!m) return null
+  const v = Number(m[1])
+  if (!(v > 0)) return null
+  const u = m[2] ? (/^mpg$/i.test(m[2]) ? 'mpg' : 'l100') : unit
+  return u === 'l100' ? 235.214583 / v : v
+}
+
 /** The Fuel note → schedule items. Lines that do not start with Stage/Transit/Fuel (or SS…/TC…)
  *  are listed as skipped so the page can show them instead of ignoring them silently. */
 export function parseFuelSchedule(text: string): FuelSchedule {
   const items: FuelItem[] = []
   const skipped: { line: number; text: string }[] = []
+  const sources: string[] = []
   String(text || '').split('\n').forEach((raw, i) => {
     const line = raw.replace(/^\s*[-*•]\s*/, '').trim()
+    const src = /^#+\s*((?:sources?|distances?)\s*:.*)$/i.exec(line)
+    if (src) sources.push(src[1].trim())
     if (!line || line.startsWith('#')) return
     const m = /^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$/i.exec(line)
     if (!m) { skipped.push({ line: i + 1, text: raw.trim() }); return }
     const head = m[1].toLowerCase()
     const body = m[2].trim()
     if (head === 'fuel' || head === 'refuel') {
+      // A refuel the supps require but whose place isn't known yet (it is in the route book): listed, never counted.
+      const unknown = /,?\s*(?:place\s+)?(?:unknown|tbc|tba|not known( yet)?)\s*$/i.exec(body)
+      if (unknown) { items.push({ kind: 'fuel', label: body.slice(0, unknown.index).trim(), mode: 'unknown', line: i + 1 }); return }
       const splash = /,?\s*(?:splash|add)\s+(\d+(?:\.\d+)?)\s*(gal(?:lons?)?|l|litres?|liters?)?\s*$/i.exec(body)
       const full = /,?\s*(?:full|fill|fill up|top up)\s*$/i.exec(body)
       // "splash" or "add" with an amount we can't read is not an automatic refuel: say so.
@@ -109,18 +140,22 @@ export function parseFuelSchedule(text: string): FuelSchedule {
     // The distance is the last number on the line ("…, 14.2", "… 14.2 mi", "… 22.9 km"); a negative
     // number or another unit is not a distance we can use.
     // The distance stands on its own ("SS12" is a name, not 12 miles; "10,5" is not 5).
-    const mm = /(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(body)
+    // "~14.2", "14.2 km est", "(est.)" or "approx" mark a distance that is not from the itinerary.
+    const estRe = /\s*\(?\b(?:est\.?|estimated|approx\.?)\)?\s*$/i
+    const est = estRe.test(body) || /(?:^|[\s,])~\s*\d/.test(body)
+    const bare = body.replace(estRe, '').replace(/~\s*(?=\d[\d.]*\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$)/i, '')
+    const mm = /(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(bare)
     if (!mm) { skipped.push({ line: i + 1, text: raw.trim() }); return }
     // "SS 12" or "TC 4" names a control; only a comma (or a unit) makes the number a distance after one.
-    const before = body.slice(0, mm.index).trim()
+    const before = bare.slice(0, mm.index).trim()
     if (!mm[0].trimStart().startsWith(',') && !mm[2] && /\b(SS|TC|MTC|ATC|RZ|PC|SR|Leg|Stage|Service|Section)$/i.test(before)) {
       skipped.push({ line: i + 1, text: raw.trim() }); return
     }
     const kind: Kind = head === 'stage' || head === 'ss' ? 'stage' : 'transit'
     const miles = Number(mm[1]) / (mm[2] && /^k/i.test(mm[2]) ? KM_PER_MI : 1)
-    items.push({ kind, label: body.slice(0, mm.index).trim() || (kind === 'stage' ? 'Stage' : 'Transit'), miles, line: i + 1 })
+    items.push({ kind, label: bare.slice(0, mm.index).trim() || (kind === 'stage' ? 'Stage' : 'Transit'), miles, line: i + 1, ...(est ? { est } : {}) })
   })
-  return { items, skipped }
+  return { items, skipped, sources }
 }
 
 /** Fuel inputs from the Car note's key/values (keys lower-cased, as printModel.keyValues gives them). */
@@ -133,16 +168,24 @@ export function fuelInputs(kv: Record<string, string>): FuelInputs {
     for (const k of keys) { const v = toGal(kv[k], /\(l\)/.test(k) ? 'l' : 'gal'); if (v != null) return v }
     return null
   }
-  // Consumption in L/100 km (as organisers publish it) converts to US mpg.
-  const per100 = (k: string) => { const v = toNum(kv[k]); return v && v > 0 ? 235.214583 / v : null }
-  const mpg = pick('mpg', 'fuel economy') ?? per100('l/100km') ?? per100('l/100 km')
+  // Consumption in L/100 km (as organisers publish it) converts to US mpg; a unit written in the value wins
+  // over the key ("Stage MPG: 26 L/100km" is 9.05 mpg).
+  const cons = (k: string, unit: 'mpg' | 'l100') => consumptionMpg(kv[k], unit)
+  const per100 = (k: string) => cons(k, 'l100')
+  const mpgOf = (k: string) => cons(k, 'mpg')
+  const mpg = mpgOf('mpg') ?? mpgOf('fuel economy') ?? per100('l/100km') ?? per100('l/100 km')
   return {
     tank: gal('tank (gal)', 'tank (l)', 'tank'),
     reservePct: pick('reserve %', 'reserve (%)', 'reserve'),
-    stageMpg: pick('stage mpg') ?? per100('stage l/100km') ?? per100('stage l/100 km') ?? mpg,
-    transitMpg: pick('transit mpg') ?? per100('transit l/100km') ?? per100('transit l/100 km') ?? mpg,
+    stageMpg: mpgOf('stage mpg') ?? per100('stage l/100km') ?? per100('stage l/100 km') ?? mpg,
+    transitMpg: mpgOf('transit mpg') ?? per100('transit l/100km') ?? per100('transit l/100 km') ?? mpg,
     startGal: gal('start fuel (gal)', 'start fuel (l)', 'start fuel'),
     jugGal: gal('jug (l)', 'jug (gal)', 'jug', 'jugs (l)', 'jugs (gal)'),
+    maxStageMi: (() => {
+      const km = toNum(kv['max stage km between refuels'] ?? kv['max stage km'])
+      const mi = toNum(kv['max stage miles between refuels'] ?? kv['max stage miles'])
+      return km != null && km > 0 ? km / KM_PER_MI : mi != null && mi > 0 ? mi : null
+    })(),
   }
 }
 
@@ -162,7 +205,8 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
   if (hasTransit && !(inp.transitMpg && inp.transitMpg > 0)) missing.push('Transit MPG')
   const stageMiles = items.reduce((s, i) => s + (i.kind === 'stage' ? i.miles : 0), 0)
   const transitMiles = items.reduce((s, i) => s + (i.kind === 'transit' ? i.miles : 0), 0)
-  const empty: FuelPlan = { rows: [], missing, stageMiles, transitMiles, burnGal: 0, addGal: 0, stops: 0, reserveGal: 0, finishGal: 0, warnings: 0 }
+  const estimated = items.filter(i => i.kind !== 'fuel' && i.est).length
+  const empty: FuelPlan = { rows: [], missing, stageMiles, transitMiles, burnGal: 0, addGal: 0, stops: 0, reserveGal: 0, finishGal: 0, warnings: 0, estimated, adding: 0 }
   if (missing.length || items.length === 0) return empty
 
   const tank = inp.tank as number
@@ -172,7 +216,8 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
   /** Miles and gallons from item index `from` up to the next fuel line (or the finish). */
   const stretch = (from: number) => {
     let miles = 0, gal = 0
-    for (let j = from; j < items.length && items[j].kind !== 'fuel'; j++) {
+    // A refuel whose place is unknown gives no fuel, so the stretch runs on past it.
+    for (let j = from; j < items.length && !(items[j].kind === 'fuel' && (items[j] as { mode?: string }).mode !== 'unknown'); j++) {
       const it = items[j]
       if (it.kind !== 'fuel') { miles += it.miles; gal += burnOf(it) }
     }
@@ -184,6 +229,11 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
   let burnGal = 0, addGal = 0, stops = 0, warnings = 0
   for (let k = 0; k < items.length; k++) {
     const it = items[k]
+    if (it.kind === 'fuel' && it.mode === 'unknown') {
+      warnings++
+      rows.push({ item: it, add: 0, after: fuel, warn: 'refuel place not known yet: no fuel counted here' })
+      continue
+    }
     if (it.kind === 'fuel') {
       stops++
       const next = stretch(k + 1)
@@ -209,8 +259,26 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
       rows.push({ item: it, burn, after: fuel, warn })
     }
   }
+  // The supps' refuel rule (Tall Pines §18: no more than 45 stage km between refuels): flag the stop that starts
+  // a stretch with more stage distance than that before the next refuel (Panel FT2 R2, Opus).
+  if (inp.maxStageMi) {
+    let startRow = -1, stageMi = 0
+    const flush = () => {
+      if (stageMi > inp.maxStageMi! + 1e-9) {
+        const at = startRow >= 0 ? rows[startRow] : rows[0]
+        const msg = `${r1(stageMi * KM_PER_MI)} stage km (${r1(stageMi)} mi) before the next refuel; the supps allow ${r1(inp.maxStageMi! * KM_PER_MI)} km`
+        if (at) { at.warn = at.warn ? `${at.warn}; ${msg}` : msg; warnings++ }
+      }
+    }
+    rows.forEach((r, k) => {
+      if (r.item.kind === 'fuel' && r.item.mode !== 'unknown') { flush(); startRow = k; stageMi = 0 }
+      else if (r.item.kind === 'stage') stageMi += r.item.miles
+    })
+    flush()
+  }
   warnings += rows.filter(r => r.warn && r.item.kind !== 'fuel').length
-  return { rows, missing, stageMiles, transitMiles, burnGal, addGal, stops, reserveGal: reserve, finishGal: fuel, warnings }
+  const adding = rows.filter(r => r.item.kind === 'fuel' && (r.add ?? 0) >= 0.05).length
+  return { rows, missing, stageMiles, transitMiles, burnGal, addGal, stops, reserveGal: reserve, finishGal: fuel, warnings, estimated, adding }
 }
 
 /** Replace or append "Key: value" lines in a note, keeping everything else as written. An empty value

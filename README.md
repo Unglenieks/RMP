@@ -43,7 +43,7 @@ rmp.py validate plan.json            # offline check of a plan JSON
 rmp.py import plan.json              # event plan from a reviewed notice-board extraction
 rmp.py branch "Sno*Drift 2027 · Event plan" --car 262
 rmp.py fill "Sno*Drift 2027 · Car 262"   # ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out); re-runnable
-rmp.py share "Sno*Drift 2027 · Car 262"  # read-only share link + calendar feed for crew without logins
+rmp.py share "Sno*Drift 2027 · Car 262" [--brief]  # read-only share link + calendar feed; --brief adds contacts, fuel plan, people per row
 rmp.py handover "Sno*Drift 2027 · Car 262" chief@example.com   # the crew chief owns their car plan
 rmp.py check "Sno*Drift 2027 · Car 262" [--fix]        # --fix refiles bookings dated on another day
 ```
@@ -53,20 +53,25 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 ## Conventions the printout reads
 
 - Place categories (created by `bootstrap`): venues are Rally HQ, Service park, Parc exposé/fermé, Tech, Lodging, Stage/recce; local resources are Fuel, Parts, Tires, Grocery, Hardware, Medical, Food.
-- A place-less day note may end with `[Crew]` to name its personnel.
+- A day note's time is its **Time** field (the editor writes it at the start of the note's details); a place-less note may end with `[Crew]` to name its personnel.
+- Share link: Trip settings → Sharing → **Crew brief** (or `rmp share --brief`) adds the Contacts, Car and Fuel notes and each row's people to the signed-out page. Off by default: it carries phone numbers.
 - Collab note **Contacts**: one `Role: details` per line. Personal phone numbers go on paper, not in Git.
 - Collab note **Car**: `Car:`, `Stage miles:`, `Transit miles:`, `Tank (gal):`, `Reserve %:` (default 15), `Stage MPG:`, `Transit MPG:` (a plain `MPG:` stands in for either), optional `Start fuel (gal):` (default a full tank).
 - Collab note **Fuel**: the stage and transit schedule in running order, one line each: `Stage: SS1 name, 11.8`, `Transit: Service A → SS1, 14.2` (miles last), and fuel stops `Fuel: Service A` (adds what the next stretch needs plus the reserve), `Fuel: place, full` or `Fuel: place, splash 5` (gallons). Lines starting `#` are comments. The **Fuel** page (`/trips/:id/fuel`, header pill and phone More sheet) shows the stop-by-stop plan, lets you try other figures without saving and writes them back on request; the printout prints the same table.
-- Map: each day's route and the whole-trip route overview (each day in its own colour) are on by default (`0012`). The overview leaves out travel days to and from the event: a day titled with "Travel", or with a stop more than 120 km from the Rally HQ/Service park places; selecting such a day still draws its route; routes come from the public OSRM router, like the printout's drive times.
+- Map: each day's route and the whole-trip route overview (each day in its own colour) are on by default (`0012`). The overview leaves out travel days to and from the event: a day titled with "Travel", or with most of its stops more than 120 km from the Rally HQ/Service park places (an arrival day that ends at the event stays in); selecting such a day still draws its route; routes come from the public OSRM router, like the printout's drive times. `fill --side-trips` (the first fill) takes a side trip off the day's route (a stop whose people share no one with the stops before and after it, such as one person's airport run); its place sheet's route toggle puts it back.
 - Times 00:00–03:59 belong to the night before (they sort after 23:59 and print as `+1`).
 - Time zones: a row or booking is in the zone of its place. Write the zone in the text when it isn't (`UA 1823 ORD → SEA 08:30 (CT)`, `Pacific time`, or an IANA name); a row without a place otherwise takes the zone of where the crew is at that time. The calendar feed uses this.
-- Fuel figures may be metric: `Tank (L): 60`, `Stage L/100km: 47`, `Jug (L): 20`, and `km` / `L` on Fuel lines (`Stage: SS1, 22.9 km`, `Fuel: RZ 1, splash 20 L`). Unknown units are listed as not understood, never guessed; the printout says the plan is incomplete, and flags Car-note totals that disagree with the schedule.
+- Fuel figures may be metric: `Tank (L): 60`, `Stage L/100km: 47`, `Jug (L): 20`, and `km` / `L` on Fuel lines (`Stage: SS1, 22.9 km`, `Fuel: RZ 1, splash 20 L`). The Fuel page takes `40 L` or `26 L/100km` in its fields and saves them under the metric key. Unknown units are listed as not understood, never guessed (on the Fuel page they block Save); the printout says the plan is incomplete, and flags Car-note totals that disagree with the schedule.
+- A supps refuel rule goes in the Car note: `Max stage km between refuels: 45` (or `Max stage miles between refuels: 28`); the plan flags any stretch with more stage distance than that before the next refuel.
+- Fuel note extras: a distance you had to estimate is marked `~` (`Transit: HQ → SS1, ~14 km`) and counted on the plan; a `# Source: …` line prints with it; a refuel the supps require at a place not known yet is `Fuel: Leg B refuel, unknown` (listed and flagged, no fuel counted).
 - Checklists: `Every service: Wheel nuts; Brake fluid; Tire pressures` in Add list makes the whole list at once.
 
 ## Tests
 
 - `tools/smoke.sh IMAGE`: boots the image with throwaway volumes and checks branding, the agent path (import, two branches with people intact, fill idempotent), overnight order, share link, calendar feed, the print and fuel routes and car 262's fuel plan.
 - `node --experimental-strip-types tools/test_fuel.mts`: unit checks of the fuel calculator (no dependencies).
+- `rmp check TRIP --fix` also moves a day note kept in TREK's own day field (plans imported before field test 3) into editable note rows.
+- `python3 tools/test_fill.py`: offline checks of `fill` (check-out and breakfast before departures, meals on the road, towing per people and across days, idempotency).
 - `tools/shots.py`: desktop and phone screenshots plus the printout PDF at desktop and phone width, for the visual pass; fails if app chrome (the phone bottom bar) shows on the printout or the fuel page.
 - CI (`.forgejo/workflows/ci.yml`) runs prepare → typecheck → build → smoke, by manual dispatch only (runner starts go through Infra admission).
 

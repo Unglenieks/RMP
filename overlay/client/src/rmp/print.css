@@ -33,6 +33,7 @@
 .rmp-box { font-size:14px; }
 .rmp-toolbar { max-width:7.5in; margin:0 auto 16px; display:flex; flex-wrap:wrap; gap:14px; align-items:center; font-size:13px; }
 .rmp-toolbar button { background:#1676d6; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+.rmp-toolbar button:disabled { background:#8a96a8; cursor:wait; }
 .rmp-toolbar input:not([type]) { border:1px solid #cbd5e0; border-radius:6px; padding:4px 8px; width:9em; margin-left:6px; color:#0b1220; background:#fff; }
 .rmp-toolbar a { color:#1676d6; }
 .rmp-warn { color:#b42318; font-weight:600; font-size:11px; }
@@ -67,3 +68,28 @@ html:has(.rmp-print), body:has(.rmp-print), #root:has(.rmp-print) { background:#
    of the paper: print preview lays the page out at phone width, which brought the bottom bar onto every sheet. */
 body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
 @media print { body:has(.rmp-print) .fixed:not(.rmp-print .fixed), body:has(.rmp-print) nav { display:none !important; } }
+/* Phone screens (field test 2, B11): the paper layout fits the width instead of scrolling sideways; wide tables
+   scroll inside themselves. Print keeps the Letter rules above. */
+@media screen and (max-width: 640px) {
+  .rmp-print { padding:12px; overflow-x:hidden; }
+  .rmp-page, .rmp-toolbar { max-width:100%; }
+  .rmp-cover-logo { width:80%; }
+  .rmp-table { display:block; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .rmp-schedule td:nth-child(2), .rmp-schedule td:nth-child(4) { width:auto; }
+  .rmp-check ul { columns:1; }
+}
+/* The Fuel page on screen follows a dark app (L12); printed, it is paper. */
+@media screen { :root.dark .rmp-fuelpage { background:#0f1623; color:#e5e9f0; }
+  :root.dark .rmp-fuelpage .rmp-sub, :root.dark .rmp-fuelpage .rmp-lede { color:#a7b0c0; }
+  :root.dark .rmp-fuelpage h2 { border-color:#e5e9f0; }
+  :root.dark .rmp-fuelpage .rmp-runhead-right, :root.dark .rmp-fuelpage .rmp-tag { color:#e5e9f0; border-color:#e5e9f0; }
+  :root.dark .rmp-fuelpage .rmp-table td { border-color:#2a3446; }
+  :root.dark .rmp-fuelpage .rmp-table tr:nth-child(even) td { background:#161f2f; }
+  :root.dark .rmp-fuelpage .rmp-runhead img { filter:invert(1); }
+  :root.dark .rmp-fuelpage .rmp-warn { color:#ff8a80; } }
+/* Paper: the km and L under a figure sit beside it, one line per row (Panel FT2 R2, Sol 6). */
+@media print { .rmp-fuel td div.rmp-sub { display:inline; margin-left:4px; } }
+@media screen { :root.dark .rmp-fuelpage .rmp-fuel-inputs input, :root.dark .rmp-fuelpage textarea.rmp-fuel-schedule {
+  background:#161f2f !important; color:#e5e9f0 !important; border-color:#2a3446; color-scheme:dark; } }
+@media screen { :root.dark .rmp-fuelpage .rmp-table tr.rmp-fuelstop td { background:#1d2a40; color:#e5e9f0; } }
+.rmp-tz { font-size:9px; font-weight:800; letter-spacing:0.04em; border:1px solid currentColor; border-radius:3px; padding:0 2px; margin-left:3px; }

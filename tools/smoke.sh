@@ -41,6 +41,21 @@ python3 "$here/tools/check_overnight.py" "$c1" || fail "overnight order"
 sh=$(rmp share "$c1")
 url=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["share_url"])' "$sh"); feed=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["calendar_feed"])' "$sh")
 tok=${url##*/}; curl -sf http://127.0.0.1:$port/api/shared/$tok >/dev/null || fail "share link"
+# the crew brief only with --brief: contacts/car/fuel notes and each row's people by name (field test 2)
+curl -sf http://127.0.0.1:$port/api/shared/$tok | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if not d.get("rmp_brief") else 1)' || fail "crew brief shared without --brief"
+sh2=$(rmp share "$c1" --brief); tok2=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["share_url"].rsplit("/",1)[1])' "$sh2")
+curl -sf http://127.0.0.1:$port/api/shared/$tok2 | python3 -c '
+import json,sys; d=json.load(sys.stdin); b=d.get("rmp_brief") or {}
+titles={n["title"].lower() for n in b.get("notes",[])}
+people=[p for rows in d.get("assignments",{}).values() for a in rows for p in a.get("rmp_people") or []]
+assert {"car","fuel"} <= titles, titles
+assert people and not any(p.startswith("guest-") for p in people), people[:5]' || fail "crew brief"
+# a lodging booking on the share link carries its stay's days (TREK stores accommodation_id as text: "2.0")
+curl -sf http://127.0.0.1:$port/api/shared/$tok2 | python3 -c '
+import json,sys; d=json.load(sys.stdin); st=[r for r in d.get("reservations",[]) if r.get("accommodation_id") is not None]
+assert st and all(r.get("accommodation_start_day_id") for r in st), [(r.get("accommodation_id"), r.get("accommodation_start_day_id")) for r in st]' || fail "shared stay days"
+# the token feed (anyone with the link) carries no booking references; check-outs read as the lodging's deadline
+curl -sf "$feed" | python3 -c 'import sys; t=sys.stdin.read().replace("\r\n ",""); sys.exit(1 if "Confirmation" in t or "VRBO-DEMO" in t else 0)' || fail "booking reference in the public feed"
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}") || fail "calendar feed"
 grep -q 'PRODID:-//RMP//' <<<"$ics" || fail "calendar PRODID"
 grep -q 'DTSTART;TZID=America/Detroit:20260207T004500' <<<"$ics" || fail "after-midnight row not on the next calendar day"

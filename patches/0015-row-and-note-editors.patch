@@ -1,0 +1,455 @@
+diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+index efc3ef4..99420ed 100644
+--- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
++++ b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+@@ -1,4 +1,4 @@
+-import { useId, useRef } from 'react'
++import { useId, useRef, useState } from 'react'
+ import Markdown from 'react-markdown'
+ import remarkGfm from 'remark-gfm'
+ import remarkBreaks from 'remark-breaks'
+@@ -9,9 +9,10 @@ import { noteSurface } from './noteSurface'
+ import { markdownLinkComponents } from '../shared/markdownLink'
+ import { Tooltip } from '../shared/Tooltip'
+ import { DeleteButton, DialogButton, DialogFooter, DialogHeader, DialogShell, DialogTile, FooterSpacer, NEUTRAL_TINT, fs } from '../shared/DialogShell'
+-import { EditorField, TEXTAREA } from '../shared/dialogParts'
++import { EditorField, INPUT, TEXTAREA } from '../shared/dialogParts'
+ import { EYEBROW } from './bookings/bookingParts'
+ import { tintOf } from './planParts'
++import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../rmp/noteTime'
+ 
+ interface NoteModalUi {
+   mode: 'add' | 'edit'
+@@ -78,7 +79,8 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+   const color = ui.color ?? null
+   const surface = noteSurface(color)
+   const NoteIcon = getNoteIcon(ui.icon)
+-  const canSave = Boolean(ui.text?.trim())
++  const [rmpTimeOk, setRmpTimeOk] = useState(true)
++  const canSave = Boolean(ui.text?.trim()) && rmpTimeOk
+   const bodyLen = ui.time?.length || 0
+ 
+   const header = (
+@@ -95,7 +97,7 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+         placeholder: t('dayplan.noteTitle'),
+         autoFocus: true,
+         required: true,
+-        onKeyDown: e => { if (e.key === 'Enter') saveNote(day) },
++        onKeyDown: e => { if (e.key === 'Enter' && rmpTimeOk) saveNote(day) },
+       }}
+     />
+   )
+@@ -155,18 +157,19 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+ 
+         {/* Right: what it says. */}
+         <div className="flex min-w-0 flex-col gap-3">
++          <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} onValidity={setRmpTimeOk} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} />
+           <div className="min-w-0">
+             <div className="mb-[5px] flex flex-wrap items-center justify-between gap-2">
+               <label htmlFor={bodyId} className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteSubtitle')}</label>
+-              <NoteFormatToolbar textareaRef={bodyRef} onChange={v => patch({ time: v })} compact />
++              <NoteFormatToolbar textareaRef={bodyRef} onChange={v => patch({ time: rmpJoinNote(rmpNoteClock(ui.time), v) })} compact />
+             </div>
+             <textarea
+               id={bodyId}
+               ref={bodyRef}
+-              value={ui.time}
++              value={rmpNoteDetail(ui.time)}
+               maxLength={DAY_NOTE_DETAIL_MAX}
+               rows={6}
+-              onChange={e => patch({ time: e.target.value })}
++              onChange={e => patch({ time: rmpJoinNote(rmpNoteClock(ui.time), e.target.value) })}
+               placeholder={t('notes.bodyPlaceholder')}
+               className={`${TEXTAREA} resize-y`}
+             />
+@@ -176,10 +179,10 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+             </div>
+           </div>
+ 
+-          {ui.time?.trim() && (
++          {rmpNoteDetail(ui.time).trim() && (
+             <div className="collab-note-md-full max-h-[200px] overflow-y-auto rounded-[10px] border px-3 py-2.5 leading-[1.55] text-content-muted"
+               style={{ ...fs(12, 'body'), borderColor: surface.border, background: surface.background, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+-              <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{ui.time}</Markdown>
++              <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{rmpNoteDetail(ui.time)}</Markdown>
+             </div>
+           )}
+         </div>
+diff --git a/client/src/components/Planner/PlaceFormModal.tsx b/client/src/components/Planner/PlaceFormModal.tsx
+index 83987e5..a5cf73b 100644
+--- a/client/src/components/Planner/PlaceFormModal.tsx
++++ b/client/src/components/Planner/PlaceFormModal.tsx
+@@ -47,6 +47,7 @@ import { SoftPill, tintOf } from './planParts'
+ import { TimeSection } from './PlaceFormTimeSection'
+ import { HeaderPills } from './PlaceFormHeaderPills'
+ import { PlaceRefreshPill } from './PlaceRefreshPill'
++import { RmpDeskRowHead } from '../../rmp/rowContext'
+ import { usePlaceRefresh } from './usePlaceRefresh'
+ 
+ // The submit payload mirrors the form, but lat/lng are parsed to numbers and
+@@ -409,6 +410,7 @@ function usePlaceFormModal(props: PlaceFormModalProps) {
+     assignmentId,
+     dayAssignments,
+     dayNumber: dayNumberOf(assignmentId, dayAssignments, tripDays),
++    tripDays, // RMP: the row head names its day
+     isMobile,
+     collectionsEnabled,
+     form,
+@@ -524,7 +526,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+   // A stop on a drive is not an activity, and the title is the first thing that says
+   // which of the two this dialog is asking about. It is the band's eyebrow, and the
+   // place's own name is typed into the band under it, as on a booking.
+-  const title = place ? t('places.editPlace') : serviceStop ? t('roadtrip.stop.addTitle') : t('places.addPlace')
++  const title = place ? (S.assignmentId ? 'Edit row' : t('places.editPlace')) : serviceStop ? t('roadtrip.stop.addTitle') : t('places.addPlace') // RMP
+   // The tile wears what the place is: the kind of stop on a drive, otherwise
+   // the chosen category, otherwise a plain pin.
+   const kind = serviceStop && form.stop_type ? STOP_KIND_BY_KEY[form.stop_type] : undefined
+@@ -613,6 +615,17 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+       header={header}
+       footer={footer}
+     >
++      {/* RMP: opened on a row, the row's text and times come first (rmp/rowContext.tsx). */}
++      {!!(place && S.assignmentId) && (
++        <div className="mb-3">
++          <RmpDeskRowHead day={S.tripDays.find(d => d.id === S.dayAssignments.find(a => a.id === S.assignmentId)?.day_id)}
++            rowsHere={S.dayAssignments.filter(a => a.day_id === S.dayAssignments.find(x => x.id === S.assignmentId)?.day_id && a.place?.id === place.id).length}
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={INPUT}>
++            <TimeSection form={form} handleChange={handleChange} assignmentId={S.assignmentId} dayAssignments={S.dayAssignments}
++              hasTimeError={hasTimeError} endIsLeave={!!props.roadtripActive} tour={props.tour} t={t} />
++          </RmpDeskRowHead>
++        </div>
++      )}
+       <div className={inRow ? ROW : STACK}>
+         {showDetails && (
+           <PlaceDetailsColumn
+@@ -808,7 +821,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+               is in context (itinerary edit, or a single-assignment pool edit). Hidden
+               when creating, and for unassigned or multi-day pool edits where a single
+               time is ambiguous and would not persist. */}
+-          {!!(place && S.assignmentId) && (
++          {false && !!(place && S.assignmentId) && ( /* RMP: at the top */
+             <div className={PANEL}>
+               <TimeSection
+                 form={form}
+@@ -829,7 +842,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+             fieldId={fieldId}
+             description={form.description}
+             notes={form.notes}
+-            dayNotes={place && S.assignmentId ? (form.assignment_notes ?? "") : null}
++            dayNotes={null /* RMP: the row text is at the top */}
+             dayNumber={S.dayNumber}
+             onChange={(field, value) => handleChange(field, value)}
+             t={t}
+diff --git a/client/src/components/Planner/PlaceInspector.tsx b/client/src/components/Planner/PlaceInspector.tsx
+index 4da917f..679523e 100644
+--- a/client/src/components/Planner/PlaceInspector.tsx
++++ b/client/src/components/Planner/PlaceInspector.tsx
+@@ -46,6 +46,7 @@ import { parseMeta } from './bookings/bookingsModel'
+ import { MoreButton, SoftPill } from './planParts'
+ import { InspectorHead } from './PlaceInspectorHead'
+ import { usePlaceLanguage } from '../../hooks/usePlaceLanguage'
++import { rmpHidden } from '../../rmp/hidden'
+ import { participantsWith, participantsWithout, splitParticipants, usePlaceFileUpload } from './usePlaceActions'
+ 
+ const detailsCache = new Map()
+@@ -393,7 +394,7 @@ export default function PlaceInspector({
+ 
+           {/* Collaborative rating (#1435): every member's own vote, shown as the
+               average, and the first review worth quoting. */}
+-          {showRating && (
++          {showRating && !rmpHidden('place:rating') && ( /* RMP: no ratings (field test 3, T2) */
+             // The review alone is a desktop extra, as it always was; without the vote row the block goes with it below md.
+             <DialogSection className={mode === 'trip' && onRate ? 'flex-none' : 'hidden flex-none md:block'} label={t('places.details.fact.rating')}>
+               <div className="flex flex-col gap-1.5">
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
+index efb30e8..7895963 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
+@@ -30,6 +30,7 @@ import { openRouteTarget } from './openRouteTarget'
+ import MDayPager from '../../../components/MDayPager'
+ import { edgeFadeClass, useEdgeFade } from '../../../components/useEdgeFade'
+ import { useDayPreviewStore } from '../../../dayPreviewStore'
++import { rmpTowSeg, useRmpTowing } from '../../../../rmp/tow'
+ import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ 
+ /**
+@@ -113,6 +114,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+   onDragging?: (dragging: boolean) => void
+ }) {
+   const tl = useMPlanTimeline(planner, pageDayId)
++  const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
+   const { t, trip, can } = planner
+   const canEdit = can('day_edit', trip)
+   const canEditPlaces = can('place_edit', trip)
+@@ -337,13 +339,14 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+                   reorder={reorderFor(row.item)}
+                   drag={dragFor(row)}
+                   onEdit={() => shell.openSheet('note', { dayId: day.id, note: row.note })}
++                  tapToEdit={canEdit}
+                 />
+               )
+             case 'conn':
+               return (
+                 <ConnRow
+                   key={row.key}
+-                  seg={row.seg}
++                  seg={rmpTowSeg(row.seg, row.assignmentId != null && rmpTow.has(row.assignmentId))}
+                   onTap={legTap(row.seg, row.assignmentId != null ? owned(row.assignmentId, false) : owned(row.incomingAssignmentId, true))}
+                 />
+               )
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+index 7b4d292..8103ed0 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+@@ -26,6 +26,7 @@ import type { WalkLate } from '../../../../components/Tours/walk/walkTransit'
+ import { flowText } from '../../../../utils/flowText'
+ import { useTripStore } from '../../../../store/tripStore'
+ import { MPlanFlightLine } from '../MFlightLiveStrip'
++import { RmpRowPeople } from '../../../../rmp/rowContext'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ /**
+@@ -238,6 +239,7 @@ export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReserv
+             <MarkdownText clamp className="min-w-0 font-geist text-[0.65625rem] text-m-faint">{assignment.notes}</MarkdownText>
+           </div>
+         )}
++        <RmpRowPeople assignment={assignment} tripId={useTripStore.getState().trip?.id} />
+         <TourOverrunLine overrun={overrun} />
+       </div>
+       {chrome.editing && (
+@@ -506,6 +508,8 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
+ }
+ 
+ export function ConnRow({ seg, onTap }: { seg: RouteSegment; onTap?: (e: MouseEvent) => void }) {
++  // RMP: rows at the same venue (eight at the service park on a rally day) have no drive between them.
++  if (seg.distance < 50) return null
+   // Tap to change the leg's mode (#1281).
+   const inner = <TravelLine seg={seg} />
+   const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
+@@ -568,7 +572,9 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
+ 
+ // ── b5) Day-note row ─────────────────────────────────────────────────────────
+ 
+-export function NoteRow({ note, chrome, reorder, drag, onEdit }: {
++export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false }: {
++  /** RMP: a tap opens the note's editor outside edit mode too, as a place row's pencil does (field test 3, B9). */
++  tapToEdit?: boolean
+   note: DayNote
+   chrome: RowChrome
+   reorder: ReactNode
+@@ -586,12 +592,12 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit }: {
+   return (
+     <div
+       {...dragProps(drag)}
+-      role={chrome.editing ? 'button' : undefined}
+-      tabIndex={chrome.editing ? 0 : undefined}
++      role={chrome.editing || tapToEdit ? 'button' : undefined}
++      tabIndex={chrome.editing || tapToEdit ? 0 : undefined}
+       // A link in the rendered body keeps its own tap; the rest of the row edits.
+-      onClick={chrome.editing ? (e => { if (!(e.target as HTMLElement).closest('a')) onEdit() }) : undefined}
+-      onKeyDown={chrome.editing ? (e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onEdit() } }) : undefined}
+-      className={`my-[2px] flex items-start gap-2.5 ${chrome.editing ? 'cursor-pointer' : ''} ${dragClass(drag)}`}
++      onClick={chrome.editing || tapToEdit ? (e => { if (!(e.target as HTMLElement).closest('a')) onEdit() }) : undefined}
++      onKeyDown={chrome.editing || tapToEdit ? (e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onEdit() } }) : undefined}
++      className={`my-[2px] flex items-start gap-2.5 ${chrome.editing || tapToEdit ? 'cursor-pointer' : ''} ${dragClass(drag)}`}
+     >
+       {!chrome.editing && (
+         <AvatarRing className="mt-[2px]" style={note.color ? { background: skin.iconBackground, borderColor: skin.border } : undefined}>
+diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+index 63c5f29..a5d333d 100644
+--- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+@@ -9,6 +9,7 @@ import { useTripStore } from '../../../../store/tripStore'
+ import { dayNoteDraft, writeDayNote } from '../../../../hooks/useDayNotes'
+ import { Eyebrow, FIELD_AREA_CLS, FIELD_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader } from './PlSheetChrome'
+ import type { DayNote } from '../../../../types'
++import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../../../rmp/noteTime'
+ import type { TripPlanner } from '../MTripShell'
+ 
+ /** shell.openSheet('note', payload) — omit `note` to create on the day. */
+@@ -40,6 +41,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+   const [iconOpen, setIconOpen] = useState(false)
+   const [title, setTitle] = useState('')
+   const [detail, setDetail] = useState('')
++  const [rmpTimeOk, setRmpTimeOk] = useState(true)
+   const detailRef = useRef<HTMLTextAreaElement | null>(null)
+   const [isSaving, setIsSaving] = useState(false)
+   // Open-time snapshot — the payload disappears with shell.sheet on close, but
+@@ -187,14 +189,15 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+           className={FIELD_CLS}
+         />
+ 
++        <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} onValidity={setRmpTimeOk} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} /></div>
+         <div className="mb-[6px] mt-3 flex items-center justify-between gap-2">
+           <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>
+-          <NoteFormatToolbar textareaRef={detailRef} onChange={setDetail} compact variant="mobile" />
++          <NoteFormatToolbar textareaRef={detailRef} onChange={v => setDetail(rmpJoinNote(rmpNoteClock(detail), v))} compact variant="mobile" />
+         </div>
+         <textarea
+           ref={detailRef}
+-          value={detail}
+-          onChange={e => setDetail(e.target.value)}
++          value={rmpNoteDetail(detail)}
++          onChange={e => setDetail(rmpJoinNote(rmpNoteClock(detail), e.target.value))}
+           rows={4}
+           maxLength={DAY_NOTE_DETAIL_MAX}
+           placeholder={t('notes.bodyPlaceholder')}
+@@ -215,7 +218,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+         cancelLabel={t('common.cancel')}
+         onSubmit={handleSubmit}
+         submitLabel={note ? t('common.save') : t('common.add')}
+-        submitDisabled={!title.trim() || isSaving}
++        submitDisabled={!title.trim() || isSaving || !rmpTimeOk}
+       />
+     </MSheet>
+   )
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+index 63573f0..07a1e7f 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+@@ -37,6 +37,7 @@ import { useSettingsStore } from '../../../../store/settingsStore'
+ import { useSharedImportStore } from '../../../../native/sharedFiles'
+ import type { Assignment, AssignmentsMap, Place } from '../../../../types'
+ import type { TripPlanner } from '../MTripShell'
++import { RmpRowHead, RmpVenueFold } from '../../../../rmp/rowContext'
+ import { useLocationBias } from '../../../../hooks/useLocationBias'
+ 
+ export interface MPlaceEditSheetProps {
+@@ -258,12 +259,28 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+     >
+       <FormSheetHeader
+         icon={MapPin}
+-        title={sheetPlace ? t('places.editPlace') : t('places.addPlace')}
++        title={sheetPlace ? (sheetAssignmentId ? 'Edit row' : t('places.editPlace')) : t('places.addPlace')}
+         onClose={handleClose}
+         closeLabel={t('common.close')}
+       />
+ 
+       <FormSheetBody onPaste={handlePaste}>
++        {sheetPlace && sheetAssignmentId && (
++          <RmpRowHead day={planner.days.find(d => d.id === ctxAssignment?.day_id)}
++            rowsHere={(storedAssignments[String(ctxAssignment?.day_id)] || []).filter(a => a.place?.id === sheetPlace.id).length}
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={FIELD_CLS}>
++            <PlTimeFields
++              planner={planner}
++              startTime={form.place_time}
++              endTime={form.end_time}
++              onChange={handleChange}
++              assignmentId={sheetAssignmentId}
++              dayAssignments={dayAssignments}
++              hasTimeError={hasTimeError}
++            />
++          </RmpRowHead>
++        )}
++        <RmpVenueFold folded={!!(sheetPlace && sheetAssignmentId)} name={form.name}>
+         <PlPlaceSearch
+           planner={planner}
+           locationBias={locationBias}
+@@ -346,8 +363,8 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+         <PlCategoryPicker planner={planner} value={form.category_id} onChange={id => handleChange('category_id', id)} />
+         <PlTagPicker tags={tagField} t={t} />
+ 
+-        {/* Times live per day-assignment, only editable when one is in context (#2163). */}
+-        {sheetPlace && sheetAssignmentId && (
++        {/* Times live per day-assignment, only editable when one is in context (#2163). RMP: shown at the top. */}
++        {false && sheetPlace && sheetAssignmentId && (
+           <PlTimeFields
+             planner={planner}
+             startTime={form.place_time}
+@@ -364,7 +381,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+         <PlPlaceTexts
+           description={form.description}
+           notes={form.notes}
+-          dayNotes={sheetPlace && sheetAssignmentId ? (form.assignment_notes ?? '') : null}
++          dayNotes={null /* RMP: the row text is at the top (RmpRowHead) */}
+           dayNumber={dayNumber}
+           onChange={(field, value) => handleChange(field, value)}
+           t={t}
+@@ -414,11 +431,17 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+             onEdit={item => onOpenExpense({ editItem: item })}
+           />
+         )}
++        </RmpVenueFold>
+       </FormSheetBody>
+ 
+       <FormSheetFooter
+-        onDelete={sheetPlace ? handleDelete : undefined}
+-        deleteLabel={deleteArmed && sheetPlace && planner.isTourPlace(sheetPlace.id)
++        // RMP: editing one row, the bin removes that row from its day, never the venue and its other rows (Panel FT2 R2).
++        // A row-context editor whose row is gone (removed elsewhere) offers no delete at all, never the venue's.
++        onDelete={sheetPlace && !(sheetAssignmentId && !ctxAssignment) ? (sheetAssignmentId && ctxAssignment ? () => {
++          if (!deleteArmed) { setDeleteArmed(true); toast.warning('Tap again to remove this row from its day. The venue and its other rows stay.'); return }
++          void planner.handleRemoveAssignment(ctxAssignment.day_id, sheetAssignmentId); handleClose()
++        } : handleDelete) : undefined}
++        deleteLabel={sheetAssignmentId ? 'Remove this row' : deleteArmed && sheetPlace && planner.isTourPlace(sheetPlace.id)
+           ? t('tours.delete.confirmAction')
+           : t('common.delete')}
+         deleteArmed={deleteArmed}
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
+index c58d9e0..c695d3d 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
+@@ -31,6 +31,8 @@ import type { Assignment, Day, Reservation, TripMember } from '../../../../types
+ import PlacePhotoGallery from '../../../../components/Planner/PlacePhotoGallery'
+ import { ActionCircle, Eyebrow, INNER_CLS } from './MTripSheetUi'
+ import { FormSheetBody } from './PlSheetChrome'
++import { RmpRowCard, rmpVisitLabel } from '../../../../rmp/rowContext'
++import { rmpHidden } from '../../../../rmp/hidden'
+ import { PlTagChips } from './PlTags'
+ 
+ /**
+@@ -289,6 +291,7 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+           </div>
+ 
+           <FormSheetBody>
++            <RmpRowCard assignment={assignmentInDay} day={planner.days.find(d => d.id === assignmentInDay?.day_id)} tripId={planner.tripId} />
+             {place.phone && (
+               <a href={`tel:${place.phone}`} className="mt-3 flex items-center gap-[7px] text-[0.78125rem] font-medium">
+                 <Phone size={13} strokeWidth={2} className="flex-none text-m-muted" />
+@@ -297,9 +300,9 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+             )}
+ 
+             {/* Collaborative rating (#1435) — tap a star to cast/clear your vote. */}
+-            <div className={`mt-[10px] rounded-[14px] px-3 py-[10px] ${INNER_CLS}`}>
++            {!rmpHidden('place:rating') && <div className={`mt-[10px] rounded-[14px] px-3 py-[10px] ${INNER_CLS}`}>
+               <PlaceRating ratings={place.ratings ?? []} ratingAvg={place.rating_avg} onRate={isTourPlace ? undefined : handleRate} size={18} />
+-            </div>
++            </div>}
+ 
+             {place.description && (
+               <div className={`mt-[10px] rounded-[14px] px-3 py-[10px] ${INNER_CLS}`}>
+@@ -375,10 +378,10 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+                       aria-expanded={moving?.assignment.id === assignment.id}
+                       className="flex items-center gap-1"
+                     >
+-                      {dayLabel(day)}
++                      {rmpVisitLabel(day, assignment, dayLabel(day))}
+                       <ArrowLeftRight size={10} strokeWidth={2.4} aria-hidden="true" className="text-m-muted" />
+                     </button>
+-                  ) : dayLabel(day)}
++                  ) : rmpVisitLabel(day, assignment, dayLabel(day))}
+                   {canEditDays && !isTourPlace && place.lat != null && place.lng != null && (
+                     // In or out of that day's route (#2532); the icon says which it is.
+                     <button
+diff --git a/client/src/pages/tripPlanner/usePlaceEdits.ts b/client/src/pages/tripPlanner/usePlaceEdits.ts
+index 5645162..45f1349 100644
+--- a/client/src/pages/tripPlanner/usePlaceEdits.ts
++++ b/client/src/pages/tripPlanner/usePlaceEdits.ts
+@@ -13,6 +13,7 @@ import { savePendingImage, takePendingImage } from './placeImageSave'
+ import { capturePlaceVisits, deleteLosesDependents, restorePlace } from './placeUndo'
+ import type { PlannerBase, PlannerHistory } from './plannerTypes'
+ import type { PlannerDialogs } from './usePlannerDialogs'
++import { rmpVenueChanged } from '../../rmp/rowContext'
+ import type { RoadtripFeed } from './useRoadtripFeed'
+ 
+ interface PlaceEditsOptions
+@@ -109,7 +110,8 @@ export function usePlaceEdits(options: PlaceEditsOptions) {
+       // Same for the day-specific note (#2163): it belongs to the assignment,
+       // never to the pool place.
+       const { place_time, end_time, assignment_notes, ...placeData } = data
+-      await tripActions.updatePlace(tripId, editingPlace.id, placeData)
++      // RMP: a row-only save (text, times) doesn't rewrite the venue (rmp/rowContext.tsx rmpVenueChanged).
++      if (!editingAssignmentId || rmpVenueChanged(editingPlace, placeData)) await tripActions.updatePlace(tripId, editingPlace.id, placeData)
+       // If editing from assignment context, save time per-assignment
+       if (editingAssignmentId) {
+         // Through the store and the visit's repo, so a time still waiting in the

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { apiClient } from '../api/client'
 import { keyValues } from './printModel'
-import { DEFAULT_RESERVE_PCT, L_PER_GAL, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, type FuelInputs } from './fuel'
+import { DEFAULT_RESERVE_PCT, consumptionMpg, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, volumeGal, type FuelInputs } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { rmpPrintPath } from './PrintPlanButton'
 import { useMemoState } from './memoState'
@@ -13,13 +13,17 @@ import './print.css'
 type Any = Record<string, any>
 type Fields = Record<Exclude<keyof FuelInputs, 'jugGal'>, string> & { jugL: string }
 
-const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; aliases: string[] }[] = [
-  { key: 'tank', label: 'Tank (gal)', note: 'Tank (gal)', hint: 'required', aliases: ['Tank (L)', 'Tank'] },
-  { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}`, aliases: ['Reserve (%)', 'Reserve'] },
-  { key: 'stageMpg', label: 'Stage MPG', note: 'Stage MPG', hint: 'on stages', aliases: ['Stage L/100km', 'Stage L/100 km', 'MPG', 'Fuel economy', 'L/100km', 'L/100 km'] },
-  { key: 'transitMpg', label: 'Transit MPG', note: 'Transit MPG', hint: 'on road sections', aliases: ['Transit L/100km', 'Transit L/100 km', 'MPG', 'Fuel economy', 'L/100km', 'L/100 km'] },
-  { key: 'startGal', label: 'Start fuel (gal)', note: 'Start fuel (gal)', hint: 'default full tank', aliases: ['Start fuel (L)', 'Start fuel'] },
-  { key: 'jugL', label: 'Jug (L)', note: 'Jug (L)', hint: 'for jug count', aliases: ['Jug (gal)', 'Jug', 'Jugs (L)', 'Jugs (gal)'] },
+// Each field takes the value as the car sheet gives it: "10.6" or "40 L" for the tank, "9" or "26 L/100km" for
+// consumption. What is typed is saved as typed (the unit included) under the field's key, and read back with
+// its unit; a value that isn't understood blocks Save instead of being saved as something else (field test 2, B4).
+type Parse = (s: string) => number | null
+const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; aliases: [string, string][]; parse: Parse }[] = [
+  { key: 'tank', label: 'Tank (gal, or L)', note: 'Tank (gal)', hint: 'e.g. 10.6 or 40 L', aliases: [['Tank (L)', 'L'], ['Tank', '']], parse: s => volumeGal(s, 'gal') },
+  { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}`, aliases: [['Reserve (%)', ''], ['Reserve', '']], parse: s => (/^\s*\d+(\.\d+)?\s*%?\s*$/.test(s) ? parseFloat(s) : null) },
+  { key: 'stageMpg', label: 'Stage MPG (or L/100km)', note: 'Stage MPG', hint: 'e.g. 9 or 26 L/100km', aliases: [['Stage L/100km', 'L/100km'], ['Stage L/100 km', 'L/100km'], ['MPG', ''], ['Fuel economy', ''], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km']], parse: s => consumptionMpg(s, 'mpg') },
+  { key: 'transitMpg', label: 'Transit MPG (or L/100km)', note: 'Transit MPG', hint: 'e.g. 21 or 11 L/100km', aliases: [['Transit L/100km', 'L/100km'], ['Transit L/100 km', 'L/100km'], ['MPG', ''], ['Fuel economy', ''], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km']], parse: s => consumptionMpg(s, 'mpg') },
+  { key: 'startGal', label: 'Start fuel (gal, or L)', note: 'Start fuel (gal)', hint: 'default full tank', aliases: [['Start fuel (L)', 'L'], ['Start fuel', '']], parse: s => volumeGal(s, 'gal') },
+  { key: 'jugL', label: 'Jug (L, or gal)', note: 'Jug (L)', hint: 'for jug count', aliases: [['Jug (gal)', 'gal'], ['Jug', 'gal'], ['Jugs (L)', 'L'], ['Jugs (gal)', 'gal']], parse: s => volumeGal(s, 'l') },
 ]
 
 const EXAMPLE = `Transit: Service A → SS1, 14.2
@@ -30,15 +34,24 @@ Fuel: Service A
 Stage: SS3 …, 12.0
 Fuel: Remote refuel, splash 5`
 
-const r2 = (v: number | null | undefined) => (v == null ? '' : String(Math.round(v * 100) / 100))
-const toFields = (i: FuelInputs): Fields => ({
-  tank: r2(i.tank), reservePct: r2(i.reservePct), stageMpg: r2(i.stageMpg), transitMpg: r2(i.transitMpg), startGal: r2(i.startGal),
-  jugL: i.jugGal ? String(Math.round(i.jugGal * L_PER_GAL)) : '',
-})
-const fromFields = (f: Fields): FuelInputs => {
-  const n = (s: string) => { const v = Number(String(s).trim()); return String(s).trim() !== '' && Number.isFinite(v) && v >= 0 ? v : null }
-  const jug = n(f.jugL)
-  return { tank: n(f.tank), reservePct: n(f.reservePct), stageMpg: n(f.stageMpg), transitMpg: n(f.transitMpg), startGal: n(f.startGal), jugGal: jug ? jug / L_PER_GAL : null }
+/** The Car note's values as written, with the unit a key names carried into the value ("Tank (L): 40" → "40 L"). */
+const toFields = (kv: Record<string, string>): Fields => {
+  const out = {} as Fields
+  for (const f of FIELDS) {
+    const hit = [[f.note, ''] as [string, string], ...f.aliases].find(([k]) => (kv[k.toLowerCase()] ?? '').trim() !== '')
+    const v = hit ? kv[hit[0].toLowerCase()].trim() : ''
+    // The key's unit goes after the number, also when a note follows it ("40 (nominal)" under Tank (L) is
+    // "40 L (nominal)"); a unit already written in the value stays (Panel FT2 R2, Sol 1).
+    const m = /^(\s*\d+(?:\.\d+)?)(\s*(?:[(#].*)?)$/.exec(v)
+    out[f.key] = hit && hit[1] && m ? `${m[1].trim()} ${hit[1]}${m[2] ? ' ' + m[2].trim() : ''}` : v
+  }
+  return out
+}
+const parseField = (f: (typeof FIELDS)[number], v: string) => (v.trim() === '' ? null : f.parse(v))
+const badFields = (fs: Fields) => FIELDS.filter(f => fs[f.key].trim() !== '' && f.parse(fs[f.key]) == null)
+const fromFields = (fs: Fields): FuelInputs => {
+  const v = (k: keyof Fields) => parseField(FIELDS.find(f => f.key === k)!, fs[k])
+  return { tank: v('tank'), reservePct: v('reservePct'), stageMpg: v('stageMpg'), transitMpg: v('transitMpg'), startGal: v('startGal'), jugGal: v('jugL') }
 }
 
 export default function FuelPlanPage() {
@@ -60,7 +73,7 @@ export default function FuelPlanPage() {
   const carNote = notes?.find(n => /^car\b/i.test(String(n.title || '')))
   const fuelNote = notes?.find(n => /^fuel\b/i.test(String(n.title || '')))
   const saved = useMemo(() => ({
-    fields: toFields(fuelInputs(keyValues(carNote?.content || ''))),
+    fields: toFields(keyValues(carNote?.content || '')),
     schedule: String(fuelNote?.content || ''),
   }), [carNote?.content, fuelNote?.content])
 
@@ -72,7 +85,9 @@ export default function FuelPlanPage() {
   }, [notes, saved])
 
   const parsed = useMemo(() => parseFuelSchedule(schedule), [schedule])
-  const plan = useMemo(() => planFuel(parsed, fromFields(fields || saved.fields)), [parsed, fields, saved.fields])
+  // The Car note's other rules (the supps' max stage km between refuels) apply here as on paper (Panel FT2 R4, Opus N1).
+  const noteRules = useMemo(() => fuelInputs(keyValues(carNote?.content || '')), [carNote?.content])
+  const plan = useMemo(() => planFuel(parsed, { ...fromFields(fields || saved.fields), maxStageMi: noteRules.maxStageMi }), [parsed, fields, saved.fields, noteRules])
   // Compare numbers, not text: "15.0" typed and "15" saved are the same figure.
   const changedFigures = fields != null && JSON.stringify(fromFields(fields)) !== JSON.stringify(fromFields(saved.fields))
   const changedSchedule = schedule !== saved.schedule
@@ -80,7 +95,26 @@ export default function FuelPlanPage() {
   async function saveFigures() {
     if (!fields) return
     setStatus('Saving…')
-    const values: [string, string | null, string[]][] = FIELDS.map(f => [f.note, fields[f.key].trim() || null, f.aliases])
+    if (badFields(fields).length) return
+    // Saved under the key that names the unit typed, as a plain number ("40 L" → "Tank (L): 40"), so the Car note
+    // and the printout read the way the car sheet does; the other spellings of that figure are removed.
+    const unitOf = (v: string) => (/l\s*\/\s*100/i.test(v) ? 'L/100km' : /\d\s*(l|litres?|liters?)\s*$/i.test(v) ? 'L' : /\d\s*gal(lons?)?\s*$/i.test(v) ? 'gal' : /\d\s*mpg\s*$/i.test(v) ? 'mpg' : '')
+    // Only the figures changed here are rewritten; the others keep their key and text as written.
+    // Stage and transit can share one "MPG:" line; saving either replaces it, so the other is written out under
+    // its own key too, or it would lose its figure (Panel FT2 R3, Astra).
+    const changed = new Set(FIELDS.filter(f => fields[f.key].trim() !== saved.fields[f.key].trim()).map(f => f.key))
+    for (const [a, b] of [['stageMpg', 'transitMpg'], ['transitMpg', 'stageMpg']] as const) {
+      if (changed.has(a) && fields[b].trim()) changed.add(b)
+    }
+    const values: [string, string | null, string[]][] = FIELDS.filter(f => changed.has(f.key)).map(f => {
+      const v = fields[f.key].trim()
+      const keys: [string, string][] = [[f.note, ''], ...f.aliases]
+      const u = unitOf(v)
+      const own = u && u !== 'mpg' ? keys.find(([k, ku]) => ku === u && k.toLowerCase().startsWith(f.note.split(' ')[0].toLowerCase())) : undefined
+      const key = own ? own[0] : f.note
+      const value = own || u === 'mpg' || (u === 'gal' && /\(gal\)/.test(key)) ? v.replace(/\s*(gal(lons?)?|l|litres?|liters?|mpg|(l|litres?|liters?)\s*\/\s*100\s*km)\s*$/i, '') : v
+      return [key, value || null, keys.map(k => k[0]).filter(k => k !== key)]
+    })
     try {
       if (carNote) await apiClient.put(`/trips/${id}/collab/notes/${carNote.id}`, { content: setNoteValues(carNote.content || '', values) })
       else await apiClient.post(`/trips/${id}/collab/notes`, { title: 'Car', content: setNoteValues('', values) })
@@ -117,13 +151,14 @@ export default function FuelPlanPage() {
           {FIELDS.map(f => (
             <label key={f.key}>
               <span>{f.label}</span>
-              <input inputMode="decimal" value={fields[f.key]} placeholder={f.hint}
+              <input value={fields[f.key]} placeholder={f.hint} aria-invalid={badFields(fields).includes(f) || undefined}
                 onChange={e => setFields({ ...fields, [f.key]: e.target.value })} />
             </label>
           ))}
         </div>
+        {badFields(fields).length > 0 && <p className="rmp-warn" role="alert">Not understood: {badFields(fields).map(f => `${f.label} “${fields[f.key]}”`).join(' · ')}. Write a number, with gal, L, mpg or L/100km where it isn't the field's unit. Nothing is saved until it reads.</p>}
         <div className="rmp-fuel-actions no-print">
-          <button disabled={!changedFigures} onClick={saveFigures}>Save figures to Car note</button>
+          <button disabled={!changedFigures || badFields(fields).length > 0} onClick={saveFigures}>Save figures to Car note</button>
           <button className="rmp-secondary" disabled={!changedFigures} onClick={() => setFields(saved.fields)}>Reset figures</button>
         </div>
 
@@ -131,7 +166,7 @@ export default function FuelPlanPage() {
         <p className="rmp-sub no-print">
           One line per item in running order: <code>Stage: SS1 name, miles</code>, <code>Transit: from → to, miles</code>,{' '}
           <code>Fuel: place</code> (adds what the next stretch needs plus the reserve), <code>Fuel: place, full</code> or <code>Fuel: place, splash 5</code>.
-          Distances come from the supps itinerary.
+          Copy distances from the supps itinerary. Mark one you had to estimate with <code>~</code> (<code>Transit: HQ → SS1, ~14 km</code>) and say where they come from in a <code># Source: …</code> line; both print. A refuel the supps require at a place you don't know yet: <code>Fuel: Leg B refuel, unknown</code> (counted as no fuel).
         </p>
         <textarea className="rmp-fuel-schedule no-print" rows={Math.min(24, Math.max(8, schedule.split('\n').length + 1))}
           value={schedule} placeholder={EXAMPLE} spellCheck={false} onChange={e => setSchedule(e.target.value)} />
@@ -146,7 +181,7 @@ export default function FuelPlanPage() {
           : parsed.items.length === 0
             ? <p className="rmp-sub">No schedule yet.</p>
             : <>
-                <FuelSummary plan={plan} jugGal={fromFields(fields).jugGal} notes={crossCheck(keyValues(carNote?.content || ''), plan)} />
+                <FuelSummary plan={plan} jugGal={fromFields(fields).jugGal} notes={crossCheck(keyValues(carNote?.content || ''), plan)} sources={parsed.sources} />
                 <FuelTable plan={plan} />
               </>}
       </section>

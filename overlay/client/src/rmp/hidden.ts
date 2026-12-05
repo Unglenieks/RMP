@@ -19,6 +19,7 @@ const HIDDEN = new Set<string>([
   'admin:update',         // TREK's "update available" banner + how-to (would replace RMP with stock TREK)
   'login:forgot',         // password reset needs e-mail, and RMP sends none (ask an admin for a reset)
   'menu:community',       // TREK's Discord and donation links in the user menu (About credits TREK)
+  'place:rating',         // place star ratings (phone place sheet): a crew doesn't rate a service park
   'admin:trek-api-mark',  // Admin → Services: TREK API wordmark and "Recommended default" pill (status and sources stay)
   'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
 ])
@@ -32,3 +33,16 @@ export const RMP_HIDE_UPSTREAM_NOTICES = true
 
 /** English only (gate G3): the browser language is ignored and the picker is hidden. */
 export const RMP_ENGLISH_ONLY = true
+
+/** "/" opens the dashboard: TREK's start-destination setting (Atlas, Journey…) points at hidden features. */
+export const RMP_START_DASHBOARD = true
+
+/** Notification events for features RMP hides (flights, chat, journeys, photos, vacation planner, mail import). */
+const HIDDEN_EVENTS = new Set<string>([
+  'flight_departed', 'flight_delayed', 'flight_landed', 'collab_message', 'vacay_invite', 'vacay_share',
+  'collection_invite', 'synology_session_cleared', 'photos_shared', 'wanderer_source_hint', 'version_available',
+  'mail_booking_added', 'mail_booking_pending', 'mail_ingest_paused',
+])
+export function rmpHiddenEvent(eventType: string): boolean {
+  return HIDDEN_EVENTS.has(eventType)
+}

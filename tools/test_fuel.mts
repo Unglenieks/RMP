@@ -1,7 +1,7 @@
 // Unit checks for the fuel planner (overlay/client/src/rmp/fuel.ts). No dependencies:
 //   node --experimental-strip-types tools/test_fuel.mts
 import assert from 'node:assert/strict'
-import { L_PER_GAL, crossCheck, fuelInputs, parseFuelSchedule, planFuel, setNoteValues } from '../overlay/client/src/rmp/fuel.ts'
+import { L_PER_GAL, consumptionMpg, crossCheck, fuelInputs, volumeGal, parseFuelSchedule, planFuel, setNoteValues } from '../overlay/client/src/rmp/fuel.ts'
 
 const near = (a: number, b: number, msg: string) => assert.ok(Math.abs(a - b) < 0.05, `${msg}: ${a} ≠ ${b}`)
 
@@ -25,7 +25,7 @@ assert.equal(s.items[6].kind, 'transit'); assert.equal((s.items[6] as any).miles
 
 // Inputs: "MPG" stands in for missing stage/transit MPG; "(confirm…)" is not a number
 const kv = { 'tank (gal)': '15', 'reserve %': '20', 'mpg': '12', 'stage mpg': '(confirm for car 262)' }
-assert.deepEqual(fuelInputs(kv), { tank: 15, reservePct: 20, stageMpg: 12, transitMpg: 12, startGal: null, jugGal: null })
+assert.deepEqual(fuelInputs(kv), { tank: 15, reservePct: 20, stageMpg: 12, transitMpg: 12, startGal: null, jugGal: null, maxStageMi: null })
 
 // Missing figures → no rows, names what is missing
 const miss = planFuel(parseFuelSchedule('Stage: SS1, 10'), { tank: null, reservePct: null, stageMpg: null, transitMpg: null, startGal: null })
@@ -118,5 +118,30 @@ assert.equal(fuelInputs({ 'stage l/100km': '12,5' }).stageMpg, null)
 assert.equal(fuelInputs({ 'mpg': '1,234' }).stageMpg, null)
 
 assert.equal(fuelInputs({ tank: '60 gal Imperial' }).tank, null)
+
+// Units written in the value win over the key; a value with a unit never reads as the bare number (field test 2, B4)
+near(consumptionMpg('26 L/100km')!, 9.05, '26 L/100km'); near(consumptionMpg('11 l / 100 km')!, 21.38, '11 L/100km')
+assert.equal(consumptionMpg('9 mpg'), 9); assert.equal(consumptionMpg('26 L100'), null); assert.equal(consumptionMpg('about 9'), null)
+near(fuelInputs({ 'stage mpg': '26 L/100km', 'transit mpg': '11 L/100km', 'tank (gal)': '40 L' }).stageMpg!, 9.05, 'stage mpg key, L/100km value')
+near(fuelInputs({ 'transit mpg': '11 L/100km' }).transitMpg!, 21.38, 'transit mpg key, L/100km value')
+near(fuelInputs({ 'tank (gal)': '40 L' }).tank!, 10.57, 'tank (gal) key, L value')
+near(fuelInputs({ 'stage l/100km': '26' }).stageMpg!, 9.05, 'metric key')
+near(volumeGal('40 L')!, 10.57, '40 L'); assert.equal(volumeGal('20', 'l')! * L_PER_GAL, 20); assert.equal(volumeGal('40 qt'), null)
+
+// Estimated distances and refuels whose place isn't known (field test 2, M1, M3)
+const e = parseFuelSchedule('# Source: transits measured on the map\nTransit: HQ → SS1, ~14.2 km\nStage: SS1, 10 est\nStage: SS2, 8\nFuel: Leg B refuel, unknown\nStage: SS3, 12')
+assert.deepEqual(e.skipped, []); assert.deepEqual(e.sources, ['Source: transits measured on the map'])
+assert.deepEqual(e.items.map(i => (i as any).est ?? false), [true, true, false, false, false])
+const ep = planFuel(e, { tank: 10, reservePct: 15, stageMpg: 5, transitMpg: 20, startGal: null })
+assert.equal(ep.estimated, 2); assert.equal(ep.stops, 0); assert.equal(ep.addGal, 0)
+assert.ok(ep.rows.find(r => (r.item as any).mode === 'unknown')?.warn)
+// the stretch from an automatic stop runs past an unknown refuel
+const ep2 = planFuel(parseFuelSchedule('Fuel: Service\nStage: A, 10\nFuel: mid-leg, TBC\nStage: B, 10'), { tank: 10, reservePct: 0, stageMpg: 5, transitMpg: 5, startGal: 0 })
+near(ep2.rows[0].add!, 4, 'auto stop fuels for both stages')
+
+// Supps refuel rule: max stage km between refuels (Panel FT2 R2, Opus; Tall Pines §18)
+const lim = planFuel(parseFuelSchedule('Fuel: Service, full\nStage: B1, 25 km\nStage: B2, 23.8 km\nFuel: Service 2, full\nStage: C1, 20 km'),
+  fuelInputs({ 'tank (gal)': '15', 'stage mpg': '6', 'max stage km between refuels': '45' }))
+assert.ok(lim.rows[0].warn?.includes('48.8 stage km'), String(lim.rows[0].warn)); assert.ok(!lim.rows[3].warn, String(lim.rows[3].warn))
 
 console.log('fuel: all checks passed')
