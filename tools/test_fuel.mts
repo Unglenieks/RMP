@@ -25,7 +25,7 @@ assert.equal(s.items[6].kind, 'transit'); assert.equal((s.items[6] as any).miles
 
 // Inputs: "MPG" stands in for missing stage/transit MPG; "(confirm…)" is not a number
 const kv = { 'tank (gal)': '15', 'reserve %': '20', 'mpg': '12', 'stage mpg': '(confirm for car 262)' }
-assert.deepEqual(fuelInputs(kv), { tank: 15, reservePct: 20, stageMpg: 12, transitMpg: 12, startGal: null, jugGal: null })
+assert.deepEqual(fuelInputs(kv), { tank: 15, reservePct: 20, stageMpg: 12, transitMpg: 12, startGal: null, jugGal: null, maxStageMi: null })
 
 // Missing figures → no rows, names what is missing
 const miss = planFuel(parseFuelSchedule('Stage: SS1, 10'), { tank: null, reservePct: null, stageMpg: null, transitMpg: null, startGal: null })
@@ -138,5 +138,10 @@ assert.ok(ep.rows.find(r => (r.item as any).mode === 'unknown')?.warn)
 // the stretch from an automatic stop runs past an unknown refuel
 const ep2 = planFuel(parseFuelSchedule('Fuel: Service\nStage: A, 10\nFuel: mid-leg, TBC\nStage: B, 10'), { tank: 10, reservePct: 0, stageMpg: 5, transitMpg: 5, startGal: 0 })
 near(ep2.rows[0].add!, 4, 'auto stop fuels for both stages')
+
+// Supps refuel rule: max stage km between refuels (Panel FT2 R2, Opus; Tall Pines §18)
+const lim = planFuel(parseFuelSchedule('Fuel: Service, full\nStage: B1, 25 km\nStage: B2, 23.8 km\nFuel: Service 2, full\nStage: C1, 20 km'),
+  fuelInputs({ 'tank (gal)': '15', 'stage mpg': '6', 'max stage km between refuels': '45' }))
+assert.ok(lim.rows[0].warn?.includes('48.8 stage km'), String(lim.rows[0].warn)); assert.ok(!lim.rows[3].warn, String(lim.rows[3].warn))
 
 console.log('fuel: all checks passed')

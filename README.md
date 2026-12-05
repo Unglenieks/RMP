@@ -62,6 +62,7 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 - Times 00:00–03:59 belong to the night before (they sort after 23:59 and print as `+1`).
 - Time zones: a row or booking is in the zone of its place. Write the zone in the text when it isn't (`UA 1823 ORD → SEA 08:30 (CT)`, `Pacific time`, or an IANA name); a row without a place otherwise takes the zone of where the crew is at that time. The calendar feed uses this.
 - Fuel figures may be metric: `Tank (L): 60`, `Stage L/100km: 47`, `Jug (L): 20`, and `km` / `L` on Fuel lines (`Stage: SS1, 22.9 km`, `Fuel: RZ 1, splash 20 L`). The Fuel page takes `40 L` or `26 L/100km` in its fields and saves them under the metric key. Unknown units are listed as not understood, never guessed (on the Fuel page they block Save); the printout says the plan is incomplete, and flags Car-note totals that disagree with the schedule.
+- A supps refuel rule goes in the Car note: `Max stage km between refuels: 45` (or `Max stage miles between refuels: 28`); the plan flags any stretch with more stage distance than that before the next refuel.
 - Fuel note extras: a distance you had to estimate is marked `~` (`Transit: HQ → SS1, ~14 km`) and counted on the plan; a `# Source: …` line prints with it; a refuel the supps require at a place not known yet is `Fuel: Leg B refuel, unknown` (listed and flagged, no fuel counted).
 - Checklists: `Every service: Wheel nuts; Brake fluid; Tire pressures` in Add list makes the whole list at once.
 

@@ -32,6 +32,8 @@ export interface FuelInputs {
   startGal: number | null
   /** Jug size in gallons, for "fuel to bring" (Car note "Jug (L): 20" or "Jug (gal): 5"). */
   jugGal?: number | null
+  /** The supps' limit on stage distance between refuels, in miles (Car note "Max stage km between refuels: 45"). */
+  maxStageMi?: number | null
 }
 
 export const L_PER_GAL = 3.785411784
@@ -177,6 +179,11 @@ export function fuelInputs(kv: Record<string, string>): FuelInputs {
     transitMpg: mpgOf('transit mpg') ?? per100('transit l/100km') ?? per100('transit l/100 km') ?? mpg,
     startGal: gal('start fuel (gal)', 'start fuel (l)', 'start fuel'),
     jugGal: gal('jug (l)', 'jug (gal)', 'jug', 'jugs (l)', 'jugs (gal)'),
+    maxStageMi: (() => {
+      const km = toNum(kv['max stage km between refuels'] ?? kv['max stage km'])
+      const mi = toNum(kv['max stage miles between refuels'] ?? kv['max stage miles'])
+      return km != null && km > 0 ? km / KM_PER_MI : mi != null && mi > 0 ? mi : null
+    })(),
   }
 }
 
@@ -249,6 +256,23 @@ export function planFuel(schedule: FuelSchedule, inp: FuelInputs): FuelPlan {
       else if (fuel < reserve - 1e-9) warn = `into reserve (${r1(fuel)} gal left)`
       rows.push({ item: it, burn, after: fuel, warn })
     }
+  }
+  // The supps' refuel rule (Tall Pines §18: no more than 45 stage km between refuels): flag the stop that starts
+  // a stretch with more stage distance than that before the next refuel (Panel FT2 R2, Opus).
+  if (inp.maxStageMi) {
+    let startRow = -1, stageMi = 0
+    const flush = () => {
+      if (stageMi > inp.maxStageMi! + 1e-9) {
+        const at = startRow >= 0 ? rows[startRow] : rows[0]
+        const msg = `${r1(stageMi * KM_PER_MI)} stage km (${r1(stageMi)} mi) before the next refuel; the supps allow ${r1(inp.maxStageMi! * KM_PER_MI)} km`
+        if (at) { at.warn = at.warn ? `${at.warn}; ${msg}` : msg; warnings++ }
+      }
+    }
+    rows.forEach((r, k) => {
+      if (r.item.kind === 'fuel' && r.item.mode !== 'unknown') { flush(); startRow = k; stageMi = 0 }
+      else if (r.item.kind === 'stage') stageMi += r.item.miles
+    })
+    flush()
   }
   warnings += rows.filter(r => r.warn && r.item.kind !== 'fuel').length
   return { rows, missing, stageMiles, transitMiles, burnGal, addGal, stops, reserveGal: reserve, finishGal: fuel, warnings, estimated }
