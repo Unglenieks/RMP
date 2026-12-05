@@ -110,3 +110,11 @@ export function RmpDeskRowHead({ day, rowsHere, note, onNote, fieldClass, childr
     </div>
   )
 }
+
+/** Phone: who is on a row, by name, under its text (desktop shows initials; Panel FT2 R2, Opus). */
+export function RmpRowPeople({ assignment, tripId }: { assignment: Any; tripId: number | string | null | undefined }) {
+  const names = useRmpPeople(tripId)
+  const who = (assignment?.participants || []).map((p: Any) => rmpPersonName(p, names).split('·')[0].trim()).filter(Boolean)
+  if (!who.length) return null
+  return <div className="mt-px truncate font-geist text-[0.65625rem] text-m-muted" data-rmp-row-people>{who.join(', ')}</div>
+}

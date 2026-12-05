@@ -165,10 +165,26 @@ index efb30e8..29d29ea 100644
                )
              case 'conn':
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-index 7b4d292..183eed0 100644
+index 7b4d292..8103ed0 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-@@ -506,6 +506,8 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
+@@ -26,6 +26,7 @@ import type { WalkLate } from '../../../../components/Tours/walk/walkTransit'
+ import { flowText } from '../../../../utils/flowText'
+ import { useTripStore } from '../../../../store/tripStore'
+ import { MPlanFlightLine } from '../MFlightLiveStrip'
++import { RmpRowPeople } from '../../../../rmp/rowContext'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ /**
+@@ -238,6 +239,7 @@ export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReserv
+             <MarkdownText clamp className="min-w-0 font-geist text-[0.65625rem] text-m-faint">{assignment.notes}</MarkdownText>
+           </div>
+         )}
++        <RmpRowPeople assignment={assignment} tripId={useTripStore.getState().trip?.id} />
+         <TourOverrunLine overrun={overrun} />
+       </div>
+       {chrome.editing && (
+@@ -506,6 +508,8 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
  }
  
  export function ConnRow({ seg, onTap }: { seg: RouteSegment; onTap?: (e: MouseEvent) => void }) {
@@ -177,7 +193,7 @@ index 7b4d292..183eed0 100644
    // Tap to change the leg's mode (#1281).
    const inner = <TravelLine seg={seg} />
    const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
-@@ -568,7 +570,9 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
+@@ -568,7 +572,9 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
  
  // ── b5) Day-note row ─────────────────────────────────────────────────────────
  
@@ -188,7 +204,7 @@ index 7b4d292..183eed0 100644
    note: DayNote
    chrome: RowChrome
    reorder: ReactNode
-@@ -586,12 +590,12 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit }: {
+@@ -586,12 +592,12 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit }: {
    return (
      <div
        {...dragProps(drag)}
