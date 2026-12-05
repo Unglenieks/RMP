@@ -431,3 +431,25 @@ index c58d9e0..c695d3d 100644
                    {canEditDays && !isTourPlace && place.lat != null && place.lng != null && (
                      // In or out of that day's route (#2532); the icon says which it is.
                      <button
+diff --git a/client/src/pages/tripPlanner/usePlaceEdits.ts b/client/src/pages/tripPlanner/usePlaceEdits.ts
+index 5645162..45f1349 100644
+--- a/client/src/pages/tripPlanner/usePlaceEdits.ts
++++ b/client/src/pages/tripPlanner/usePlaceEdits.ts
+@@ -13,6 +13,7 @@ import { savePendingImage, takePendingImage } from './placeImageSave'
+ import { capturePlaceVisits, deleteLosesDependents, restorePlace } from './placeUndo'
+ import type { PlannerBase, PlannerHistory } from './plannerTypes'
+ import type { PlannerDialogs } from './usePlannerDialogs'
++import { rmpVenueChanged } from '../../rmp/rowContext'
+ import type { RoadtripFeed } from './useRoadtripFeed'
+ 
+ interface PlaceEditsOptions
+@@ -109,7 +110,8 @@ export function usePlaceEdits(options: PlaceEditsOptions) {
+       // Same for the day-specific note (#2163): it belongs to the assignment,
+       // never to the pool place.
+       const { place_time, end_time, assignment_notes, ...placeData } = data
+-      await tripActions.updatePlace(tripId, editingPlace.id, placeData)
++      // RMP: a row-only save (text, times) doesn't rewrite the venue (rmp/rowContext.tsx rmpVenueChanged).
++      if (!editingAssignmentId || rmpVenueChanged(editingPlace, placeData)) await tripActions.updatePlace(tripId, editingPlace.id, placeData)
+       // If editing from assignment context, save time per-assignment
+       if (editingAssignmentId) {
+         // Through the store and the visit's repo, so a time still waiting in the

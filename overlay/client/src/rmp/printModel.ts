@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, zoneAtTime, zoneFromText } from '@trek/shared'
 import tzlookup from 'tz-lookup'
 
 export type Any = Record<string, any>
@@ -150,9 +150,10 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // Untimed rows (a day's note, an untimed award) lead the day instead of trailing after "Bed" (field test 3).
   const key = (r: Row) => (r.time == null ? -1 : rallyKey(r.time))
   const sorted = rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
-  // A row without a place or written zone is where the crew is: the zone of the row before it (as the feed does).
-  let last: string | null = sorted.find(r => r.zone)?.zone ?? null
-  for (const r of sorted) { if (r.zone) last = r.zone; else r.zone = last }
+  // A row without a place or written zone is where the crew is, by the feed's rule (zoneAtTime): the zone of the
+  // place stop at or before it that day, else the next one. Place stops only, never another note (Panel FT2 R4, Sol).
+  const stops: [number, string | null][] = sorted.filter(r => r.where && r.time != null).map(r => [rallyKey(r.time), r.zone ?? null])
+  for (const r of sorted) if (!r.zone && !r.where && r.time != null) r.zone = zoneAtTime(rallyKey(r.time), stops)
   return sorted
 }
 

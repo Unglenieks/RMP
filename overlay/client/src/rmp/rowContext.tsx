@@ -116,5 +116,16 @@ export function RmpRowPeople({ assignment, tripId }: { assignment: Any; tripId: 
   const names = useRmpPeople(tripId)
   const who = (assignment?.participants || []).map((p: Any) => rmpPersonName(p, names).split('·')[0].trim()).filter(Boolean)
   if (!who.length) return null
-  return <div className="mt-px truncate font-geist text-[0.65625rem] text-m-muted" data-rmp-row-people>{who.join(', ')}</div>
+  return <div className="mt-px line-clamp-2 font-geist text-[0.65625rem] text-m-muted" data-rmp-row-people>{who.join(", ")}</div>
+}
+
+/** Whether a place form's save changes the venue itself. A row-only edit (its text or times) leaves the venue
+ *  alone, so a venue fix made meanwhile in another session isn't written back over (Panel FT2 R4, Sol). Anything
+ *  that doesn't compare equal counts as a change, so an unsure case still saves the venue as before. */
+export function rmpVenueChanged(place: Any | null | undefined, data: Any): boolean {
+  if (!place) return true
+  const norm = (v: unknown) => (v === '' || v === undefined ? null : typeof v === 'number' ? String(v) : Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v)
+  // The form fills a missing travel mode with 'walking' (placeEditForm), which is not a change.
+  const base = (k: string) => (k === 'transport_mode' ? place[k] || 'walking' : place[k])
+  return Object.keys(data).some(k => !k.startsWith('_') && norm(data[k]) !== norm(base(k)))
 }

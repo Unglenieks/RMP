@@ -1009,7 +1009,8 @@ def cmd_check(api: Api, args) -> None:
     legacy = [d for d in b['days'] if str(d.get('notes') or '').strip()]
     if legacy and args.fix:
         for d in legacy:
-            have = {str(n.get('text') or '') for n in d.get('notes_items', [])}
+            # Only an untimed copy counts as already there: a timed row with the same words is another row (Sol).
+            have = {str(n.get('text') or '') for n in d.get('notes_items', []) if mins(n.get('time')) is None}
             for part in note_parts(str(d['notes'])):
                 if part not in have:
                     api.call('POST', f"/trips/{t['id']}/days/{d['id']}/notes", {'text': part, 'time': None})
