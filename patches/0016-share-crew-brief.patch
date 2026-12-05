@@ -107,6 +107,29 @@ index 1c123f8..41fd998 100644
    const spanKey = spanLabelKey(r.type, phase)
    const facts = transportFacts(r, t('reservations.meta.platform'))
    return (
+diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
+index f9278dd..3b95b4d 100644
+--- a/client/src/pages/sharedTrip/SharedPlanView.tsx
++++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
+@@ -68,7 +68,8 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+ 
+   return (
+     <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+-      <div className="h-[340px] lg:sticky lg:top-[76px] lg:order-2 lg:h-[calc(100vh-96px)]">
++      {/* RMP: on a phone the day's schedule comes first, the map below it (Panel FT2, Sol). */}
++      <div className="order-2 h-[340px] lg:sticky lg:top-[76px] lg:order-2 lg:h-[calc(100vh-96px)]">
+         <SharedMap
+           places={mapPlaces}
+           line={dayLine}
+@@ -80,7 +81,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+         />
+       </div>
+ 
+-      <div className="flex min-w-0 flex-col gap-3 lg:order-1">
++      <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-1">
+         {days.map((day, index) => {
+           // Without the booked nights: the day already shows each of them as its
+           // own pill, and the stop a booking writes for the drive would be that
 diff --git a/server/src/nest/share/share.module.ts b/server/src/nest/share/share.module.ts
 index d6c17cf..3a6c200 100644
 --- a/server/src/nest/share/share.module.ts
