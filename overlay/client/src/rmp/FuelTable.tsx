@@ -26,14 +26,14 @@ export default function FuelTable({ plan }: { plan: FuelPlan }) {
         const fuel = it.kind === 'fuel'
         return (
           <tr key={i} className={fuel ? 'rmp-fuelstop' : undefined}>
-            <td>{fuel ? <b>⛽ {it.label || 'Fuel'}</b> : <><span className="rmp-sub">{it.kind === 'stage' ? 'Stage' : 'Transit'} · </span>{it.label}</>}</td>
+            <td>{fuel ? <><span className="rmp-tag">Fuel</span> <b>{it.label || 'Fuel stop'}</b></> : <><span className="rmp-sub">{it.kind === 'stage' ? 'Stage' : 'Transit'} · </span>{it.label}</>}</td>
             <td className="rmp-num">{it.kind !== 'fuel' ? it.miles.toFixed(1) : ''}</td>
             <td className="rmp-num">{r.burn != null ? fmtGal(r.burn) : ''}</td>
             <td className="rmp-num">{r.add != null ? <b>{fmtGal(r.add)}</b> : ''}</td>
             <td className="rmp-num">{fmtGal(r.after)}</td>
             <td>
               {fuel && r.nextMiles != null && <span className="rmp-sub">{it.mode === 'full' ? 'fill up · ' : it.mode === 'splash' ? `splash ${it.gal} · ` : ''}next {r.nextMiles.toFixed(1)} mi / {fmtGal(r.nextGal)} gal</span>}
-              {r.warn && <div className="rmp-warn">⚠ {r.warn}</div>}
+              {r.warn && <div className="rmp-warn">! {r.warn}</div>}
             </td>
           </tr>
         )

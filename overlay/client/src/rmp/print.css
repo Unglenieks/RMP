@@ -35,14 +35,15 @@
 .rmp-toolbar input:not([type]) { border:1px solid #cbd5e0; border-radius:6px; padding:4px 8px; width:9em; margin-left:6px; color:#0b1220; background:#fff; }
 .rmp-toolbar a { color:#1676d6; }
 .rmp-warn { color:#b42318; font-weight:600; font-size:11px; }
+.rmp-tag { display:inline-block; font-size:9px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; border:1.5px solid #0b1220; border-radius:3px; padding:0 3px; vertical-align:1px; }
 .rmp-num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
 .rmp-fuel th:nth-child(n+2):nth-child(-n+5) { text-align:right; }
 .rmp-print .rmp-fuel tr.rmp-fuelstop td { background:#e6f0fb; border-top:2px solid #0b1220; }
 .rmp-fuel-inputs { display:grid; grid-template-columns:repeat(auto-fill, minmax(8.5em, 1fr)); gap:10px; margin:10px 0; }
 .rmp-fuel-inputs label { display:flex; flex-direction:column; gap:3px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.03em; }
-.rmp-fuel-inputs input { font:inherit; font-size:15px; font-weight:600; text-transform:none; letter-spacing:0; border:1px solid #cbd5e0; border-radius:6px; padding:6px 8px; color:#0b1220; background:#fff; width:100%; box-sizing:border-box; }
+.rmp-print .rmp-fuel-inputs input { font:inherit; font-size:15px; font-weight:600; text-transform:none; letter-spacing:0; border:1px solid #cbd5e0; border-radius:6px; padding:6px 8px; color:#0b1220; background:#fff; width:100%; box-sizing:border-box; }
 .rmp-fuel-inputs input::placeholder { font-size:11px; font-weight:400; color:#8a94a6; }
-.rmp-fuel-schedule { display:block; width:100%; box-sizing:border-box; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:#0b1220; background:#fff; border:1px solid #cbd5e0; border-radius:6px; padding:8px; }
+.rmp-print textarea.rmp-fuel-schedule { display:block; width:100%; box-sizing:border-box; font:12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color:#0b1220 !important; background:#fff !important; border:1px solid #cbd5e0; border-radius:6px; padding:8px; color-scheme:light; }
 .rmp-fuel-actions { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; }
 .rmp-print button { background:#1676d6; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-weight:600; font-size:13px; cursor:pointer; }
 .rmp-print button.rmp-secondary { background:#e2e8f0; color:#0b1220; }

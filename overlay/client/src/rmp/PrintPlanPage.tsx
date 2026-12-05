@@ -12,6 +12,7 @@ import {
 } from './printModel'
 import { fuelInputs, parseFuelSchedule, planFuel } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
+import { useMemoState } from './memoState'
 import './print.css'
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
@@ -53,11 +54,12 @@ export default function PrintPlanPage() {
   const mine = params.get('mine') === '1'
   const rev = params.get('rev') || ''
   const me = useAuthStore(s => s.user)
-  const [b, setB] = useState<Any | null>(null)
-  const [notes, setNotes] = useState<Any[]>([])
+  // Kept across remounts (see memoState): a print preview can remount the page.
+  const [b, setB] = useMemoState<Any | null>(`print:${id}:bundle`, null)
+  const [notes, setNotes] = useMemoState<Any[]>(`print:${id}:notes`, [])
   const [err, setErr] = useState<string | null>(null)
-  const [weather, setWeather] = useState<Record<string, Any>>({})
-  const [etas, setEtas] = useState<Record<string, { svc?: Eta; lodge?: Eta }>>({})
+  const [weather, setWeather] = useMemoState<Record<string, Any>>(`print:${id}:weather`, {})
+  const [etas, setEtas] = useMemoState<Record<string, { svc?: Eta; lodge?: Eta }>>(`print:${id}:etas`, {})
 
   useEffect(() => {
     tripsApi.bundle(id!).then(setB).catch(e => setErr(String(e?.message || e)))
@@ -88,15 +90,20 @@ export default function PrintPlanPage() {
     ;(async () => {
       const out: Record<string, { svc?: Eta; lodge?: Eta }> = {}
       for (const p of model.resources) {
+        // Already worked out for this place where it stands now (a remount, or the page reopened).
+        const had = etas[p.id]
+        if (had && (had as Any).at === `${p.lat},${p.lng}` && had.svc !== null && had.lodge !== null) { out[p.id] = had; continue }
         // From the resource TO service / lodging, as the column headings say.
         out[p.id] = {
           svc: model.service ? await drive(p, model.service) : undefined,
           lodge: model.lodging ? await drive(p, model.lodging) : undefined,
-        }
+          at: `${p.lat},${p.lng}`,
+        } as { svc?: Eta; lodge?: Eta }
         await sleep(300)
         if (stop) return
-        setEtas({ ...out })
+        setEtas(prev => ({ ...prev, ...out }))
       }
+      setEtas(prev => ({ ...prev, ...out }))
     })()
     return () => { stop = true }
   }, [model])
@@ -210,7 +217,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <div className="rmp-keep"><FuelSummary plan={fuelPlan} /></div>}
+                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> over {fuelPlan.stops} stops{fuelPlan.warnings ? <span className="rmp-warn"> · {fuelPlan.warnings} warning{fuelPlan.warnings === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
@@ -233,6 +240,7 @@ export default function PrintPlanPage() {
         <section className="rmp-page">
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} /></div>
           <FuelTable plan={fuelPlan} />
           <p className="rmp-sub">Burn at {fuelIn.stageMpg} mpg on stages and {fuelIn.transitMpg} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
         </section>

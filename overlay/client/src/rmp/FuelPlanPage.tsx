@@ -7,6 +7,7 @@ import { keyValues } from './printModel'
 import { DEFAULT_RESERVE_PCT, fuelInputs, parseFuelSchedule, planFuel, setNoteValues, type FuelInputs } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { rmpPrintPath } from './PrintPlanButton'
+import { useMemoState } from './memoState'
 import './print.css'
 
 type Any = Record<string, any>
@@ -39,11 +40,12 @@ const fromFields = (f: Fields): FuelInputs => {
 
 export default function FuelPlanPage() {
   const { id } = useParams()
-  const [trip, setTrip] = useState<Any | null>(null)
-  const [notes, setNotes] = useState<Any[] | null>(null)
+  // Kept across remounts (see memoState), including figures typed but not saved.
+  const [trip, setTrip] = useMemoState<Any | null>(`fuel:${id}:trip`, null)
+  const [notes, setNotes] = useMemoState<Any[] | null>(`fuel:${id}:notes`, null)
   const [err, setErr] = useState<string | null>(null)
-  const [fields, setFields] = useState<Fields | null>(null)
-  const [schedule, setSchedule] = useState<string>('')
+  const [fields, setFields] = useMemoState<Fields | null>(`fuel:${id}:fields`, null)
+  const [schedule, setSchedule] = useMemoState<string>(`fuel:${id}:schedule`, '')
   const [status, setStatus] = useState<string>('')
 
   const load = () => apiClient.get(`/trips/${id}/collab/notes`).then(r => setNotes(r.data?.notes || [])).catch(e => setErr(String(e?.message || e)))
