@@ -9,9 +9,11 @@ import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
 import { placeZone } from './printModel'
 
-const TOW = /\btow(ing)?\b|\btrailer\b|\bhitch(ed|es|ing)?\b/i
+const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\bon (the |our |a |[\w-]+'s )?(open |enclosed |race )?trailer\b/i
 // "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol); "trailer on the side lot" parks it (FT3 R1, Opus).
-const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) |\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\b(lot|yard|pole|bay)\b/i
+const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) /i
+// A trailer left on a lot is parked, unless the same row tows or hitches (Panel FT3 R2, Opus R2-1).
+const PARK = /\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\b(lot|yard|pole|bay)\b|\bhitch lock\b/i
 export const RMP_TOW_FACTOR = 1.25
 
 type Any = Record<string, any>
@@ -37,8 +39,11 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
     }
     rows.sort((x, y) => x.t - y.t)
     for (const r of rows) {
+      // Dropping wins; then towing words ("hitch", "tow", "pick up the trailer", "on Andrew's trailer"); a trailer
+      // merely left on a lot parks it. A bare mention ("unloaded beside the trailer") changes nothing (Opus R2-1).
       if (UNTOW.test(r.text)) marks = [...marks, { on: false, who: r.who }]
       else if (TOW.test(r.text)) marks = [...marks, { on: true, who: r.who }]
+      else if (PARK.test(r.text)) marks = [...marks, { on: false, who: r.who }]
       if (r.id != null) {
         let state = false
         for (const m of marks) if (!m.who.size || !r.who.size || [...m.who].some(w => r.who.has(w))) state = m.on
@@ -61,25 +66,39 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
     for (let i = 0; i + 1 < list.length; i++) {
       const x = list[i], y = list[i + 1]
       if (x.t == null || y.t == null) continue
+      // Only between rows of the same people (or with nobody on them): the drivers leaving HQ and the chief's row at
+      // the Manoir are not one drive (Panel FT3 R2, Opus R2-3).
+      const wx = (x.a.participants || []).map((p: Any) => p.user_id), wy = new Set((y.a.participants || []).map((p: Any) => p.user_id))
+      if (wx.length && wy.size && !wx.some((u: number) => wy.has(u))) continue
       const from = rally(x.e != null && rally(x.e) >= rally(x.t) ? x.e : x.t)
       // Real minutes, not wall clocks: 08:00 Chicago to 09:20 Detroit is 20 minutes (Panel FT3 R1, Sol). Each end
       // on its venue's own clock for that date; unknown zones count as the same.
-      const shift = d.date ? zoneOffsetMin(placeZone(x.a.place), d.date) - zoneOffsetMin(placeZone(y.a.place), d.date) : 0
+      // Each end on its own zone at its own dated clock (a night across the clock change; Panel FT3 R2, Astra); an end
+      // whose zone isn't known takes the other end's.
+      const zx = placeZone(x.a.place) ?? placeZone(y.a.place), zy = placeZone(y.a.place) ?? zx
+      const shift = d.date ? zoneOffsetMin(zx, d.date, from) - zoneOffsetMin(zy, d.date, rally(y.t)) : 0
       out.set(x.a.id, rally(y.t) - from + shift)
     }
   }
   return out
 }
 
-/** A zone's offset from UTC in minutes on a date (Chicago in November: -360); 0 when unknown. */
-export function zoneOffsetMin(zone: string | null | undefined, date: string): number {
+/** A zone's offset from UTC in minutes at a rally-day clock on a date (1440+ is after midnight, the next civil
+ *  date); Chicago in November: -360. 0 when unknown. */
+export function zoneOffsetMin(zone: string | null | undefined, date: string, minute = 720): number {
   if (!zone) return 0
-  try {
-    const n = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
-      .formatToParts(new Date(`${date}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value || ''
-    const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(n)
-    return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0
-  } catch { return 0 }
+  const at = (ms: number) => {
+    try {
+      const n = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+        .formatToParts(new Date(ms)).find(x => x.type === 'timeZoneName')?.value || ''
+      const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(n)
+      return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0
+    } catch { return 0 }
+  }
+  const local = Date.parse(`${date}T00:00:00Z`) + minute * 60000
+  if (Number.isNaN(local)) return 0
+  const guess = at(local)
+  return at(local - guess * 60000)
 }
 
 export function useRmpLegSlack(): Map<number, number> {

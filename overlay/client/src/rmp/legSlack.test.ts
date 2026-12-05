@@ -17,3 +17,20 @@ describe('RMP leg slack', () => {
     expect((rmpTowSeg(seg, false, -10) as { noteText?: string }).noteText).toContain('50 min short')
   })
 })
+
+describe('RMP leg slack across the clock change', () => {
+  it('counts a fall-back night at its real length', () => {
+    const lm = { id: 3, lat: 47.65, lng: -70.15 }
+    const slack = rmpLegSlack([{ id: 11, date: '2026-10-31' }], { '11': [a(5, '23:30', lm, 0), a(6, '02:30', lm, 1)] })
+    expect(slack.get(5)).toBe(240)
+  })
+})
+
+describe('RMP leg slack between different people', () => {
+  it('leaves rows of different crews alone', () => {
+    const p = { id: 4, lat: 47.6, lng: -70.1 }
+    const slack = rmpLegSlack([{ id: 12, date: '2026-10-30' }], { '12': [
+      { ...a(7, '19:15', p, 0), participants: [{ user_id: 2 }] }, { ...a(8, '19:30', p, 1), participants: [{ user_id: 1 }] }] })
+    expect(slack.has(7)).toBe(false)
+  })
+})

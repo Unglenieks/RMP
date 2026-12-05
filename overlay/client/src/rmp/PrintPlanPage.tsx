@@ -199,10 +199,12 @@ export default function PrintPlanPage() {
   const myId = me?.id
   const myName = me?.username || ''
   // Rows that name their people by id are filtered by id; only an older text tag falls back to the name.
+  // Explicit ids decide first, even when the label reads "All Team" (Panel FT3 R2, Sol).
   const keepRow = (r: { whoIds: number[]; who: string }) =>
-    !mine || !r.who || /all team/i.test(r.who) || (r.whoIds.length ? r.whoIds.includes(myId as number) : !!(myName && r.who.includes(myName)))
+    !mine || (r.whoIds.length ? r.whoIds.includes(myId as number) : (!r.who || /all team/i.test(r.who) || !!(myName && r.who.includes(myName))))
   const dayDate = (dayId?: number | null) => (dayId != null ? model.dayById.get(dayId)?.date : null)
-  const assignedIds = new Set<number>()
+  // The crew: the plan's owner (the chief, even before they are on a row), the guests, and anyone on a row.
+  const assignedIds = new Set<number>(trip?.user_id != null ? [Number(trip.user_id)] : [])
   for (const d of (b?.days || []) as Any[]) {
     for (const a of d.assignments || []) for (const p of a.participants || []) assignedIds.add(p.user_id)
     for (const n of d.notes_items || []) for (const id of rmpNotePeopleIds(n)) assignedIds.add(id)

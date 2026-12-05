@@ -17,7 +17,7 @@ type Fields = Record<Exclude<keyof FuelInputs, 'jugGal'>, string> & { jugL: stri
 // consumption. What is typed is saved as typed (the unit included) under the field's key, and read back with
 // its unit; a value that isn't understood blocks Save instead of being saved as something else (field test 2, B4).
 type Parse = (s: string) => number | null
-const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; aliases: [string, string][]; parse: Parse }[] = [
+const FIELDS_US: { key: keyof Fields; label: string; note: string; hint: string; aliases: [string, string][]; parse: Parse }[] = [
   { key: 'tank', label: 'Tank (gal, or L)', note: 'Tank (gal)', hint: 'e.g. 10.6 or 40 L', aliases: [['Tank (L)', 'L'], ['Tank', '']], parse: s => volumeGal(s, 'gal') },
   { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}`, aliases: [['Reserve (%)', ''], ['Reserve', '']], parse: s => (/^\s*\d+(\.\d+)?\s*%?\s*$/.test(s) ? parseFloat(s) : null) },
   { key: 'stageMpg', label: 'Stage MPG (or L/100km)', note: 'Stage MPG', hint: 'e.g. 9 or 26 L/100km', aliases: [['Stage L/100km', 'L/100km'], ['Stage L/100 km', 'L/100km'], ['MPG', ''], ['Fuel economy', ''], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km']], parse: s => consumptionMpg(s, 'mpg') },
@@ -25,6 +25,17 @@ const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; al
   { key: 'startGal', label: 'Start fuel (gal, or L)', note: 'Start fuel (gal)', hint: 'default full tank', aliases: [['Start fuel (L)', 'L'], ['Start fuel', '']], parse: s => volumeGal(s, 'gal') },
   { key: 'jugL', label: 'Jug (L, or gal)', note: 'Jug (L)', hint: 'for jug count', aliases: [['Jug (gal)', 'gal'], ['Jug', 'gal'], ['Jugs (L)', 'L'], ['Jugs (gal)', 'gal']], parse: s => volumeGal(s, 'l') },
 ]
+// A metric plan's figures lead with L and L/100 km, and a bare number is read in them (Panel FT3 R2, Opus R2-6).
+const FIELDS_METRIC: typeof FIELDS_US = [
+  { key: 'tank', label: 'Tank (L, or gal)', note: 'Tank (L)', hint: 'e.g. 60 or 15.9 gal', aliases: [['Tank (gal)', 'gal'], ['Tank', 'L']], parse: s => volumeGal(s, 'l') },
+  { key: 'reservePct', label: 'Reserve %', note: 'Reserve %', hint: `default ${DEFAULT_RESERVE_PCT}`, aliases: [['Reserve (%)', ''], ['Reserve', '']], parse: s => (/^\s*\d+(\.\d+)?\s*%?\s*$/.test(s) ? parseFloat(s) : null) },
+  { key: 'stageMpg', label: 'Stage L/100km (or MPG)', note: 'Stage L/100km', hint: 'e.g. 45 or 5 mpg', aliases: [['Stage L/100 km', 'L/100km'], ['Stage MPG', 'mpg'], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km'], ['MPG', 'mpg']], parse: s => consumptionMpg(s, 'l100') },
+  { key: 'transitMpg', label: 'Transit L/100km (or MPG)', note: 'Transit L/100km', hint: 'e.g. 15 or 16 mpg', aliases: [['Transit L/100 km', 'L/100km'], ['Transit MPG', 'mpg'], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km'], ['MPG', 'mpg']], parse: s => consumptionMpg(s, 'l100') },
+  { key: 'startGal', label: 'Start fuel (L, or gal)', note: 'Start fuel (L)', hint: 'default full tank', aliases: [['Start fuel (gal)', 'gal'], ['Start fuel', 'L']], parse: s => volumeGal(s, 'l') },
+  { key: 'jugL', label: 'Jug (L, or gal)', note: 'Jug (L)', hint: 'for jug count', aliases: [['Jug (gal)', 'gal'], ['Jug', 'gal'], ['Jugs (L)', 'L'], ['Jugs (gal)', 'gal']], parse: s => volumeGal(s, 'l') },
+]
+// The set in use: US by default, metric on a metric plan (set at each render, before any field is read).
+let FIELDS = FIELDS_US
 
 const EXAMPLE = `Transit: Service A → SS1, 14.2
 Stage: SS1 Rocky Ridge, 11.8
@@ -72,6 +83,7 @@ export default function FuelPlanPage() {
 
   const carNote = notes?.find(n => /^car\b/i.test(String(n.title || '')))
   const fuelNote = notes?.find(n => /^fuel\b/i.test(String(n.title || '')))
+  FIELDS = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '') ? FIELDS_METRIC : FIELDS_US // RMP: the plan's units
   const saved = useMemo(() => ({
     fields: toFields(keyValues(carNote?.content || '')),
     schedule: String(fuelNote?.content || ''),

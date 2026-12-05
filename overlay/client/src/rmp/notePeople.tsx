@@ -72,3 +72,13 @@ export function RmpNotePeopleLine({ note, tripId, className = '' }: { note: Any;
   if (!who.length) return null
   return <div className={`whitespace-normal break-words ${className}`} data-rmp-note-people-line>{who.join(', ')}</div>
 }
+
+/** The people a booking or row can be for: the crew (owner and guests), anyone already on a row, and whoever is
+ *  already picked; an admin or agent account that only set the plan up is left out (Panel FT3 R2, Sol). */
+export function rmpCrewMembers<T extends { id: number }>(members: T[], tripId: number | string | null | undefined, picked: Iterable<number> = []): T[] {
+  const crew = new Set(rmpCrew(tripId))
+  if (!crew.size) return members
+  for (const list of Object.values(useTripStore.getState().assignments || {}) as Any[][]) for (const a of list || []) for (const p of a.participants || []) crew.add(p.user_id)
+  for (const id of picked) crew.add(id)
+  return members.filter(m => crew.has(m.id))
+}

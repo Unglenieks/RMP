@@ -120,10 +120,23 @@ index c379a4d..6a49f5f 100644
          <MarkerClusterGroup {...CLUSTER_OPTIONS} iconCreateFunction={createClusterIcon}>
            {places.map(p => (
 diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
-index 6e3a1d6..7eb9941 100644
+index 6e3a1d6..152d902 100644
 --- a/client/src/pages/sharedTrip/SharedPlanView.tsx
 +++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
-@@ -74,6 +74,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -65,7 +65,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+   }
+   const mapPlaces = selectedDay ? located(dayAssignments) : (data.places || []).filter(p => p?.lat && p?.lng)
+   // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
+-  const dayLine = located(dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded))
++  // The line follows every visit in order, a return to service or a stage's second pass included; only the markers
++  // are drawn once per venue (Panel FT3 R2, Astra). Back-to-back rows at one venue are one point.
++  const dayLine = dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded)
++    .map(a => a.place).filter((p): p is MapPlace => !!p?.lat && !!p?.lng)
++    .filter((p, i, all) => i === 0 || all[i - 1].id !== p.id)
+ 
+   return (
+     <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+@@ -74,6 +78,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
          <SharedMap
            places={mapPlaces}
            line={dayLine}

@@ -1,8 +1,14 @@
 diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
-index 87e0811..66b17fe 100644
+index 87e0811..d9eaa5d 100644
 --- a/client/src/components/Planner/ReservationModal.tsx
 +++ b/client/src/components/Planner/ReservationModal.tsx
-@@ -264,7 +264,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+@@ -1,4 +1,5 @@
+ import { useEffect, useRef, useMemo, useId } from 'react'
++import { rmpCrewMembers } from '../../rmp/notePeople' // RMP
+ import { useParams } from 'react-router'
+ import { useTripStore } from '../../store/tripStore'
+ import { useTripAddonEnabled } from '../../store/tripAddonsStore'
+@@ -264,7 +265,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
                <CustomDatePicker
                  value={startDate}
                  onChange={setStartDate}
@@ -12,7 +18,7 @@ index 87e0811..66b17fe 100644
                  max={tripDateRange.max}
                />
              </EditorField>
-@@ -278,7 +279,6 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+@@ -278,7 +280,6 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
                <CustomDatePicker
                  value={form.end_date}
                  onChange={d => set('end_date', d || '')}
@@ -20,6 +26,15 @@ index 87e0811..66b17fe 100644
                  max={tripDateRange.max}
                />
              </EditorField>
+@@ -385,7 +386,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+             placeholder={t('reservations.confirmationPlaceholder')} className={INPUT} />
+         </EditorField>
+         <EditorField label={t('reservations.travelers.label')}>
+-          <TravelerPicker tripMembers={tripMembers} selectedIds={travelerIds} onToggle={toggleTraveler} />
++          <TravelerPicker tripMembers={rmpCrewMembers(tripMembers, tripId, travelerIds)} selectedIds={travelerIds} onToggle={toggleTraveler} />
+         </EditorField>
+       </div>
+ 
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 index 7895963..b69d9c7 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
@@ -50,6 +65,54 @@ index 7895963..b69d9c7 100644
                    onTap={legTap(row.seg, row.assignmentId != null ? owned(row.assignmentId, false) : owned(row.incomingAssignmentId, true))}
                  />
                )
+diff --git a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
+index 93576f0..6fa0daa 100644
+--- a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
+@@ -10,6 +10,7 @@ import CustomTimePicker from '../../../../components/shared/CustomTimePicker'
+ import { Eyebrow, FIELD_CLS, FORM_PAIR_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader, SheetDateField } from './PlSheetChrome'
+ import MBookingFilesCosts from './MBookingFilesCosts'
+ import { expenseRequestAfterSave, travelerIdsOf, filesNeedConnection } from '../../../../components/Planner/bookingFormModel'
++import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
+ import { useBookingFollowUp } from '../../../../components/Planner/useBookingFollowUp'
+ import { useBookingExpenseIntent } from '../../../../components/Planner/useBookingExpenseIntent'
+ import {
+@@ -144,7 +145,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+ 
+   // Restrict non-hotel booking dates to the trip's span (#1662); hotels already
+   // constrain to trip days via their day dropdowns.
+-  const tripMinDate = dateBounds.min
++  // RMP: no lower bound on booking dates (see the date fields below).
+   const tripMaxDate = dateBounds.max
+ 
+   const handleClose = () => {
+@@ -233,7 +234,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+                 <SheetDateField
+                   value={startDate}
+                   onChange={setStartDate}
+-                  min={tripMinDate}
++                  // RMP: an entry or permit booked before the event keeps its date (Panel FT3 R2, Sol).
+                   max={tripMaxDate}
+                 />
+               </div>
+@@ -248,7 +249,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+             <div className="mt-2 flex gap-2">
+               <div className="min-w-0 flex-[1.2]">
+                 <Eyebrow className="mb-[5px] uppercase">{t('reservations.endDate')}</Eyebrow>
+-                <SheetDateField value={form.end_date} onChange={d => set('end_date', d || '')} min={tripMinDate} max={tripMaxDate} />
++                <SheetDateField value={form.end_date} onChange={d => set('end_date', d || '')} max={tripMaxDate} />
+               </div>
+               <div className="min-w-0 flex-1">
+                 <Eyebrow className="mb-[5px] uppercase">{t('reservations.endTime')}</Eyebrow>
+@@ -380,7 +381,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+         <MBookingNotes t={t} value={form.notes} onChange={value => set('notes', value)} />
+ 
+         {/* TRAVELERS */}
+-        <MBookingTravelers t={t} tripMembers={tripMembers} selectedIds={travelerIds} onToggle={toggleTraveler} />
++        <MBookingTravelers t={t} tripMembers={rmpCrewMembers(tripMembers, tripId, travelerIds)} selectedIds={travelerIds} onToggle={toggleTraveler} />
+ 
+         {/* LINK TO A STOP IN THE PLAN (#2216) */}
+         {!isHotel && assignmentOptions.length > 0 && (
 diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
 index 3b065b8..317834b 100644
 --- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
@@ -79,6 +142,27 @@ index 02287f6..e32f03a 100644
    const hideOverview = useCallback(() => {
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
+diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
+index f04a6b5..13caad0 100644
+--- a/server/src/nest/reservations/reservations.service.ts
++++ b/server/src/nest/reservations/reservations.service.ts
+@@ -1,4 +1,5 @@
+ import { originColumns } from './reservation-origin.contract';
++const RMP_NO_DAY_CLAMP = true; // RMP
+ import type { AccommodationTimesMeta, BudgetEntry, CreateAccommodation, CreateReservationData, DatedBudgetEntry, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
+ export type { CreateAccommodation, CreateReservationData, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
+ import type { ReservationRow, ReservationTraveler } from './reservation-rows';
+@@ -232,7 +233,9 @@ export class ReservationsService {
+     // exact date has no day row (or sits just outside the span) still lands on a day.
+     // Skipped by callers (e.g. resyncReservationDays) that must leave a booking whose
+     // date now falls outside the range untouched instead of snapping it to an edge day.
+-    if (!clampToNearest) return null;
++    // RMP: a booking dated outside the event (an entry or permit paid weeks ahead) belongs to no day of the plan:
++    // snapped to the first day it showed on the crew's Monday (Panel FT3 R2, Astra). It keeps its own date.
++    if (!clampToNearest || RMP_NO_DAY_CLAMP) return null;
+     const nearestId = await this.reservationsRepo.findNearestDayId(this.rowIdNum(tripId), datePart);
+     return nearestId ?? null;
+   }
 diff --git a/server/src/nest/weather/weather.impl.ts b/server/src/nest/weather/weather.impl.ts
 index 3943224..7255e15 100644
 --- a/server/src/nest/weather/weather.impl.ts

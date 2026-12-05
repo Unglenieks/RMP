@@ -367,9 +367,10 @@ check('tow follows the note\'s people', any('towing' in t and 'Shop' in t for _,
 import re as _re
 tow_ts = (pathlib.Path(__file__).parent.parent / 'overlay/client/src/rmp/tow.ts').read_text()
 rules = json.loads((pathlib.Path(__file__).parent / 'fill-rules.json').read_text())['drive_legs']
-js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW')}
+js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW', 'PARK')}
 check('tow.ts TOW matches fill-rules', js['TOW'] == rules['tow_match'], (js['TOW'], rules['tow_match']))
 check('tow.ts UNTOW matches fill-rules', js['UNTOW'] == rules['untow_match'], (js['UNTOW'], rules['untow_match']))
+check('tow.ts PARK matches fill-rules', js['PARK'] == rules['park_match'], (js['PARK'], rules['park_match']))
 
 # Field test 4, B5: dinner on a travel day that ends early; a check-in row for the stay's travelers; a drive for its
 # people; F1: a leg the plan leaves too little time for is reported.
@@ -390,10 +391,17 @@ check('drive row has its people', lv and lv[0].get('rmp_people') == [2, 3], lv)
 check('leg too short for the drive is reported', any('Lodge' in t and 'Shop' in t for t in res.get('too_tight', [])), res)
 
 # A trailer left on a lot is parked (Panel FT3 R1, Opus R1-2); hitching at the yard still tows.
-_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I)
-for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Arrive Sudbury, trailer in the back lot', 'Arrive Trois-Rivières; trailer by the light pole']:
-    check(f'parked: {phrase}', bool(_un.search(phrase)), phrase)
-check('hitching still tows', not _un.search('Hitch the trailer, crew departs towing') and bool(_tw.search('Hitch the trailer, crew departs towing')))
+_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I); _pk = _re.compile(rules['park_match'], _re.I)
+def _state(t):  # the order fill and the chips use
+    return False if _un.search(t) else True if _tw.search(t) else False if _pk.search(t) else None
+for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Arrive Sudbury, trailer in the back lot, hitch lock on', 'Arrive Trois-Rivières; trailer by the light pole',
+               'Drive 717 over, no trailer', 'Unhitch at service']:
+    check(f'parked: {phrase}', _state(phrase) is False, phrase)
+for phrase in ['Hitch the trailer, crew departs towing', 'Hitch trailer in the hotel lot, depart', 'Pick up the trailer at the storage yard, depart towing',
+               "Tech, slot 10:20: 141 on Andrew's trailer", 'Depart Marquette towing']:
+    check(f'towing: {phrase}', _state(phrase) is True, phrase)
+for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)']:
+    check(f'no change: {phrase}', _state(phrase) is None, phrase)
 
 # A dinner row for the refuel crew covers them only; the service crew still gets dinner, for its people (Sol, Astra).
 b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
@@ -414,6 +422,77 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
               {'id': 2, 'day_number': 2, 'date': '2026-11-02', 'notes_items': [], 'assignments': []}]}
 api, res = run(b, {('Lodge', 'Shop'): (2400, 40000)})
 check('cross-zone leg too tight is reported', any('leaves 20' in t for t in res.get('too_tight', [])), res.get('too_tight'))
+
+# rmp track --from-venue: the old venue goes only when the stage now holds exactly that line (Panel FT3 R2, Astra).
+class TrackFake:
+    def __init__(self, store):
+        self.places = [{'id': 1, 'name': 'Bataram', 'route_geometry': json.dumps([[1.0, 2.0], [1.1, 2.1]])},
+                       {'id': 2, 'name': 'Track Segment 1', 'route_geometry': json.dumps([[47.6, -70.2, 0], [47.61, -70.21, 300], [47.62, -70.22, 0], [47.63, -70.23, 0]])}]
+        self.store, self.deleted = store, []
+    def call(self, method, path, body=None, **_):
+        if method == 'GET' and path.endswith('/bundle'):
+            return {'places': self.places, 'days': []}
+        if method == 'GET' and '/collab/notes' in path:
+            return {'notes': []}
+        if method == 'GET':
+            return [{'id': 1, 'title': 'Test'}]
+        if method == 'PUT' and self.store:
+            next(x for x in self.places if path.endswith(f"/places/{x['id']}"))['route_geometry'] = body['route_geometry']
+        if method == 'DELETE':
+            self.deleted.append(path)
+for store in (False, True):
+    api = TrackFake(store)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            rmp.cmd_track(api, SimpleNamespace(trip='1', venue='Bataram', clear=False, file=None, via=None, from_venue='2', dry_run=False, remove_source=True))
+        ok = store
+    except SystemExit:
+        ok = not store
+    check(f'track transfer {"stores and removes the source" if store else "on a stale read removes nothing"}',
+          ok and (bool(api.deleted) == store), (store, api.deleted))
+check('moved line loses its mostly-zero elevation', json.loads(TrackFake(True).places[1]['route_geometry']) and
+      rmp.drop_flat_elevation(json.loads(TrackFake(True).places[1]['route_geometry']))[0] == [47.6, -70.2])
+
+# Across the clock change: 23:30 Toronto on 31 Oct to 02:30 next morning is 240 real minutes (Panel FT3 R2, Astra).
+check('night across fall-back counts 240 min', (rmp.rally(150) - 1410) + rmp.zone_offset('America/Toronto', '2026-10-31', 1410) - rmp.zone_offset('America/Toronto', '2026-10-31', rmp.rally(150)) == 240,
+      (rmp.zone_offset('America/Toronto', '2026-10-31', 1410), rmp.zone_offset('America/Toronto', '2026-10-31', rmp.rally(150))))
+
+# The free half of a split crew eats while the other half is busy (Panel FT3 R2, Astra).
+b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [{'id': 960, 'text': 'Dinner at the refuel', 'time': '19:00', 'rmp_people': '[3]'}],
+               'assignments': [stop('08:00', service, 'Service open', who=(2, 3)), stop('16:00', hq, 'Refuel crew on duty', who=(3,)) | {'assignment_end_time': '21:00'},
+                               stop('21:30', service, 'Service closes', who=(2, 3))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': [stop('08:00', service, 'Service open', who=(2, 3))]}]}
+api, res = run(b, {})
+din = [x for x in api.added if x['text'].endswith(' Dinner')]
+check('dinner for the free half while the others are busy', din and din[0].get('rmp_people') == [2], din)
+
+# Someone else's departure doesn't state this leg (Panel FT3 R2, Sol).
+_a, _b = stop('17:00', lodge, 'At the shop', who=(1,)), stop('20:00', motel, 'Arrive lodge', who=(1,))
+b = {'places': [lodge, motel], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [{'id': 970, 'text': 'Depart for the airport', 'time': '19:00', 'rmp_people': '[2]'}],
+               'assignments': [_a, _b]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Motel'): (3600, 60000)})
+check("another crew's departure leaves this leg its own Leave row", any('Leave for Motel' in x['text'] for x in api.added), api.added)
+
+# One end's zone unknown (a stop a booking replaced): it takes the other end's, never UTC (Panel FT3 R2, Opus R2-2).
+_x, _y = stop('08:00', lodge, 'At the shop', who=(2,)), stop('10:00', shop, 'Arrive', who=(2,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Toronto:20261101T080000\r\nEND:VEVENT\r\n",
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-01', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-02', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (3600, 60000)})
+lv = [x for x in api.added if 'Leave for Shop' in x['text']]
+check('unknown zone at one end counts as the same zone', lv and lv[0]['time'] == '08:50' and not res.get('too_tight'), (lv, res.get('too_tight')))
+# A stop with an end time is left when it ends.
+_x = stop('10:25', lodge, 'Diesel and driver swap', who=(2,)) | {'assignment_end_time': '10:55'}
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-27', 'notes_items': [], 'assignments': [_x, stop('16:30', shop, 'Arrive Kanata', who=(2,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-28', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (3600, 60000)})
+lv = [x for x in api.added if 'Leave for Shop' in x['text']]
+check('leave a stop with an end time when it ends', lv and lv[0]['time'] == '10:55', lv)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

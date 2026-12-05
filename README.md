@@ -48,7 +48,7 @@ rmp.py handover "Sno*Drift 2027 · Car 262" chief@example.com   # the crew chief
 rmp.py check "Sno*Drift 2027 · Car 262" [--fix] [--plan plan.json]  # --fix refiles bookings, moves legacy day notes into rows, turns "[…]" people tags into row people
 rmp.py track "Sno*Drift 2027 · Car 262" "SS1 Rocky Ridge" --file ss1.kmz   # a stage's own line on the map: GPX/KML/KMZ/GeoJSON (or --via "lat,lng …", --clear)
 rmp.py shift "Sno*Drift 2027 · Car 262" 2027-01-29 --legs "+18 13:00 +16 18:00 +15" --dry-run   # each leg by its own start offset, rows picked by their original time
-rmp.py track "Sno*Drift 2027 · Car 262" "SS1 Rocky Ridge" --from-venue 41   # move a line made by the app's Import file onto the stage venue
+rmp.py track "Sno*Drift 2027 · Car 262" "SS1 Rocky Ridge" --from-venue 41 --remove-source   # move a line made by the app's Import file onto the stage venue, then drop that venue if nothing uses it
 ```
 
 The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the format is [agent/plan.schema.json](agent/plan.schema.json) with a worked example in `agent/examples/`. Fill rules are in [tools/fill-rules.json](tools/fill-rules.json).
