@@ -28,6 +28,9 @@ class Fake:
     def call(self, method, path, body=None, **_):
         if method == 'GET':
             return self.b if path.endswith('/bundle') else [{'id': 1, 'title': 'Test'}]
+        if method == 'PUT' and path.endswith('/time'):
+            self.puts = getattr(self, 'puts', []) + [(path, body)]
+            return
         if method == 'PUT' and path.endswith('/route'):
             aid = int(path.split('/assignments/')[1].split('/')[0])
             for dd in self.b['days']:
@@ -205,6 +208,26 @@ check('next-day tow carries', any('towing' in x for x in d2), d2)
 # 4. Idempotent: a second run keeps every ⚙ row.
 api2, res2 = run(b, {('Lodge', 'Motel'): (21600, 600000), ('Motel', 'Home'): (10800, 265000)})
 check('idempotent', res2['added'] == 0 and res2['removed'] == 0, res2)
+
+# rmp shift (Panel FT2 R4, Astra): a shift that would carry a row across 04:00 changes nothing; others move.
+b = {'places': [lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [{'id': 900, 'text': 'Pickup', 'time': '03:55'}],
+               'assignments': [stop('10:30', lodge, 'MTC 1 out')]}]}
+api = Fake(b)
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-11-05', minutes=10, from_=None, match=None, dry_run=False))
+    check('shift across 04:00 refused', False, 'no refusal')
+except SystemExit as e:
+    check('shift across 04:00 refused', '04:00' in str(e) and not api.added, str(e))
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-11-05', minutes=10, from_=None, match='MTC', dry_run=False))
+check('shift with --match moves the control', api.puts and api.puts[-1][1]['place_time'] == '10:40', getattr(api, 'puts', None))
+
+# Import keeps every person on a place-less row: validate measures the stored text (Panel FT2 R4, Astra).
+plan = {'people': [{'key': k, 'name': f'Person {k} with a long name'} for k in 'abcd'], 'groups': {}}
+long_row = {'text': 'x' * 470, 'who': list('abcd')}
+check('rendered row longer than 500 is caught', len(rmp.row_text(plan, long_row)) > 500, len(rmp.row_text(plan, long_row)))
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

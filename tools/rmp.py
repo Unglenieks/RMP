@@ -10,6 +10,7 @@
     rmp share TRIP [--brief]            create the read-only share link and calendar feed, print both URLs;
                                         --brief adds the crew brief (contacts, fuel plan, who is on each row)
     rmp shift TRIP DATE MINUTES [--from HH:MM] [--match RE] [--dry-run]  move a car's controls by its start offset
+    rmp merge-guest TRIP                (as the owner) merge the crew chief's guest into their account
     rmp check TRIP [--fix]              print a one-screen summary; report (and with --fix repair) bookings filed on the wrong day
     rmp set-password --new-file F       change this account's password (the first admin must)
     rmp validate PLAN.json              check a plan JSON offline
@@ -275,8 +276,8 @@ def cmd_import(api: Api, args) -> None:
             if ids(r.get('who')):
                 api.call('PUT', f"/trips/{tid}/assignments/{a['id']}/participants", {'user_ids': ids(r.get('who'))})
         else:
-            text = r['text'] + (f" [{label(r['who'])}]" if r.get('who') else '')
-            api.call('POST', f"/trips/{tid}/days/{did}/notes", {'text': text[:500], 'time': r.get('time')})
+            # Never cut: validate refuses a row longer than a note holds, people included (Panel FT2 R4, Astra).
+            api.call('POST', f"/trips/{tid}/days/{did}/notes", {'text': row_text(plan, r), 'time': r.get('time')})
         n_rows += 1
 
     for bk in plan.get('bookings', []):
@@ -318,6 +319,16 @@ def cmd_import(api: Api, args) -> None:
                       'bookings': len(plan.get('bookings', []))}, ensure_ascii=False))
 
 
+def row_text(plan: dict, r: dict) -> str:
+    """A row as it is stored: a place-less row carries its people as a "[A, B]" suffix (import and validate agree)."""
+    if r.get('venue') or not r.get('who'):
+        return str(r.get('text') or '')
+    groups = plan.get('groups', {})
+    names = {p['key']: p['name'] for p in plan.get('people', [])}
+    who = [r['who']] if isinstance(r['who'], str) else r['who']
+    return f"{r.get('text') or ''} [{', '.join(w if w in groups else names.get(w, w) for w in who)}]"
+
+
 def note_parts(text: str, limit: int = 500) -> list[str]:
     """A note in pieces of at most `limit` characters, split after a sentence or line, else at a space."""
     text = text.strip()
@@ -343,8 +354,9 @@ def validate_plan(plan: dict) -> None:
             errs.append(f"rows[{i}] venue {r['venue']!r} unknown")
         if r.get('date') not in dates:
             errs.append(f"rows[{i}] date {r.get('date')!r} not in days")
-        if len(str(r.get('text') or '')) > 480:
-            errs.append(f"rows[{i}] text is {len(r['text'])} characters; a row holds about 480 (with its people): split it")
+        rendered = row_text(plan, r)
+        if len(rendered) > 500:
+            errs.append(f"rows[{i}] is {len(rendered)} characters with its people; a row holds 500: shorten or split it")
         for k in ('time', 'end'):
             if r.get(k) and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', r[k]):
                 errs.append(f"rows[{i}] {k} {r[k]!r} is not a 24 h HH:MM time")
@@ -559,6 +571,14 @@ def merge_guest(api: Api, tid: int, account: dict) -> int:
             moved += 1
     api.call('DELETE', f'/trips/{tid}/guests/{gid}')
     return moved
+
+
+def cmd_merge_guest(api: Api, args) -> None:
+    """For a car plan handed over before the merge existed: run as its owner (the crew chief's login), it merges their
+    guest into their account. Guests are the owner's to manage (Panel FT2 R4, Astra)."""
+    t = find_trip(api, args.trip)
+    owner = api.call('GET', f"/trips/{t['id']}/members").get('owner') or {}
+    print(json.dumps({'trip_id': t['id'], 'owner': owner.get('username'), 'moved': merge_guest(api, t['id'], owner)}, ensure_ascii=False))
 
 
 def cmd_handover(api: Api, args) -> None:
@@ -1028,6 +1048,20 @@ def cmd_shift(api: Api, args) -> None:
         if start is not None and rally(t0) < start:
             return False
         return not match or bool(match.search(str(text)))
+    # A shift must keep each row on its rally day: 03:55 + 10 is 04:05, the next morning's day (Panel FT2 R4, Astra).
+    # Checked for every row before anything is written; one that would cross 04:00 stops the whole shift.
+    crossing = []
+    for a in day.get('assignments', []):
+        for tt in (mins(a.get('assignment_time')), mins(a.get('assignment_end_time'))):
+            if tt is not None and pick(mins(a.get('assignment_time')), a.get('notes') or (a.get('place') or {}).get('name', '')) and rally(tt) + args.minutes != rally((tt + args.minutes) % 1440):
+                crossing.append(f"{hhmm(tt)} {str(a.get('notes') or '')[:40]}")
+    for n in day.get('notes_items', []):
+        tt = mins(n.get('time'))
+        if pick(tt, n.get('text')) and rally(tt) + args.minutes != rally((tt + args.minutes) % 1440):
+            crossing.append(f"{hhmm(tt)} {str(n.get('text') or '')[:40]}")
+    if crossing:
+        sys.exit('rmp shift: these rows would cross 04:00 into another rally day; nothing was changed: ' + '; '.join(crossing)
+                 + '\nNarrow the shift with --from / --match, or move them by hand.')
     for a in day.get('assignments', []):
         t0, e0 = mins(a.get('assignment_time')), mins(a.get('assignment_end_time'))
         text = a.get('notes') or (a.get('place') or {}).get('name', '')
@@ -1057,6 +1091,7 @@ def main() -> None:
     s = sub.add_parser('branch'); s.add_argument('trip'); s.add_argument('--car', required=True); s.add_argument('--title')
     s.add_argument('--owner', help="crew chief's account e-mail: hand the new car plan to them")
     s = sub.add_parser('handover'); s.add_argument('trip'); s.add_argument('email')
+    s = sub.add_parser('merge-guest', help="as the plan's owner: merge their guest into their account"); s.add_argument('trip')
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
     s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
     s.add_argument('--side-trips', action='store_true', help="take side trips (a stop sharing no one with its neighbours) off the day's route; use on the first fill, a chief's later choice is kept by leaving it off")
@@ -1077,7 +1112,7 @@ def main() -> None:
     api = Api()
     api.login()
     {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
-     'share': cmd_share, 'shift': cmd_shift, 'check': cmd_check, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
+     'share': cmd_share, 'shift': cmd_shift, 'merge-guest': cmd_merge_guest, 'check': cmd_check, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
 
 
 if __name__ == '__main__':
