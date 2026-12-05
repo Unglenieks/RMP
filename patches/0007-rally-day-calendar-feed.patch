@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..f30ead8 100644
+index e991e11..18110ab 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -16,9 +16,15 @@ index e991e11..f30ead8 100644
  
  /** One trip's calendar in parts, so callers can merge several without re-parsing text. */
  export interface TripCalendar {
-@@ -275,13 +275,21 @@ export class CalendarService {
+@@ -274,14 +274,27 @@ export class CalendarService {
+     // with neither takes the zone its day's stops agree on, else the one the
      // whole trip agrees on. A transport is left out of that guess: its two
      // ends can sit in different zones, and its endpoints say which.
++    // RMP: the arrival side's written zone, when the booking names two ("SEA 07:00 (PT) → MQT 18:05 (ET)").
++    const writtenEndZone = (r: CalendarReservationRow): string | null => {
++      const named = zonesFromText(`${r.title ?? ''} ${r.notes ?? ''}`);
++      return named.length > 1 ? named[named.length - 1] : null;
++    };
      const placeZoneOf = (r: CalendarReservationRow): string | null => {
 +      // RMP: a zone written in the booking ("UA 1823 08:30 (CT)") wins over its place: the place may be
 +      // where the crew is going, not where the clock is read.
@@ -40,19 +46,37 @@ index e991e11..f30ead8 100644
      };
  
      // Per stay, the booking whose all-day block its two markers replace. Decided
-@@ -370,7 +378,10 @@ export class CalendarService {
+@@ -356,7 +369,8 @@ export class CalendarService {
+           // shrink a multi-day booking to a point. The departure zone is the
+           // best one on hand for that end too.
+           const endDt = fmtDateTime(r.reservation_end_time, startWallClock);
+-          if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, startZone, startWallClock);
++          // RMP: a zone written for the arrival ("… 18:05 (ET)") beats the departure's.
++          if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, writtenEndZone(r) ?? startZone, startWallClock);
+         }
+         return out;
+       }
+@@ -370,7 +384,9 @@ export class CalendarService {
            let out = dtLine('DTSTART', r.reservation_time, zone);
            if (r.reservation_end_time) {
              const endDt = fmtDateTime(r.reservation_end_time, r.reservation_time);
 -            if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, zone, r.reservation_time);
 +            // RMP: a booking that names two zones ("SEA 07:00 (PT) → MQT 18:05 (ET)") ends in the last one.
-+            const named = zonesFromText(`${r.title ?? ''} ${r.notes ?? ''}`);
-+            const endZone = named.length > 1 ? named[named.length - 1] : zone;
++            const endZone = writtenEndZone(r) ?? zone;
 +            if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
            }
            return out;
          }
-@@ -601,13 +612,25 @@ export class CalendarService {
+@@ -471,7 +487,7 @@ export class CalendarService {
+           // The return side rarely carries a zone of its own. Inheriting the
+           // pickup's is what the single block did, and letting it float instead
+           // renders it in the subscriber's zone rather than the trip's (#1453).
+-          return date ? { date, time: timeOf(r.reservation_end_time), zone: placeZone ?? start?.zone ?? null } : null;
++          return date ? { date, time: timeOf(r.reservation_end_time), zone: writtenEndZone(r) ?? placeZone ?? start?.zone ?? null } : null;
+         })();
+       return { start, end };
+     };
+@@ -601,13 +617,25 @@ export class CalendarService {
        const untimed = assignments.filter((a) => !a.effective_time);
  
        // Timed assignments → individual events
@@ -82,7 +106,7 @@ index e991e11..f30ead8 100644
          let desc = '';
          if (a.notes) desc += a.notes;
          if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
-@@ -617,6 +640,28 @@ export class CalendarService {
+@@ -617,6 +645,28 @@ export class CalendarService {
          events.push(ev);
        }
  

@@ -351,7 +351,7 @@ def validate_plan(plan: dict) -> None:
 
 # The Fuel note's grammar, as the Fuel page and printout read it (overlay/client/src/rmp/fuel.ts).
 FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$', re.I)
-FUEL_MILES = re.compile(r'(?:,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
+FUEL_MILES = re.compile(r'(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
 
 
 def fuel_schedule_problems(text: str) -> list[str]:
@@ -598,12 +598,12 @@ def cmd_fill(api: Api, args) -> None:
                 out_row = next((x for x in rs[k + 1:] if svc_out.search(x['text'])), None)
                 if out_row:
                     busy.append((rally(r['t']), rally(out_row['t'])))
+        # A timed booking covers the part of this rally day (04:00 to 04:00 next morning) it overlaps,
+        # including a trip that runs overnight from or into this day.
         for bk in b.get('reservations', []):
-            st, en = str(bk.get('reservation_time') or ''), str(bk.get('reservation_end_time') or '')
-            if st[:10] == d.get('date') and len(st) >= 16:
-                s1 = rally(mins(st[11:16]))
-                e1 = rally(mins(en[11:16])) if en[:10] == st[:10] and len(en) >= 16 else s1
-                busy.append((s1, max(s1, e1)))
+            iv = booking_span_on(bk, d.get('date'))
+            if iv:
+                busy.append(iv)
 
         def free(t: int) -> bool:
             return not any(t - gap['before'] <= e and s <= t + gap['after'] for s, e in busy)
@@ -627,11 +627,23 @@ def cmd_fill(api: Api, args) -> None:
             skip_from = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
             comp_text = re.compile(rules['drive_legs'].get('skip_text', r'$^'), re.I)
             comp_cats = {c.lower() for c in rules['drive_legs'].get('skip_categories', [])}
-            # Towing lasts from the first tow row to the row where the trailer is dropped (else the day's end).
+            # Towing: on from a row that hitches or tows, off at a row that drops the trailer (drop wording wins,
+            # "drop the trailer" also mentions a trailer), on again at the next hitch.
             tow_re = re.compile(rules['drive_legs'].get('tow_match', r'$^'), re.I)
             untow_re = re.compile(rules['drive_legs'].get('untow_match', r'$^'), re.I)
-            tow_from = next((rally(r['t']) for r in rs if tow_re.search(r['text'])), None)
-            tow_to = next((rally(r['t']) for r in rs if tow_from is not None and rally(r['t']) > tow_from and untow_re.search(r['text'])), 10 ** 6)
+            tow_marks = []
+            for r in rs:
+                if untow_re.search(r['text']):
+                    tow_marks.append((rally(r['t']), False))
+                elif tow_re.search(r['text']):
+                    tow_marks.append((rally(r['t']), True))
+
+            def towing_at(t: int) -> bool:
+                state = False
+                for at, on in tow_marks:
+                    if at <= t:
+                        state = on
+                return state
 
             def competitive(r) -> bool:
                 cat = str(r['place'].get('category_name') or (r['place'].get('category') or {}).get('name') or '').lower()
@@ -653,7 +665,7 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 if not leg or leg[0] < rules['drive_legs']['min_minutes'] * 60:
                     continue
-                factor = rules['drive_legs'].get('tow_factor', 1.0) if tow_from is not None and tow_from <= rally(x['t']) < tow_to else 1.0
+                factor = rules['drive_legs'].get('tow_factor', 1.0) if towing_at(rally(x['t'])) else 1.0
                 minutes = round(leg[0] * factor / 60)
                 leave = rally(y['t']) - minutes - rules['drive_legs']['buffer_minutes']
                 start = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
@@ -704,6 +716,24 @@ def cmd_fill(api: Api, args) -> None:
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t})
         added += 1
     print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'days': len(days), 'routing_failures': len(failures)}))
+
+
+def booking_span_on(bk: dict, date: str | None) -> tuple[int, int] | None:
+    """The part of the rally day `date` (04:00 to 04:00 next morning, in rally minutes) a timed booking covers."""
+    import datetime as _dt
+    st, en = str(bk.get('reservation_time') or ''), str(bk.get('reservation_end_time') or '')
+    if not date or len(st) < 16 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', st[:10]):
+        return None
+    try:
+        day0 = _dt.date.fromisoformat(date)
+        def at(v: str) -> int:
+            return (_dt.date.fromisoformat(v[:10]) - day0).days * 1440 + (mins(v[11:16]) or 0)
+        a = at(st)
+        z = at(en) if len(en) >= 16 and re.fullmatch(r'\d{4}-\d{2}-\d{2}', en[:10]) else a
+    except ValueError:
+        return None
+    lo, hi = max(a, CUTOFF), min(max(a, z), 1440 + CUTOFF)
+    return (lo, hi) if lo <= hi else None
 
 
 # ── set-password ────────────────────────────────────────────────────────────────

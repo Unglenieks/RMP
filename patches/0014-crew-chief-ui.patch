@@ -78,6 +78,36 @@ index 861a3d6..ce4e320 100644
        .then(() => { setAddingCategory(false); setNewCategoryName(''); setFilter(name) })
        .catch(err => toast.error(err instanceof Error ? err.message : t('common.error')))
    }
+diff --git a/client/src/mobile/screens/dashboard/MDashboard.tsx b/client/src/mobile/screens/dashboard/MDashboard.tsx
+index 366c42b..51fed94 100644
+--- a/client/src/mobile/screens/dashboard/MDashboard.tsx
++++ b/client/src/mobile/screens/dashboard/MDashboard.tsx
+@@ -31,6 +31,7 @@ import { usePullToRefresh } from '../../usePullToRefresh'
+ import MPullIndicator from '../../components/MPullIndicator'
+ import SharedConfirmSheet from '../settings/MConfirmSheet'
+ import { edgeFadeClass, useEdgeFade } from '../../components/useEdgeFade'
++import { useCanDo } from '../../../store/permissionsStore' // RMP
+ 
+ type TripFilter = 'planned' | 'archive' | 'completed'
+ 
+@@ -88,13 +89,16 @@ export default function MDashboard(): React.ReactElement {
+   })
+ 
+   const openCreate = () => { setEditingTrip(null); setShowForm(true) }
++  const rmpCanCopy = useCanDo()('trip_create') // RMP
+   const openEdit = (trip: DashboardTrip) => { setEditingTrip(trip); setShowForm(true) }
+ 
+   const isArchivedFilter = tripFilter === 'archive'
+ 
+   // Archived cards swap edit/archive for restore + permanent delete (audit);
+   // the grid variant leaves archiving to the edit sheet like the design.
+-  const actionsFor = (trip: DashboardTrip, layout: 'grid' | 'list'): CardAction[] => {
++  const actionsFor = (trip: DashboardTrip, layout: 'grid' | 'list'): CardAction[] =>
++    rmpActionsFor(trip, layout).filter(a => rmpCanCopy || a.key !== 'copy') // RMP: copying needs create permission
++  const rmpActionsFor = (trip: DashboardTrip, layout: 'grid' | 'list'): CardAction[] => {
+     if (isArchivedFilter) {
+       return [
+         { key: 'copy', label: t('dashboard.aria.duplicate'), icon: <Copy size={15} strokeWidth={2.1} />, onClick: () => setCopyTrip(trip) },
 diff --git a/client/src/mobile/useIsPhone.ts b/client/src/mobile/useIsPhone.ts
 index 2988f75..4930d3d 100644
 --- a/client/src/mobile/useIsPhone.ts

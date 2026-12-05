@@ -107,4 +107,9 @@ near((amb.items[1] as any).miles, 12.4, 'space-separated miles')
 assert.equal(setNoteValues('Start fuel (gal): 4\nCar: 1\nStart fuel (gal): 6', [['Start fuel (gal)', null]]), 'Car: 1')
 assert.equal(setNoteValues('Tank (gal): 4\nTank (gal): 6', [['Tank (gal)', '15']]), 'Tank (gal): 15')
 
+// Formats production already accepts keep working (Panel FT round 3)
+const old = parseFuelSchedule('Stage: 12\nTransit: 8 mi\nStage: SS3 Bullet, 6')
+assert.equal(old.skipped.length, 0); near(old.items.reduce((s, i) => s + ((i as any).miles || 0), 0), 26, 'old formats')
+assert.equal(parseFuelSchedule('Stage: SS12').skipped.length, 1)
+
 console.log('fuel: all checks passed')

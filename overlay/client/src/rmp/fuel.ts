@@ -107,7 +107,7 @@ export function parseFuelSchedule(text: string): FuelSchedule {
     // The distance is the last number on the line ("…, 14.2", "… 14.2 mi", "… 22.9 km"); a negative
     // number or another unit is not a distance we can use.
     // The distance stands on its own ("SS12" is a name, not 12 miles; "10,5" is not 5).
-    const mm = /(?:,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(body)
+    const mm = /(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$/i.exec(body)
     if (!mm) { skipped.push({ line: i + 1, text: raw.trim() }); return }
     const kind: Kind = head === 'stage' || head === 'ss' ? 'stage' : 'transit'
     const miles = Number(mm[1]) / (mm[2] && /^k/i.test(mm[2]) ? KM_PER_MI : 1)

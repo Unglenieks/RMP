@@ -1,3 +1,19 @@
+diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
+index 51a93fb..cc170bd 100644
+--- a/client/src/components/Planner/bookings/bookingFacts.ts
++++ b/client/src/components/Planner/bookings/bookingFacts.ts
+@@ -54,8 +54,9 @@ export function linkedDayDate(
+   locale: string,
+   separator = ' → ',
+ ): string | null {
+-  const first = start.date || booking.start
+-  const last = end && end.id !== start.id ? end.date || booking.end : null
++  // RMP: the booking's own date wins over its day's: a 00:30 pickup filed under Friday's rally day is on Saturday.
++  const first = booking.start || start.date
++  const last = end && end.id !== start.id ? booking.end || end.date : null
+   const dates = [first, last !== first ? last : null].filter(Boolean) as string[]
+   return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
+ }
 diff --git a/client/src/pages/tripPlanner/useBookingEdits.ts b/client/src/pages/tripPlanner/useBookingEdits.ts
 index e165fc0..903296c 100644
 --- a/client/src/pages/tripPlanner/useBookingEdits.ts
