@@ -104,4 +104,7 @@ assert.deepEqual(amb.skipped.map(x => x.line), [1, 2])
 near((amb.items[0] as any).miles, 6.52, 'SS12 10.5 km'); assert.equal(amb.items[0].label, 'SS12 Bullet')
 near((amb.items[1] as any).miles, 12.4, 'space-separated miles')
 
+assert.equal(setNoteValues('Start fuel (gal): 4\nCar: 1\nStart fuel (gal): 6', [['Start fuel (gal)', null]]), 'Car: 1')
+assert.equal(setNoteValues('Tank (gal): 4\nTank (gal): 6', [['Tank (gal)', '15']]), 'Tank (gal): 15')
+
 console.log('fuel: all checks passed')

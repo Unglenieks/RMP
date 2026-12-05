@@ -216,6 +216,8 @@ export function setNoteValues(content: string, values: ([string, string | null] 
     for (const alias of aliases) { const re = keyRe(alias); lines = lines.filter(l => !re.test(l)) }
     const re = keyRe(key)
     const at = lines.findIndex(l => re.test(l))
+    // Every other line with the same key goes (a second "Start fuel" line would come back as the value).
+    lines = lines.filter((l, i) => i === at || !re.test(l))
     if (value == null || value === '') { if (at >= 0) lines.splice(at, 1); continue }
     if (at >= 0) lines[at] = lines[at].replace(new RegExp(re.source + '.*$', 'i'), `$1${key}: ${value}`)
     else lines.push(`${key}: ${value}`)

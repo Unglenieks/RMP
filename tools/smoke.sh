@@ -78,6 +78,22 @@ assert not bad, [r['title'] for r in bad]
 PY
 ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
 grep -q 'DTSTART;TZID=America/Chicago:20260206T083000' <<<"$ics" || fail "zone written in a booking (CT) lost to its place"
+# a booking naming two zones ends in the second; a row without an end is a 15-minute point, not TREK's hour
+python3 - "$c1" <<'PY' || fail "could not add the two-zone booking"
+import os, sys
+sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
+a = rmp.Api(); a.login()
+a.call('POST', f'/trips/{sys.argv[1]}/reservations', {'title': 'Smoke flight SEA 07:00 (PT) → MQT 18:05 (ET)', 'type': 'other', 'reservation_time': '2026-02-08T07:00', 'reservation_end_time': '2026-02-08T18:05'})
+PY
+ics=$(curl -sf "http://127.0.0.1:$port/api/feed/trip/${feed##*/}")
+grep -q 'DTSTART;TZID=America/Los_Angeles:20260208T070000' <<<"$ics" && grep -q 'DTEND;TZID=America/New_York:20260208T180500' <<<"$ics" || fail "two-zone booking not split across its zones"
+python3 - "$ics" <<'PY' || fail "rows without an end are not 15-minute events"
+import re, sys
+ev = [e for e in sys.argv[1].split('BEGIN:VEVENT') if 'SUMMARY:FCO Leg 1' in e]
+assert ev, 'no FCO event'
+s = re.search(r'DTSTART[^:]*:\d{8}T(\d{2})(\d{2})', ev[0]); e = re.search(r'DTEND[^:]*:\d{8}T(\d{2})(\d{2})', ev[0])
+assert s and e and (int(e[1]) * 60 + int(e[2])) - (int(s[1]) * 60 + int(s[2])) == 15, ev[0]
+PY
 # hidden features keep their API: Transports is only a hidden tab, its reservations API must still answer
 python3 - "$c1" <<'PY' || fail "reservations API (hidden Transports tab) does not answer"
 import os, sys, pathlib

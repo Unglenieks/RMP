@@ -42,7 +42,7 @@ export default function FuelTable({ plan }: { plan: FuelPlan }) {
             <td className="rmp-num">{r.add != null ? <><b>{fmtGal(r.add)}</b><div className="rmp-sub">{(r.add * L_PER_GAL).toFixed(1)} L</div></> : ''}</td>
             <td className="rmp-num">{fmtGal(r.after)}</td>
             <td>
-              {fuel && r.nextMiles != null && <span className="rmp-sub">{it.mode === 'full' ? 'fill up · ' : it.mode === 'splash' ? `splash ${it.gal} · ` : ''}next {r.nextMiles.toFixed(1)} mi / {fmtGal(r.nextGal)} gal</span>}
+              {fuel && r.nextMiles != null && <span className="rmp-sub">{it.mode === 'full' ? 'fill up · ' : it.mode === 'splash' ? `splash ${fmtGal(it.gal)} gal · ` : ''}next {r.nextMiles.toFixed(1)} mi / {fmtGal(r.nextGal)} gal</span>}
               {r.warn && <div className="rmp-warn">! {r.warn}</div>}
             </td>
           </tr>

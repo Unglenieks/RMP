@@ -402,17 +402,23 @@ def cmd_branch(api: Api, args) -> None:
     sid = src['id']
     title = args.title or re.sub(r'\s*·\s*(Event plan|Event)\s*$', '', src['title']) + f' · Car {args.car}'
     sb = api.call('GET', f'/trips/{sid}/bundle')
-    smem = unwrap(api.call('GET', f'/trips/{sid}/members'), 'members')
+    sroster = api.call('GET', f'/trips/{sid}/members')
+    # Everyone on the source plan: its owner too (after a handover that is the crew chief, and the agent is a member).
+    smem = [m for m in [sroster.get('owner')] + list(sroster.get('members') or []) if m]
     snotes = unwrap(api.call('GET', f'/trips/{sid}/collab/notes', ok404=True) or {}, 'notes') or []
     new = unwrap(api.call('POST', f'/trips/{sid}/copy', {'title': title}), 'trip')
     nid = new['id']
     # Copy keeps days, rows, notes, venues, bookings, checklists; it drops people, participants and travelers.
     idmap: dict[int, int] = {}
+    nroster = api.call('GET', f'/trips/{nid}/members')
+    present = {u['id'] for u in [nroster.get('owner')] + list(nroster.get('members') or []) if u}
     for m in smem:
         if m.get('is_guest'):
             idmap[m['id']] = unwrap(api.call('POST', f'/trips/{nid}/guests', {'name': m['username']}), 'member', 'guest')['id']
+        elif m['id'] in present:
+            idmap[m['id']] = m['id']  # the copy's owner (this account) or already on it
         else:
-            r = api.call('POST', f'/trips/{nid}/members', {'identifier': m['username']}, ok404=True)
+            r = api.call('POST', f'/trips/{nid}/members', {'identifier': m.get('email') or m['username']}, ok404=True)
             if r is not None:
                 idmap[m['id']] = m['id']
     nb = api.call('GET', f'/trips/{nid}/bundle')
@@ -583,6 +589,21 @@ def cmd_fill(api: Api, args) -> None:
             s0 = rally(r['t'])
             e0 = rally(r['end']) if r.get('end') is not None else s0
             busy.append((s0, e0 if e0 >= s0 else e0 + 1440))
+        # A service from its "in" control to its "out" control is busy, and so is a timed booking that day
+        # (a flight home), so a meal isn't proposed in the middle of either.
+        svc_in = re.compile(r'\bservice\b[^·\n]{0,24}\bin\b|\bin to service\b', re.I)
+        svc_out = re.compile(r'\bservice\b[^·\n]{0,24}\bout\b|\bout of service\b', re.I)
+        for k, r in enumerate(rs):
+            if svc_in.search(r['text']):
+                out_row = next((x for x in rs[k + 1:] if svc_out.search(x['text'])), None)
+                if out_row:
+                    busy.append((rally(r['t']), rally(out_row['t'])))
+        for bk in b.get('reservations', []):
+            st, en = str(bk.get('reservation_time') or ''), str(bk.get('reservation_end_time') or '')
+            if st[:10] == d.get('date') and len(st) >= 16:
+                s1 = rally(mins(st[11:16]))
+                e1 = rally(mins(en[11:16])) if en[:10] == st[:10] and len(en) >= 16 else s1
+                busy.append((s1, max(s1, e1)))
 
         def free(t: int) -> bool:
             return not any(t - gap['before'] <= e and s <= t + gap['after'] for s, e in busy)

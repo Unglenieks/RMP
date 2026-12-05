@@ -78,8 +78,23 @@ index 861a3d6..ce4e320 100644
        .then(() => { setAddingCategory(false); setNewCategoryName(''); setFilter(name) })
        .catch(err => toast.error(err instanceof Error ? err.message : t('common.error')))
    }
+diff --git a/client/src/mobile/useIsPhone.ts b/client/src/mobile/useIsPhone.ts
+index 2988f75..4930d3d 100644
+--- a/client/src/mobile/useIsPhone.ts
++++ b/client/src/mobile/useIsPhone.ts
+@@ -40,7 +40,9 @@ export function useIsPhone(): boolean {
+   useEffect(() => {
+     if (isNativeApp()) return
+     const mq = window.matchMedia(PHONE_QUERY)
+-    const handler = (e: MediaQueryListEvent) => setIsPhone(e.matches)
++    // RMP: printing lays the page out at paper width, which flips this query; swapping the whole route tree
++    // mid-print remounted the printout (blank logos, or "Loading…"). The layout stays as it was while printing.
++    const handler = (e: MediaQueryListEvent) => { if (!window.matchMedia('print').matches) setIsPhone(e.matches) }
+     setIsPhone(mq.matches)
+     mq.addEventListener('change', handler)
+     return () => mq.removeEventListener('change', handler)
 diff --git a/client/src/pages/DashboardPage.tsx b/client/src/pages/DashboardPage.tsx
-index fa0c5ed..49c48f7 100644
+index fa0c5ed..89dfa1f 100644
 --- a/client/src/pages/DashboardPage.tsx
 +++ b/client/src/pages/DashboardPage.tsx
 @@ -37,6 +37,7 @@ import { useSettingsStore } from '../store/settingsStore'
@@ -125,6 +140,40 @@ index fa0c5ed..49c48f7 100644
  
        {showForm && (
          <TripFormModal
+@@ -331,6 +333,7 @@ function BoardingPassHero({ trip, bundle, locale, onOpen, onEdit, onCopy, onArch
+   trip: DashboardTrip; bundle: HeroBundle | null; locale: string; onOpen: () => void
+   onEdit: () => void; onCopy: () => void; onArchive: () => void; onDelete: () => void
+ }): React.ReactElement {
++  const rmpCanCopy = useCanDo()('trip_create') // RMP
+   const { t } = useTranslation()
+   const heroPlugins = usePluginStore(s => s.plugins).filter(p => p.type === 'widget' && p.slot === 'hero')
+   const stop = (e: React.MouseEvent, fn: () => void) => { e.stopPropagation(); fn() }
+@@ -446,7 +449,7 @@ function BoardingPassHero({ trip, bundle, locale, onOpen, onEdit, onCopy, onArch
+           </div>
+           <div className="hero-tools">
+             <button type="button" className="hero-tool" aria-label={t('common.edit')} title={t('common.edit')} onClick={(e) => stop(e, onEdit)}><Edit2 size={17} strokeWidth={2.2} /></button>
+-            <button type="button" className="hero-tool" aria-label={t('dashboard.aria.duplicate')} title={t('dashboard.aria.duplicate')} onClick={(e) => stop(e, onCopy)}><Copy size={17} strokeWidth={2.2} /></button>
++            {rmpCanCopy /* RMP: copying a trip needs create permission */ && <button type="button" className="hero-tool" aria-label={t('dashboard.aria.duplicate')} title={t('dashboard.aria.duplicate')} onClick={(e) => stop(e, onCopy)}><Copy size={17} strokeWidth={2.2} /></button>}
+             <button type="button" className="hero-tool" aria-label={archiveLabel} title={archiveLabel} onClick={(e) => stop(e, onArchive)}>{trip.is_archived ? <ArchiveRestore size={17} strokeWidth={2.2} /> : <Archive size={17} strokeWidth={2.2} />}</button>
+             <button type="button" className="hero-tool" aria-label={t('common.delete')} title={t('common.delete')} onClick={(e) => stop(e, onDelete)}><Trash2 size={17} strokeWidth={2.2} /></button>
+           </div>
+@@ -590,6 +593,7 @@ function TripCard({ trip, locale, badges, matchedPlaces, onOpen, onEdit, onCopy,
+   matchedPlaces?: string[]
+   onEdit: () => void; onCopy: () => void; onArchive: () => void; onDelete: () => void
+ }): React.ReactElement {
++  const rmpCanCopy = useCanDo()('trip_create') // RMP
+   const { t } = useTranslation()
+   const status = getTripStatus(trip)
+   const archiveLabel = trip.is_archived ? t('dashboard.restore') : t('dashboard.archive')
+@@ -624,7 +628,7 @@ function TripCard({ trip, locale, badges, matchedPlaces, onOpen, onEdit, onCopy,
+         <div className={`trip-status ${statusClass}`}><span className="indicator" /> {statusLabel}</div>
+         <div className="trip-actions">
+           <button type="button" className="trip-action-btn" aria-label={t('common.edit')} title={t('common.edit')} onClick={(e) => stop(e, onEdit)}><Edit2 size={17} strokeWidth={2.2} /></button>
+-          <button type="button" className="trip-action-btn" aria-label={t('dashboard.aria.duplicate')} title={t('dashboard.aria.duplicate')} onClick={(e) => stop(e, onCopy)}><Copy size={17} strokeWidth={2.2} /></button>
++          {rmpCanCopy /* RMP: copying a trip needs create permission */ && <button type="button" className="trip-action-btn" aria-label={t('dashboard.aria.duplicate')} title={t('dashboard.aria.duplicate')} onClick={(e) => stop(e, onCopy)}><Copy size={17} strokeWidth={2.2} /></button>}
+           <button type="button" className="trip-action-btn" aria-label={archiveLabel} title={archiveLabel} onClick={(e) => stop(e, onArchive)}>{trip.is_archived ? <ArchiveRestore size={17} strokeWidth={2.2} /> : <Archive size={17} strokeWidth={2.2} />}</button>
+           <button type="button" className="trip-action-btn" aria-label={t('common.delete')} title={t('common.delete')} onClick={(e) => stop(e, onDelete)}><Trash2 size={17} strokeWidth={2.2} /></button>
+         </div>
 diff --git a/client/src/pages/LoginPage.tsx b/client/src/pages/LoginPage.tsx
 index 9f1409a..27595c5 100644
 --- a/client/src/pages/LoginPage.tsx

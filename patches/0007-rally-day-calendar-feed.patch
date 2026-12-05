@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index e991e11..fde2f6a 100644
+index e991e11..f30ead8 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -19,11 +19,11 @@ import { ReservationsService } from '../reservations/reservations.service';
@@ -7,7 +7,7 @@ index e991e11..fde2f6a 100644
  import { InjectRepository } from '@mikro-orm/nestjs';
  import { Injectable } from '@nestjs/common';
 -import { isTransportReservationType, type TripCalendarQuery } from '@trek/shared';
-+import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
  
  /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
  export const CALENDAR_HEADER =
@@ -40,7 +40,19 @@ index e991e11..fde2f6a 100644
      };
  
      // Per stay, the booking whose all-day block its two markers replace. Decided
-@@ -601,13 +609,25 @@ export class CalendarService {
+@@ -370,7 +378,10 @@ export class CalendarService {
+           let out = dtLine('DTSTART', r.reservation_time, zone);
+           if (r.reservation_end_time) {
+             const endDt = fmtDateTime(r.reservation_end_time, r.reservation_time);
+-            if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, zone, r.reservation_time);
++            // RMP: a booking that names two zones ("SEA 07:00 (PT) → MQT 18:05 (ET)") ends in the last one.
++            const named = zonesFromText(`${r.title ?? ''} ${r.notes ?? ''}`);
++            const endZone = named.length > 1 ? named[named.length - 1] : zone;
++            if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
+           }
+           return out;
+         }
+@@ -601,13 +612,25 @@ export class CalendarService {
        const untimed = assignments.filter((a) => !a.effective_time);
  
        // Timed assignments → individual events
@@ -70,7 +82,7 @@ index e991e11..fde2f6a 100644
          let desc = '';
          if (a.notes) desc += a.notes;
          if (a.place_address) desc += (desc ? '\n' : '') + a.place_address;
-@@ -617,6 +637,28 @@ export class CalendarService {
+@@ -617,6 +640,28 @@ export class CalendarService {
          events.push(ev);
        }
  

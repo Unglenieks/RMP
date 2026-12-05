@@ -56,11 +56,7 @@ const ZONE_TAGS: [RegExp, RegExp, string][] = [
 ];
 
 export function zoneFromText(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const iana = /\b((?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)\/[A-Za-z_]+(?:\/[A-Za-z_]+)?)\b/.exec(text);
-  if (iana) return iana[1];
-  for (const [abbr, name, zone] of ZONE_TAGS) if (abbr.test(text) || name.test(text)) return zone;
-  return null;
+  return zonesFromText(text)[0] ?? null
 }
 
 /**
@@ -73,4 +69,20 @@ export function zoneAtTime(minutes: number | null, stops: [number, string | null
   if (minutes == null) return known[0][1];
   const before = known.filter(s => s[0] <= minutes);
   return before.length ? before[before.length - 1][1] : known[0][1];
+}
+
+/** Every zone written in a text, in order ("SEA 07:00 (PT) → MQT 18:05 (ET)" → [Los_Angeles, New_York]):
+ *  a booking that names two takes the first for its start and the last for its end. */
+export function zonesFromText(text: string | null | undefined): string[] {
+  if (!text) return []
+  const found: [number, string][] = []
+  for (const [abbrRe, nameRe, zone] of ZONE_TAGS) {
+    for (const re of [abbrRe, nameRe]) {
+      const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g')
+      for (const m of text.matchAll(g)) found.push([m.index ?? 0, zone])
+    }
+  }
+  const iana = /\b((?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)\/[A-Za-z_]+(?:\/[A-Za-z_]+)?)\b/g
+  for (const m of text.matchAll(iana)) found.push([m.index ?? 0, m[1]])
+  return found.sort((a, b) => a[0] - b[0]).map(f => f[1])
 }
