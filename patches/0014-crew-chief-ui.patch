@@ -33,14 +33,14 @@ index 4401a61..4ba5393 100644
      <div className="mt-1 flex items-center justify-center gap-1.5 border-t border-edge-secondary px-3 pb-2.5 pt-2">
        <div className="inline-flex items-center gap-[5px] rounded-full bg-surface-tertiary px-2.5 py-1">
 diff --git a/client/src/components/Layout/useCreateAction.ts b/client/src/components/Layout/useCreateAction.ts
-index 0169744..c9c806c 100644
+index 0169744..ae34774 100644
 --- a/client/src/components/Layout/useCreateAction.ts
 +++ b/client/src/components/Layout/useCreateAction.ts
 @@ -2,11 +2,14 @@ import { useMatch, useNavigate } from 'react-router';
  
  import { useTranslation } from '../../i18n';
  import { useJourneyStore } from '../../store/journeyStore';
-+import { useCanDo } from '../../store/permissionsStore'; // RMP
++import { useRmpCanCreateTrip } from '../../rmp/canCreate'; // RMP
  
  interface CreateAction {
    label: string;
@@ -55,7 +55,7 @@ index 0169744..c9c806c 100644
  export function useCreateAction(phone: boolean): CreateAction {
    const navigate = useNavigate();
    const { t } = useTranslation();
-+  const rmpCanCreate = useCanDo()('trip_create'); // RMP
++  const rmpCanCreate = useRmpCanCreateTrip(); // RMP
    const galleryOpen = useJourneyStore((state) => state.mobileGalleryOpen);
    const inTrip = useMatch('/trips/:id');
    const inJourney = useMatch('/journey/:id');
@@ -153,14 +153,14 @@ index 4b69a56..ee6a4ca 100644
            <Search size={22} strokeWidth={2.4} />
          ) : create.upload ? (
 diff --git a/client/src/mobile/screens/dashboard/MDashboard.tsx b/client/src/mobile/screens/dashboard/MDashboard.tsx
-index 366c42b..51fed94 100644
+index 366c42b..474a092 100644
 --- a/client/src/mobile/screens/dashboard/MDashboard.tsx
 +++ b/client/src/mobile/screens/dashboard/MDashboard.tsx
 @@ -31,6 +31,7 @@ import { usePullToRefresh } from '../../usePullToRefresh'
  import MPullIndicator from '../../components/MPullIndicator'
  import SharedConfirmSheet from '../settings/MConfirmSheet'
  import { edgeFadeClass, useEdgeFade } from '../../components/useEdgeFade'
-+import { useCanDo } from '../../../store/permissionsStore' // RMP
++import { useRmpCanCreateTrip } from '../../../rmp/canCreate' // RMP
  
  type TripFilter = 'planned' | 'archive' | 'completed'
  
@@ -168,7 +168,7 @@ index 366c42b..51fed94 100644
    })
  
    const openCreate = () => { setEditingTrip(null); setShowForm(true) }
-+  const rmpCanCopy = useCanDo()('trip_create') // RMP
++  const rmpCanCopy = useRmpCanCreateTrip() // RMP
    const openEdit = (trip: DashboardTrip) => { setEditingTrip(trip); setShowForm(true) }
  
    const isArchivedFilter = tripFilter === 'archive'
@@ -198,14 +198,14 @@ index 2988f75..4930d3d 100644
      mq.addEventListener('change', handler)
      return () => mq.removeEventListener('change', handler)
 diff --git a/client/src/pages/DashboardPage.tsx b/client/src/pages/DashboardPage.tsx
-index fa0c5ed..89dfa1f 100644
+index fa0c5ed..c6f61bc 100644
 --- a/client/src/pages/DashboardPage.tsx
 +++ b/client/src/pages/DashboardPage.tsx
 @@ -37,6 +37,7 @@ import { useSettingsStore } from '../store/settingsStore'
  import { useAddonStore } from '../store/addonStore'
  import { normalizeAppearance } from '@trek/shared'
  import '../styles/dashboard.css'
-+import { useCanDo } from '../store/permissionsStore' // RMP
++import { useRmpCanCreateTrip } from '../rmp/canCreate' // RMP
  
  const GRADIENTS = [
    'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
@@ -213,7 +213,7 @@ index fa0c5ed..89dfa1f 100644
  }
  
  function DashboardPageDesktop(): React.ReactElement {
-+  const rmpCanCreate = useCanDo()('trip_create') // RMP: crew chiefs don't create trips; don't offer it
++  const rmpCanCreate = useRmpCanCreateTrip() // RMP: crew chiefs don't create trips; don't offer it
    // Page = wiring container: all state, data loading and mutations live in the
    // useDashboard data hook; this component only renders what it returns.
    const {
@@ -248,7 +248,7 @@ index fa0c5ed..89dfa1f 100644
    trip: DashboardTrip; bundle: HeroBundle | null; locale: string; onOpen: () => void
    onEdit: () => void; onCopy: () => void; onArchive: () => void; onDelete: () => void
  }): React.ReactElement {
-+  const rmpCanCopy = useCanDo()('trip_create') // RMP
++  const rmpCanCopy = useRmpCanCreateTrip() // RMP
    const { t } = useTranslation()
    const heroPlugins = usePluginStore(s => s.plugins).filter(p => p.type === 'widget' && p.slot === 'hero')
    const stop = (e: React.MouseEvent, fn: () => void) => { e.stopPropagation(); fn() }
@@ -265,7 +265,7 @@ index fa0c5ed..89dfa1f 100644
    matchedPlaces?: string[]
    onEdit: () => void; onCopy: () => void; onArchive: () => void; onDelete: () => void
  }): React.ReactElement {
-+  const rmpCanCopy = useCanDo()('trip_create') // RMP
++  const rmpCanCopy = useRmpCanCreateTrip() // RMP
    const { t } = useTranslation()
    const status = getTripStatus(trip)
    const archiveLabel = trip.is_archived ? t('dashboard.restore') : t('dashboard.archive')
