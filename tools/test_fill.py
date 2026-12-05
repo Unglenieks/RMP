@@ -28,6 +28,14 @@ class Fake:
     def call(self, method, path, body=None, **_):
         if method == 'GET':
             return self.b if path.endswith('/bundle') else [{'id': 1, 'title': 'Test'}]
+        if method == 'PUT' and path.endswith('/route'):
+            aid = int(path.split('/assignments/')[1].split('/')[0])
+            for dd in self.b['days']:
+                for a in dd.get('assignments', []):
+                    if a.get('id') == aid:
+                        a['route_excluded'] = body['excluded']
+            self.routed = getattr(self, 'routed', []) + [aid]
+            return
         day_id = int(path.split('/days/')[1].split('/')[0]) if '/days/' in path else None
         day = next(d for d in self.b['days'] if d['id'] == day_id)
         if method == 'POST':
@@ -54,8 +62,11 @@ def auto_rows(bundle, day_id):
                   key=lambda r: rmp.rally(rmp.mins(r[0])))
 
 
+_ids = iter(range(1, 10000))
+
+
 def stop(t, place, notes, who=(1,)):
-    return {'assignment_time': t, 'place_id': place['id'], 'place': place, 'notes': notes,
+    return {'id': next(_ids), 'assignment_time': t, 'place_id': place['id'], 'place': place, 'notes': notes,
             'participants': [{'user_id': u} for u in who]}
 
 
@@ -122,6 +133,18 @@ api, res = run(b, {('Columbia', 'Cabins'): (9000, 200000), ('Service', 'Cabins')
 rows = dict((x, t) for t, x in auto_rows(b, 1))
 check('split team dinner not on the road', 'Dinner on the road' not in rows, rows)
 check('park it drops the trailer', all('towing' not in x for x in rows), rows)
+
+# 1e. A side trip leaves the route (field test 3, B6): the crew's Walmart → cabins with Ayla's STL run between.
+walmart = {'id': 12, 'lat': 37.95, 'lng': -90.78, 'name': 'Walmart'}
+stl = {'id': 13, 'lat': 38.75, 'lng': -90.37, 'name': 'STL'}
+b = {'places': [walmart, stl, cabins], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [],
+               'assignments': [stop('13:00', walmart, 'Groceries', who=(1,)), stop('14:00', stl, 'Pick up Ayla', who=(3,)),
+                               stop('14:30', cabins, 'Crew check in', who=(1,))]}]}
+api, res = run(b, {('Walmart', 'Cabins'): (300, 3000)})
+check('side trip off the route', res.get('side_trips_off_route') == 1 and b['days'][0]['assignments'][1].get('route_excluded'), res)
+api, res = run(b, {('Walmart', 'Cabins'): (300, 3000)})
+check('side trip idempotent', res.get('side_trips_off_route') == 0, res)
 
 # 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
 #    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).

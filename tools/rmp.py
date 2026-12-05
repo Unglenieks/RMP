@@ -600,7 +600,8 @@ def cmd_fill(api: Api, args) -> None:
         for a in d.get('assignments', []):
             p = a.get('place') or places.get(a['place_id']) or {}
             out.append({'t': mins(a.get('assignment_time') or p.get('place_time')), 'end': mins(a.get('assignment_end_time')),
-                        'text': a.get('notes') or '', 'place': p, 'kind': 'stop',
+                        'text': a.get('notes') or '', 'place': p, 'kind': 'stop', 'id': a.get('id'),
+                        'route_excluded': bool(a.get('route_excluded')),
                         'who': {x['user_id'] for x in a.get('participants') or []}})
         for n in d.get('notes_items', []):
             if str(n.get('text', '')).startswith(AUTO):
@@ -813,7 +814,18 @@ def cmd_fill(api: Api, args) -> None:
     for did, t, text in sorted(wanted - set(old_auto)):
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t})
         added += 1
-    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'days': len(days), 'routing_failures': len(failures)}, ensure_ascii=False))
+    # A side trip (Ayla to the airport between the crew's Walmart and cabin stops) shares no one with the stops
+    # before and after it: it leaves the day's route line and drive times, which follow the team (field test 3,
+    # B6). Only ever set, never cleared: a chief who puts it back keeps it.
+    side = 0
+    for d in days:
+        st = [r for r in rows(d) if r['kind'] == 'stop' and r['who']]
+        for a, x, c in zip(st, st[1:], st[2:]):
+            if not x['route_excluded'] and x.get('id') and not (x['who'] & a['who']) and not (x['who'] & c['who']):
+                api.call('PUT', f"/trips/{tid}/assignments/{x['id']}/route", {'excluded': True})
+                x['route_excluded'] = True
+                side += 1
+    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'side_trips_off_route': side, 'days': len(days), 'routing_failures': len(failures)}, ensure_ascii=False))
 
 
 def booking_span_on(bk: dict, date: str | None) -> tuple[int, int] | None:
