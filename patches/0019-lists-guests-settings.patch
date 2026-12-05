@@ -1,0 +1,162 @@
+diff --git a/client/src/components/Planner/bookings/useBookingActions.tsx b/client/src/components/Planner/bookings/useBookingActions.tsx
+index ee3a232..84d20a0 100644
+--- a/client/src/components/Planner/bookings/useBookingActions.tsx
++++ b/client/src/components/Planner/bookings/useBookingActions.tsx
+@@ -23,7 +23,11 @@ export function useBookingActions(tripId: number, onDelete: (id: number) => unkn
+     useReservationDelete(onDelete, () => toast.error(t('reservations.toast.deleteError')), beforeDelete)
+ 
+   const toggleStatus = (r: Reservation) => {
+-    toggleReservationStatus(tripId, r.id).catch(() => toast.error(t('reservations.toast.updateError')))
++    // RMP: a one-tap change says what it did; a confirmed booking flipped to pending went unnoticed (field test 2, F3).
++    const next = r.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')
++    toggleReservationStatus(tripId, r.id)
++      .then(() => toast.success(`${r.title || 'Booking'}: ${next}. Tap the dot again to undo.`))
++      .catch(() => toast.error(t('reservations.toast.updateError')))
+   }
+ 
+   const confirmDialog = (
+diff --git a/client/src/components/Settings/DisplaySettingsTab.tsx b/client/src/components/Settings/DisplaySettingsTab.tsx
+index 1b46a18..c21e8a0 100644
+--- a/client/src/components/Settings/DisplaySettingsTab.tsx
++++ b/client/src/components/Settings/DisplaySettingsTab.tsx
+@@ -292,7 +292,7 @@ export default function DisplaySettingsTab(): React.ReactElement {
+           <OnOffSetting label={t('settings.blurBookingCodes')} on={!!settings.blur_booking_codes} onChange={value => saveOnOff('blur_booking_codes', value)} />
+ 
+           {/* Optimize route from accommodation */}
+-          <OnOffSetting label={t('settings.optimizeFromAccommodation')} hint={t('settings.optimizeFromAccommodationHint')} on={settings.optimize_from_accommodation !== false} onChange={value => saveOnOff('optimize_from_accommodation', value)} />
++          {!rmpHidden('optimize') && <OnOffSetting label={t('settings.optimizeFromAccommodation')} hint={t('settings.optimizeFromAccommodationHint')} on={settings.optimize_from_accommodation !== false} onChange={value => saveOnOff('optimize_from_accommodation', value)} />}
+         </SettingRows>
+       </Section>
+       }
+diff --git a/client/src/components/Todo/TodoListPanel.tsx b/client/src/components/Todo/TodoListPanel.tsx
+index 01302dc..57d75dd 100644
+--- a/client/src/components/Todo/TodoListPanel.tsx
++++ b/client/src/components/Todo/TodoListPanel.tsx
+@@ -15,6 +15,7 @@ import TodoTaskFields from './TodoTaskFields'
+ import { usePluginViewContributions, PluginCardFooter } from '../Plugins/PluginContributions'
+ import EmptyState from '../shared/EmptyState'
+ import NameDialog from '../shared/NameDialog'
++import { RmpUntickAll } from '../../rmp/untickAll'
+ import { DialogButton, DialogFooter, DialogHeader, DialogShell, DialogTile, FooterSpacer, NEUTRAL_TINT } from '../shared/DialogShell'
+ 
+ /** The card the list and the detail pane sit in, the packing list's category card. */
+@@ -207,6 +208,10 @@ export default function TodoListPanel({ tripId, items, addItemSignal = 0 }: { tr
+             {filtered.length}
+           </span>
+           <span style={{ flex: 1 }} />
++          {canEdit && typeof filter === 'string' && categories.includes(filter) && (
++            <RmpUntickAll done={items.filter(i => i.category === filter && i.checked)}
++              onUntick={ids => ids.reduce((p, id) => p.then(() => toggleTodoItem(tripId, id, false)), Promise.resolve() as Promise<unknown>)} />
++          )}
+           {/* Sort order: priority or due date, neither means the manual order */}
+           <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
+             <button type="button" aria-pressed={sortByPrio} title={t('todo.priority')} onClick={() => toggleSort('priority')} style={sortSegment(sortByPrio)}>
+diff --git a/client/src/mobile/screens/settings/MSettingsGeneral.tsx b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+index 0370d6f..ae150ad 100644
+--- a/client/src/mobile/screens/settings/MSettingsGeneral.tsx
++++ b/client/src/mobile/screens/settings/MSettingsGeneral.tsx
+@@ -16,6 +16,7 @@ import MHintLabel from '../../components/MHintLabel'
+ import { preferredNavAppOptions } from '../../../components/Planner/placeNavigation'
+ import DemoLock from '../../../components/Demo/DemoLock'
+ import { useDemoAccountLock } from '../../../components/Demo/useDemoLock'
++import { rmpHidden } from '../../../rmp/hidden'
+ import { rmpHidden } from '../../../rmp/hidden' // RMP
+ 
+ /**
+@@ -92,13 +93,14 @@ export default function MSettingsGeneral() {
+       on: !!settings.blur_booking_codes,
+       value: (on) => on,
+     },
+-    {
+-      key: 'optimize_from_accommodation',
++    // RMP: route Optimize is hidden, so its setting is too.
++    ...(rmpHidden('optimize') ? [] : [{
++      key: 'optimize_from_accommodation' as const,
+       label: t('settings.optimizeFromAccommodation'),
+       sub: t('settings.optimizeFromAccommodationHint'),
+       on: settings.optimize_from_accommodation !== false,
+-      value: (on) => on,
+-    },
++      value: (on: boolean) => on,
++    }]),
+   ]
+ 
+   return (
+diff --git a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+index 338a61b..72fea4e 100644
+--- a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+@@ -311,20 +311,26 @@ function AccessSection({ m, ask }: { m: Members; ask: Ask }) {
+ function GuestRow({ guest, m, ask }: { guest: Members['guests'][number]; m: Members; ask: Ask }) {
+   const { t } = useTranslation();
+   if (m.renamingGuestId === guest.id) {
++    // RMP: the rename has its own Save beside it, so it can't be mistaken for the add field below (field test 2, F2).
+     return (
+-      <input
+-        autoFocus
+-        value={m.renameValue}
+-        maxLength={50}
+-        aria-label={t('common.rename')}
+-        onChange={(e) => m.setRenameValue(e.target.value)}
+-        onKeyDown={(e) => {
+-          if (e.key === 'Enter') void m.commitRename(guest.id);
+-          if (e.key === 'Escape') m.cancelRename();
+-        }}
+-        onBlur={() => void m.commitRename(guest.id)}
+-        className={FIELD}
+-      />
++      <div className="flex gap-2" data-rmp-rename>
++        <input
++          autoFocus
++          value={m.renameValue}
++          maxLength={50}
++          aria-label={t('common.rename')}
++          onChange={(e) => m.setRenameValue(e.target.value)}
++          onKeyDown={(e) => {
++            if (e.key === 'Enter') void m.commitRename(guest.id);
++            if (e.key === 'Escape') m.cancelRename();
++          }}
++          onBlur={() => void m.commitRename(guest.id)}
++          className={FIELD}
++        />
++        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => void m.commitRename(guest.id)} aria-label={t('common.save')} className={ROUND_PRIMARY}>
++          <Check size={15} strokeWidth={2.2} />
++        </button>
++      </div>
+     );
+   }
+   return (
+@@ -371,7 +377,7 @@ function GuestsSection({ m, ask }: { m: Members; ask: Ask }) {
+       {m.guests.map((guest) => (
+         <GuestRow key={guest.id} guest={guest} m={m} ask={ask} />
+       ))}
+-      {m.isCurrentOwner && (
++      {m.isCurrentOwner && m.renamingGuestId == null && (
+         <div className="flex gap-2">
+           <input
+             value={m.newGuestName}
+diff --git a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+index 1147a8a..893bdb2 100644
+--- a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
++++ b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+@@ -19,6 +19,7 @@ import { PRIORITY_COLOR, PRIORITY_LABEL } from './listsModel'
+ import { TODO_SMART_FILTERS, isTodoOverdue, type TodoSmartFilter } from '../../../../components/Todo/todoListModel'
+ import { useTodoView } from '../../../../components/Todo/useTodoList'
+ import MTaskSheet from './MTaskSheet'
++import { RmpUntickAll } from '../../../../rmp/untickAll'
+ import MarkdownText from '../../../../components/shared/MarkdownText'
+ 
+ /**
+@@ -183,6 +184,12 @@ export default function MTodoListTab({ planner }: { planner: TripPlanner }) {
+           )}
+         </MChipStrip>
+       )}
++      {canEdit && active.kind === 'category' && (
++        <div className="mt-2 flex justify-end">
++          <RmpUntickAll done={items.filter(i => i.category === active.name && i.checked)}
++            onUntick={ids => ids.reduce((p, id) => p.then(() => tripActions.toggleTodoItem(tripId, id, false)), Promise.resolve() as Promise<unknown>)} />
++        </div>
++      )}
+ 
+       {/* ── Task cards (spec §4.7) ── */}
+       {items.length === 0 ? (

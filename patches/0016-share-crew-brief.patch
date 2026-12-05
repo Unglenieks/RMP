@@ -1,0 +1,186 @@
+diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
+index 3766ae7..1a29157 100644
+--- a/client/src/pages/SharedTripPage.tsx
++++ b/client/src/pages/SharedTripPage.tsx
+@@ -1,4 +1,4 @@
+-import { Map, MessageCircle, PackageCheck, Ticket, Wallet } from 'lucide-react';
++import { ClipboardList, Map, MessageCircle, PackageCheck, Ticket, Wallet } from 'lucide-react';
+ import { useTranslation } from '../i18n';
+ import { useSharedTrip } from './sharedTrip/useSharedTrip';
+ import { SharedTripErrorScreen } from './sharedTrip/SharedTripErrorScreen';
+@@ -14,6 +14,7 @@ import {
+ } from './sharedTrip/SharedChrome';
+ import { SharedPlanView } from './sharedTrip/SharedPlanView';
+ import { SharedBookingsView } from './sharedTrip/SharedBookingsView';
++import { RmpSharedBrief } from '../rmp/SharedBrief';
+ import { SharedChatView, SharedCostsView, SharedPackingView } from './sharedTrip/SharedListsViews';
+ 
+ export default function SharedTripPage() {
+@@ -48,7 +49,7 @@ export default function SharedTripPage() {
+     ...(permissions?.share_bookings ? [{ id: 'bookings', label: t('shared.tabBookings'), icon: Ticket }] : []),
+     ...(permissions?.share_packing ? [{ id: 'packing', label: t('shared.tabPacking'), icon: PackageCheck }] : []),
+     ...(permissions?.share_budget ? [{ id: 'budget', label: t('shared.tabBudget'), icon: Wallet }] : []),
+-    ...(permissions?.share_collab ? [{ id: 'collab', label: t('shared.tabChat'), icon: MessageCircle }] : []),
++    ...(permissions?.share_collab ? [{ id: 'collab', label: t('shared.tabChat'), icon: data.rmp_brief ? ClipboardList : MessageCircle }] : []), // RMP: the crew brief
+   ];
+ 
+   const stats: HeroStat[] = [
+@@ -88,7 +89,7 @@ export default function SharedTripPage() {
+               convert={convert}
+             />
+           )}
+-          {activeTab === 'collab' && <SharedChatView messages={data.collab || []} />}
++          {activeTab === 'collab' && (data.rmp_brief ? <RmpSharedBrief brief={data.rmp_brief} /> : <SharedChatView messages={data.collab || []} />)}
+         </div>
+       </main>
+ 
+diff --git a/client/src/pages/sharedTrip/SharedChrome.tsx b/client/src/pages/sharedTrip/SharedChrome.tsx
+index 664ce52..363552a 100644
+--- a/client/src/pages/sharedTrip/SharedChrome.tsx
++++ b/client/src/pages/sharedTrip/SharedChrome.tsx
+@@ -36,8 +36,11 @@ export function SharedTopBar({ title, locale, langOpen, onLangOpenChange }: TopB
+   return (
+     <header className="border-b border-edge-faint bg-surface-elevated">
+       <div className={`${PAGE_WIDTH} flex h-14 items-center gap-3`}>
+-        <img src="/icons/icon-dark.svg" alt="RMP" className="sm:hidden" style={{ height: 22, width: 22 }} />
+-        <img src="/logo-dark.svg" alt="RMP" className="hidden sm:block" style={{ height: 26 }} />
++        {/* RMP: the light logo on a dark header (field test 2, L11). */}
++        <img src="/icons/icon-dark.svg" alt="RMP" className="sm:hidden dark:hidden" style={{ height: 22, width: 22 }} />
++        <img src="/icons/icon-white.svg" alt="RMP" className="hidden dark:block dark:sm:hidden" style={{ height: 22, width: 22 }} />
++        <img src="/logo-dark.svg" alt="RMP" className="hidden sm:block dark:sm:hidden" style={{ height: 26 }} />
++        <img src="/logo-light.svg" alt="RMP" className="hidden dark:sm:block" style={{ height: 26 }} />
+         <span className="hidden text-content-faint sm:inline">/</span>
+         <span className="hidden min-w-0 truncate font-medium text-content-muted sm:inline" style={fs(14, 'body')}>{title}</span>
+         <div className="ms-auto flex flex-none items-center gap-2">
+@@ -117,7 +120,7 @@ export function SharedTabBar({ tabs, active, onChange }: { tabs: SharedTab[]; ac
+       <div className="flex justify-center">
+         <div className="max-w-full rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm">
+           <SlidingTabs
+-            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="hidden sm:inline">{tab.label}</span>, ariaLabel: tab.label, icon: tab.icon }))}
++            tabs={tabs.map(tab => ({ id: tab.id, label: <span className="text-[11px] sm:text-[length:inherit]">{tab.label}</span> /* RMP: named on phones too (crew brief) */, ariaLabel: tab.label, icon: tab.icon }))}
+             activeTab={active}
+             onChange={onChange}
+           />
+diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
+index 1c123f8..41fd998 100644
+--- a/client/src/pages/sharedTrip/SharedDayCard.tsx
++++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
+@@ -16,6 +16,7 @@ import { formatTime, splitReservationDateTime } from '../../utils/formatters'
+ import { safeHexColor } from '../../utils/safeColor'
+ import { SharedPlaceDetails, type SharedPlaceLike } from './SharedPlaceDetails'
+ import { spanLabelKey, transportFacts, type SharedTransport } from './sharedTripModel'
++import { rmpSharedRowNotes } from '../../rmp/SharedBrief'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ const DAY_HEAD_SELECTED = 'color-mix(in srgb, var(--accent) 12%, transparent)'
+@@ -101,7 +102,7 @@ export function SharedDayCard(p: SharedDayCardProps) {
+                 <PlaceRow
+                   key={`p-${item.data.id}`}
+                   place={item.data.place}
+-                  notes={item.data.notes}
++                  notes={rmpSharedRowNotes(item.data.notes, (item.data as { rmp_people?: string[] }).rmp_people)}
+                   number={p.stopNumber[item.data.id]}
+                   category={p.categories.find(c => c.id === item.data.place.category_id) ?? item.data.place.category ?? null}
+                 />
+@@ -180,7 +181,8 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+   const phase = r.__leg ? 'single' : getSpanPhase(r, dayId)
+   const start = splitReservationDateTime(r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)).time
+   const end = phase === 'single' ? splitReservationDateTime(r.reservation_end_time).time : null
+-  const time = [start ? formatTime(start, locale, timeFormat) : '', end ? formatTime(end, locale, timeFormat) : ''].filter(Boolean).join(' → ')
++  // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
++  const time = [start ? formatTime(start, locale, timeFormat) + (isAfterMidnight(start) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (isAfterMidnight(end) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
+   const spanKey = spanLabelKey(r.type, phase)
+   const facts = transportFacts(r, t('reservations.meta.platform'))
+   return (
+diff --git a/server/src/nest/share/share.module.ts b/server/src/nest/share/share.module.ts
+index d6c17cf..6cfe8da 100644
+--- a/server/src/nest/share/share.module.ts
++++ b/server/src/nest/share/share.module.ts
+@@ -19,6 +19,8 @@ import { TripShareController, SharedController } from './share.controller';
+ import { ShareMcp } from './share.mcp';
+ import { ShareService } from './share.service';
+ import { MikroOrmModule } from '@mikro-orm/nestjs';
++import { CollabNotes } from '../../db/entities/CollabNotes.entity';
++import { AssignmentParticipants } from '../../db/entities/AssignmentParticipants.entity';
+ import { Module } from '@nestjs/common';
+ 
+ // `MikroOrmModule.forFeature([Reservations, ...])` registers every repository
+@@ -49,6 +51,7 @@ import { Module } from '@nestjs/common';
+       PackingItems,
+       BudgetItems,
+       CollabMessages,
++      CollabNotes, AssignmentParticipants, // RMP crew brief
+     ]),
+   ],
+   controllers: [TripShareController, SharedController],
+diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
+index 0046621..eb83f51 100644
+--- a/server/src/nest/share/share.service.ts
++++ b/server/src/nest/share/share.service.ts
+@@ -10,6 +10,11 @@ import { Reservations } from '../../db/entities/Reservations.entity';
+ import { ShareTokens } from '../../db/entities/ShareTokens.entity';
+ import { Trips } from '../../db/entities/Trips.entity';
+ import type { BudgetItemsRepository } from '../../db/repositories/BudgetItems.repository';
++import { CollabNotes } from '../../db/entities/CollabNotes.entity';
++import { AssignmentParticipants } from '../../db/entities/AssignmentParticipants.entity';
++import type { CollabNotesRepository } from '../../db/repositories/CollabNotes.repository';
++import type { AssignmentParticipantsRepository } from '../../db/repositories/AssignmentParticipants.repository';
++import { rmpBriefNotes, rmpPublicName } from '@trek/shared';
+ import type { CollabMessagesRepository } from '../../db/repositories/CollabMessages.repository';
+ import type { DayAssignmentsRepository } from '../../db/repositories/DayAssignments.repository';
+ import type { DayNotesRepository } from '../../db/repositories/DayNotes.repository';
+@@ -217,6 +222,8 @@ export class ShareService {
+     @InjectRepository(BudgetItems) private readonly budgetItems: BudgetItemsRepository,
+     @InjectRepository(CollabMessages) private readonly collabMessages: CollabMessagesRepository,
+     private readonly addons: AddonsService,
++    @InjectRepository(CollabNotes) private readonly rmpNotes: CollabNotesRepository,
++    @InjectRepository(AssignmentParticipants) private readonly rmpParticipants: AssignmentParticipantsRepository,
+   ) {}
+ 
+   /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
+@@ -415,6 +422,13 @@ export class ShareService {
+           });
+         }
+         assignments = byDay;
++        // RMP crew brief: each row's people by name, only when the owner shared the brief.
++        if (permissions.share_collab) {
++          const names = await Promise.all(allAssignments.map(async (a) =>
++            [a.id, (await this.rmpParticipants.listWithDisplayName(a.id)).map((p) => rmpPublicName(p.username)).filter(Boolean)] as const));
++          const byId = new Map<number, string[]>(names);
++          for (const list of Object.values(byDay)) for (const x of list) x.rmp_people = byId.get(x.id) ?? [];
++        }
+ 
+         const allNotes = await this.dayNotes.listByDayIds(dayIds);
+         const notesByDay: Record<number, PublicDayNote[]> = {};
+@@ -480,7 +494,9 @@ export class ShareService {
+       : [];
+ 
+     // Collab messages (only if owner chose to share)
+-    const collabMessages = permissions.share_collab
++    // RMP: the chat is hidden, and this permission carries the crew brief instead (below); messages never go out.
++    const rmpChatShared = false as boolean;
++    const collabMessages = rmpChatShared && permissions.share_collab
+       ? (await this.collabMessages.listPublicForShare(tripId)).map(publicCollabMessage)
+       : [];
+ 
+@@ -533,6 +549,8 @@ export class ShareService {
+       packing,
+       budget,
+       collab: collabMessages,
++      // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).
++      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))) } : null,
+     };
+   }
+ 
+diff --git a/shared/src/index.ts b/shared/src/index.ts
+index 9c6f3de..8ffe42e 100644
+--- a/shared/src/index.ts
++++ b/shared/src/index.ts
+@@ -56,6 +56,7 @@ export * from './day/day.schema';
+ export * from './day/note-colors';
+ export * from './day/chrono-order';
+ export * from './rmp/rally'; // RMP
++export * from './rmp/crewBrief'; // RMP
+ export * from './day/stay-bookends';
+ export * from './assignment/assignment.schema';
+ export * from './place/place.schema';

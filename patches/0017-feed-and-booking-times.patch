@@ -1,0 +1,96 @@
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index 5c16dc9..1fd8734 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -2284,8 +2284,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 // What the time pill actually says: a day in the middle of a
+                                 // span has no time of its own, and an empty pill is noise.
+                                 const timeText = [
+-                                  dispTime ? formatTime(dispTime, locale, timeFormat) : '',
+-                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}` : '',
++                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (isAfterMidnight(dispTime) ? ' +1' : '') : '', // RMP: rally day
++                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${isAfterMidnight(endTime) ? ' +1' : ''}` : '',
+                                 ].filter(Boolean).join(' ')
+                                 // The zone a leg's time is read in. Written out it took the width
+                                 // the route needs, so it is a globe that names it on hover.
+diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
+index 3b04fb4..6b47b0d 100644
+--- a/server/src/nest/calendar/calendar.service.ts
++++ b/server/src/nest/calendar/calendar.service.ts
+@@ -19,6 +19,7 @@ import { ReservationsService } from '../reservations/reservations.service';
+ import { buildVTimezone, isValidTimeZone } from './calendar-timezones.helpers';
+ import { InjectRepository } from '@mikro-orm/nestjs';
+ import { Injectable } from '@nestjs/common';
++import { rmpBookingTypeLabel } from '@trek/shared';
+ import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
+ 
+ /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
+@@ -41,6 +42,8 @@ export interface TripCalendar {
+ export interface TripCalendarOptions {
+   /** The all-day summary per day with untimed stops or notes ("Day 1", ...). On unless set to false (#2602). */
+   dayEvents?: boolean;
++  /** RMP: the token feed anyone with the link can read leaves booking references out (Panel FT2 R1, Sol 11). */
++  rmpPublic?: boolean;
+ }
+ 
+ /** The options a calendar request asks for: `days=0` leaves out the per-day summaries. */
+@@ -723,7 +726,7 @@ export class CalendarService {
+           ev += `SUMMARY:${esc([r.title, route].filter(Boolean).join(': '))}\r\n`;
+           const legLines = [
+             leg.label,
+-            leg.confirmation ? `Confirmation: ${leg.confirmation}` : null,
++            leg.confirmation && !options.rmpPublic ? `Confirmation: ${leg.confirmation}` : null,
+             `Leg ${i + 1} of ${legs.length}`,
+           ]
+             .filter(Boolean)
+@@ -756,8 +759,8 @@ export class CalendarService {
+     // it (#2068).
+     function describeReservation(r: any): string {
+       const meta = decodeJson(RESERVATION_METADATA, r.metadata, `reservation ${r.id}`);
+-      let desc = r.type ? `Type: ${r.type}` : '';
+-      if (r.confirmation_number) desc += `\nConfirmation: ${r.confirmation_number}`;
++      let desc = r.type ? `Type: ${rmpBookingTypeLabel(r.type)}` : '';
++      if (r.confirmation_number && !options.rmpPublic) desc += `\nConfirmation: ${r.confirmation_number}`;
+       if (meta.airline) desc += `\nAirline: ${meta.airline}`;
+       if (meta.flight_number) desc += `\nFlight: ${meta.flight_number}`;
+       if (Array.isArray(meta.legs) && meta.legs.length > 1) {
+@@ -768,7 +771,7 @@ export class CalendarService {
+         // the gate it is that code the airline asks for, not the booking's. No
+         // leg reference, no extra line, so an existing feed stays byte-identical.
+         for (const leg of meta.legs as { from?: string; to?: string; confirmation_number?: string }[]) {
+-          if (!leg.confirmation_number) continue;
++          if (!leg.confirmation_number || options.rmpPublic) continue;
+           const segment = [leg.from, leg.to].filter(Boolean).join('-');
+           desc += `\nConfirmation${segment ? ` ${segment}` : ''}: ${leg.confirmation_number}`;
+         }
+@@ -860,7 +863,7 @@ export class CalendarService {
+         marker('checkin', stay.start_date, stay.check_in, `Check-in: ${name}`, stay.check_in_end);
+       }
+       if (isDate(checkOutDate) && isTime(stay.check_out)) {
+-        marker('checkout', checkOutDate, stay.check_out, `Check-out: ${name}`);
++        marker('checkout', checkOutDate, stay.check_out, `Check-out by: ${name}`); // RMP: the lodging's deadline, not the crew's row
+       }
+     }
+ 
+diff --git a/server/src/nest/feeds/feeds.controller.ts b/server/src/nest/feeds/feeds.controller.ts
+index 5b033cf..b19ac04 100644
+--- a/server/src/nest/feeds/feeds.controller.ts
++++ b/server/src/nest/feeds/feeds.controller.ts
+@@ -43,7 +43,7 @@ export class FeedsPublicController {
+     @Query() query: TripCalendarQueryDto,
+     @Res() res: Response,
+   ): Promise<void> {
+-    const result = await this.feeds.buildTripIcs(token, calendarOptionsFromQuery(query));
++    const result = await this.feeds.buildTripIcs(token, { ...calendarOptionsFromQuery(query), rmpPublic: true });
+     if (!result) {
+       res.status(404).json({ error: 'Feed not found' });
+       return;
+@@ -61,7 +61,7 @@ export class FeedsPublicController {
+     @Query() query: TripCalendarQueryDto,
+     @Res() res: Response,
+   ): Promise<void> {
+-    const result = await this.feeds.buildUserIcs(token, calendarOptionsFromQuery(query));
++    const result = await this.feeds.buildUserIcs(token, { ...calendarOptionsFromQuery(query), rmpPublic: true });
+     if (!result) {
+       res.status(404).json({ error: 'Feed not found' });
+       return;
