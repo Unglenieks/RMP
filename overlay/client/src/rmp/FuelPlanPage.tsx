@@ -68,7 +68,8 @@ export default function FuelPlanPage() {
 
   const parsed = useMemo(() => parseFuelSchedule(schedule), [schedule])
   const plan = useMemo(() => planFuel(parsed, fromFields(fields || saved.fields)), [parsed, fields, saved.fields])
-  const changedFigures = fields != null && JSON.stringify(fields) !== JSON.stringify(saved.fields)
+  // Compare numbers, not text: "15.0" typed and "15" saved are the same figure.
+  const changedFigures = fields != null && JSON.stringify(fromFields(fields)) !== JSON.stringify(fromFields(saved.fields))
   const changedSchedule = schedule !== saved.schedule
 
   async function saveFigures() {
