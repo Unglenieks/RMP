@@ -116,7 +116,7 @@ export function RmpRowPeople({ assignment, tripId }: { assignment: Any; tripId: 
   const names = useRmpPeople(tripId)
   const who = (assignment?.participants || []).map((p: Any) => rmpPersonName(p, names).split('·')[0].trim()).filter(Boolean)
   if (!who.length) return null
-  return <div className="mt-px line-clamp-2 font-geist text-[0.65625rem] text-m-muted" data-rmp-row-people>{who.join(", ")}</div>
+  return <div className="mt-px whitespace-normal break-words font-geist text-[0.65625rem] text-m-muted" data-rmp-row-people>{who.join(", ")}</div>
 }
 
 /** Whether a place form's save changes the venue itself. A row-only edit (its text or times) leaves the venue

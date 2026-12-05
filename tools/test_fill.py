@@ -218,6 +218,15 @@ api, res = run(b, {('Lodge', 'Motel'): (36000, 900000)})
 rows = dict((x, t) for t, x in auto_rows(b, 1))
 check('check-in after arrival', rows.get('Check in: Motel') == '18:10', rows)
 
+# "no trailer" is not towing (Panel FT2 R5, Sol): the Friday car run after the trailer is parked.
+b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'notes_items': [],
+               'assignments': [stop('09:00', service, 'Hitch check, trailer stays at service'), stop('13:00', service, 'Drive 717 over, no trailer'),
+                               stop('14:00', hq, 'Scrutineering')]}]}
+api, res = run(b, {('Service', 'HQ'): (2400, 3000)})
+legs = [x for _, x in auto_rows(b, 1) if x.startswith('Leave')]
+check('no trailer is not towing', legs and all('towing' not in x for x in legs), legs)
+
 # rmp shift (Panel FT2 R4, Astra): a shift that would carry a row across 04:00 changes nothing; others move.
 b = {'places': [lodge], 'reservations': [], 'accommodations': [],
      'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [{'id': 900, 'text': 'Pickup', 'time': '03:55'}],
@@ -237,6 +246,14 @@ check('shift with --match moves the control', api.puts and api.puts[-1][1]['plac
 plan = {'people': [{'key': k, 'name': f'Person {k} with a long name'} for k in 'abcd'], 'groups': {}}
 long_row = {'text': 'x' * 470, 'who': list('abcd')}
 check('rendered row longer than 500 is caught', len(rmp.row_text(plan, long_row)) > 500, len(rmp.row_text(plan, long_row)))
+
+# The planner's drive chips (overlay rmp/tow.ts) read towing with the same rules as fill (Panel FT2 R5, Sol).
+import re as _re
+tow_ts = (pathlib.Path(__file__).parent.parent / 'overlay/client/src/rmp/tow.ts').read_text()
+rules = json.loads((pathlib.Path(__file__).parent / 'fill-rules.json').read_text())['drive_legs']
+js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW')}
+check('tow.ts TOW matches fill-rules', js['TOW'] == rules['tow_match'], (js['TOW'], rules['tow_match']))
+check('tow.ts UNTOW matches fill-rules', js['UNTOW'] == rules['untow_match'], (js['UNTOW'], rules['untow_match']))
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

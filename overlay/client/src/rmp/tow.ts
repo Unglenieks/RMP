@@ -8,7 +8,8 @@ import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 
 const TOW = /\btow(ing)?\b|\btrailer\b|\bhitch(ed|es|ing)?\b/i
-const UNTOW = /\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) /i
+// "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol).
+const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\bunhitch|\bdrop(ped|s)? (off )?(the )?trailer|\btrailer (parked|dropped|off)|\bpark(ed|s)? (the )?trailer|\btrailer parking\b|\btrailer\b[^.]*\bpark it\b|\b(move|put) (the )?trailer (to|in|into) /i
 export const RMP_TOW_FACTOR = 1.25
 
 type Any = Record<string, any>
