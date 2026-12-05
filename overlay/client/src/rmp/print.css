@@ -87,3 +87,7 @@ body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
   :root.dark .rmp-fuelpage .rmp-table tr:nth-child(even) td { background:#161f2f; }
   :root.dark .rmp-fuelpage .rmp-runhead img { filter:invert(1); }
   :root.dark .rmp-fuelpage .rmp-warn { color:#ff8a80; } }
+/* Paper: the km and L under a figure sit beside it, one line per row (Panel FT2 R2, Sol 6). */
+@media print { .rmp-fuel td div.rmp-sub { display:inline; margin-left:4px; } }
+@media screen { :root.dark .rmp-fuelpage .rmp-fuel-inputs input, :root.dark .rmp-fuelpage textarea.rmp-fuel-schedule {
+  background:#161f2f !important; color:#e5e9f0 !important; border-color:#2a3446; color-scheme:dark; } }

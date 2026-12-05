@@ -87,6 +87,18 @@ rows = dict((x, t) for t, x in auto_rows(b, 1))
 leave = next(t for x, t in rows.items() if x.startswith('Leave for Shop'))
 check('check-out before generated departure', rows.get('Check out: Lodge', '99') < leave, rows)
 
+# 1b. Sol's case (Panel FT2 R2): hotel 06:30, HQ 08:00 an hour away; breakfast and check-out before the 06:50 leave.
+hq_far = {'id': 9, 'lat': 45.9, 'lng': -78.5, 'name': 'Far HQ'}
+b = {'places': [lodge, hq_far], 'reservations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-20', 'notes_items': [],
+               'assignments': [stop('06:30', lodge, 'Load the truck'), stop('08:00', hq_far, 'Drivers meeting')]}],
+     'accommodations': [{'place_name': 'Lodge', 'start_day_id': 1, 'end_day_id': 1, 'check_out': '11:00'}]}
+api, res = run(b, {('Lodge', 'Far HQ'): (3600, 90000)})
+rows = dict((x, t) for t, x in auto_rows(b, 1))
+leave = next(t for x, t in rows.items() if x.startswith('Leave for'))
+check('check-out before inferred leave', rows.get('Check out: Lodge', '99') < leave, rows)
+check('breakfast before inferred leave or left out, never on the road', rows.get('Breakfast', '00') < leave and 'Breakfast on the road' not in rows, rows)
+
 # 2. Monday at the Soo: leaving the motel for the bridge (300 m away) is the departure; check-out and breakfast
 #    come before it, not at the booking's 11:00 or after the crew has left (field test 2, B2).
 b = {'places': [motel, bridge, home], 'reservations': [],

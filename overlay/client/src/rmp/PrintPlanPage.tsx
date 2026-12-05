@@ -277,8 +277,9 @@ export default function PrintPlanPage() {
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
           <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} /></div>
-          <FuelTable plan={fuelPlan} />
+          {/* Above the table, so it never spills onto a page of its own (Panel FT2 R2, Sol 6). */}
           <p className="rmp-sub">Burn at {r1(fuelIn.stageMpg ?? 0)} mpg on stages and {r1(fuelIn.transitMpg ?? 0)} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
+          <FuelTable plan={fuelPlan} />
         </section>
       )}
 

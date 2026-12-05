@@ -117,6 +117,8 @@ replace(EN + 'packing.ts', [
     ("'packing.importTitle': 'Import Packing List'", "'packing.importTitle': 'Import trailer load list'"),
     ("'packing.progress': '{packed} of {total} packed ({percent}%)'", "'packing.progress': '{packed} of {total} loaded ({percent}%)'"),
     ("'packing.hideDone': 'Hide packed'", "'packing.hideDone': 'Hide loaded'"),
+    ("'packing.viewCommon': 'Shared'", "'packing.viewCommon': 'Team load'"),
+    ("'packing.viewPersonal': 'My list'", "'packing.viewPersonal': 'My bag'"),
 ])
 replace(EN + 'todo.ts', [
     ("'todo.subtab.packing': 'Packing List'", "'todo.subtab.packing': 'Trailer load'"),

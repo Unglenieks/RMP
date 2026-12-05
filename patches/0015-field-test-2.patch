@@ -19,6 +19,21 @@ index 5753c4a..a90f211 100644
    })
    return { provider, own }
  }
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index 5c16dc9..1fd8734 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -2284,8 +2284,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 // What the time pill actually says: a day in the middle of a
+                                 // span has no time of its own, and an empty pill is noise.
+                                 const timeText = [
+-                                  dispTime ? formatTime(dispTime, locale, timeFormat) : '',
+-                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}` : '',
++                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (isAfterMidnight(dispTime) ? ' +1' : '') : '', // RMP: rally day
++                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${isAfterMidnight(endTime) ? ' +1' : ''}` : '',
+                                 ].filter(Boolean).join(' ')
+                                 // The zone a leg's time is read in. Written out it took the width
+                                 // the route needs, so it is a globe that names it on hover.
 diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
 index efc3ef4..99420ed 100644
 --- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
@@ -470,7 +485,7 @@ index 664ce52..a4ada03 100644
          <span className="hidden min-w-0 truncate font-medium text-content-muted sm:inline" style={fs(14, 'body')}>{title}</span>
          <div className="ms-auto flex flex-none items-center gap-2">
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
-index 1c123f8..fb6bc8a 100644
+index 1c123f8..41fd998 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
 +++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
 @@ -16,6 +16,7 @@ import { formatTime, splitReservationDateTime } from '../../utils/formatters'
@@ -490,6 +505,16 @@ index 1c123f8..fb6bc8a 100644
                    number={p.stopNumber[item.data.id]}
                    category={p.categories.find(c => c.id === item.data.place.category_id) ?? item.data.place.category ?? null}
                  />
+@@ -180,7 +181,8 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+   const phase = r.__leg ? 'single' : getSpanPhase(r, dayId)
+   const start = splitReservationDateTime(r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)).time
+   const end = phase === 'single' ? splitReservationDateTime(r.reservation_end_time).time : null
+-  const time = [start ? formatTime(start, locale, timeFormat) : '', end ? formatTime(end, locale, timeFormat) : ''].filter(Boolean).join(' → ')
++  // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
++  const time = [start ? formatTime(start, locale, timeFormat) + (isAfterMidnight(start) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (isAfterMidnight(end) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
+   const spanKey = spanLabelKey(r.type, phase)
+   const facts = transportFacts(r, t('reservations.meta.platform'))
+   return (
 diff --git a/client/src/store/slices/budgetSlice.ts b/client/src/store/slices/budgetSlice.ts
 index 0cb5b68..858ec43 100644
 --- a/client/src/store/slices/budgetSlice.ts

@@ -775,8 +775,8 @@ def cmd_fill(api: Api, args) -> None:
         for k, (t, text) in enumerate(items):
             if text.startswith(co_prefix) and rally(t) > gen[0] - 15:
                 items[k] = (max(w, gen[0] - 15) % 1440, text)
-            elif breakfast and text == breakfast and rally(t) > gen[0] - 15:
-                items[k] = (max(w, gen[0] - 30) % 1440, text)
+            elif breakfast and text.startswith(breakfast) and rally(t) > gen[0] - 15:
+                items[k] = (max(w, gen[0] - 30) % 1440, breakfast)  # before leaving, not "on the road"
     if failures and not args.allow_partial:
         sys.exit('rmp fill: routing failed for ' + '; '.join(failures) +
                  '\nNothing was changed (the existing ⚙ rows stay). Retry later, or pass --allow-partial.')

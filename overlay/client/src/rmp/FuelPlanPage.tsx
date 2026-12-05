@@ -23,7 +23,7 @@ const FIELDS: { key: keyof Fields; label: string; note: string; hint: string; al
   { key: 'stageMpg', label: 'Stage MPG (or L/100km)', note: 'Stage MPG', hint: 'e.g. 9 or 26 L/100km', aliases: [['Stage L/100km', 'L/100km'], ['Stage L/100 km', 'L/100km'], ['MPG', ''], ['Fuel economy', ''], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km']], parse: s => consumptionMpg(s, 'mpg') },
   { key: 'transitMpg', label: 'Transit MPG (or L/100km)', note: 'Transit MPG', hint: 'e.g. 21 or 11 L/100km', aliases: [['Transit L/100km', 'L/100km'], ['Transit L/100 km', 'L/100km'], ['MPG', ''], ['Fuel economy', ''], ['L/100km', 'L/100km'], ['L/100 km', 'L/100km']], parse: s => consumptionMpg(s, 'mpg') },
   { key: 'startGal', label: 'Start fuel (gal, or L)', note: 'Start fuel (gal)', hint: 'default full tank', aliases: [['Start fuel (L)', 'L'], ['Start fuel', '']], parse: s => volumeGal(s, 'gal') },
-  { key: 'jugL', label: 'Jug (L, or gal)', note: 'Jug (L)', hint: 'for jug count', aliases: [['Jug (gal)', 'gal'], ['Jug', ''], ['Jugs (L)', ''], ['Jugs (gal)', 'gal']], parse: s => volumeGal(s, 'l') },
+  { key: 'jugL', label: 'Jug (L, or gal)', note: 'Jug (L)', hint: 'for jug count', aliases: [['Jug (gal)', 'gal'], ['Jug', 'gal'], ['Jugs (L)', 'L'], ['Jugs (gal)', 'gal']], parse: s => volumeGal(s, 'l') },
 ]
 
 const EXAMPLE = `Transit: Service A → SS1, 14.2
@@ -40,7 +40,10 @@ const toFields = (kv: Record<string, string>): Fields => {
   for (const f of FIELDS) {
     const hit = [[f.note, ''] as [string, string], ...f.aliases].find(([k]) => (kv[k.toLowerCase()] ?? '').trim() !== '')
     const v = hit ? kv[hit[0].toLowerCase()].trim() : ''
-    out[f.key] = hit && hit[1] && /^\s*\d+(\.\d+)?\s*$/.test(v) ? `${v} ${hit[1]}` : v
+    // The key's unit goes after the number, also when a note follows it ("40 (nominal)" under Tank (L) is
+    // "40 L (nominal)"); a unit already written in the value stays (Panel FT2 R2, Sol 1).
+    const m = /^(\s*\d+(?:\.\d+)?)(\s*(?:[(#].*)?)$/.exec(v)
+    out[f.key] = hit && hit[1] && m ? `${m[1].trim()} ${hit[1]}${m[2] ? ' ' + m[2].trim() : ''}` : v
   }
   return out
 }
@@ -94,7 +97,8 @@ export default function FuelPlanPage() {
     // Saved under the key that names the unit typed, as a plain number ("40 L" → "Tank (L): 40"), so the Car note
     // and the printout read the way the car sheet does; the other spellings of that figure are removed.
     const unitOf = (v: string) => (/l\s*\/\s*100/i.test(v) ? 'L/100km' : /\d\s*(l|litres?|liters?)\s*$/i.test(v) ? 'L' : /\d\s*gal(lons?)?\s*$/i.test(v) ? 'gal' : /\d\s*mpg\s*$/i.test(v) ? 'mpg' : '')
-    const values: [string, string | null, string[]][] = FIELDS.map(f => {
+    // Only the figures changed here are rewritten; the others keep their key and text as written.
+    const values: [string, string | null, string[]][] = FIELDS.filter(f => fields[f.key].trim() !== saved.fields[f.key].trim()).map(f => {
       const v = fields[f.key].trim()
       const keys: [string, string][] = [[f.note, ''], ...f.aliases]
       const u = unitOf(v)
