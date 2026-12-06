@@ -71,7 +71,7 @@ replace(EN + 'admin.ts', [
 replace(EN + 'dayplan.ts', [
     ("'dayplan.noteSubtitle': 'Daily Note'", "'dayplan.noteSubtitle': 'Details',\n  'dayplan.noteTime': 'Time'"),
     ("'notes.bodyPlaceholder': 'Details, links, reminders…'",
-     "'notes.bodyPlaceholder': 'Where, what to bring, links. End with [Crew] or [Drivers] for one group.'"),
+     "'notes.bodyPlaceholder': 'Where, what to bring, phone numbers, links…'"),
 ])
 replace(EN + 'members.ts', [
     ("'People without an account. They can be assigned to costs, packing and tasks, but cannot sign in.'",
@@ -152,7 +152,7 @@ replace(EN + 'settings.ts', [
 # The share link's Chat (hidden in RMP) carries the crew brief instead (rmp/SharedBrief.tsx).
 replace(EN + 'share.ts', [
     ("'share.permPacking': 'Packing'", "'share.permPacking': 'Trailer load'"),
-    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people)'"),
+    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people; its Add to calendar appears once the Calendar link below is on)'"),  # field test 5, F3
 ])
 replace(EN + 'shared.ts', [
     ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer'"),
@@ -188,7 +188,128 @@ replace(EN + 'settings.ts', [
     ("'settings.mapProviderHint': 'Affects Trip Planner and Journey maps. Atlas always uses Leaflet.'", "'settings.mapProviderHint': 'Affects the plan and share maps.'"),
     ("'settings.notifyTodoDue': 'Todo due soon'", "'settings.notifyTodoDue': 'Checklist item due soon'"),
 ])
+# Field test 4 (Rallye de Charlevoix 2026): TREK leftovers. Hidden ones are in rmp/hidden.ts (patch 0023).
+replace(EN + 'admin.ts', [
+    ("'admin.addons.catalog.packing.description': 'Packing lists and to-do tasks for your trips'",
+     "'admin.addons.catalog.packing.description': 'Trailer load and crew checklists'"),
+    ("'admin.addons.catalog.budget.description': 'Track trip expenses and split them between travellers'",
+     "'admin.addons.catalog.budget.description': 'Event costs, split between the crew'"),
+    ("'admin.addons.catalog.documents.description': 'Store and manage travel documents'",
+     "'admin.addons.catalog.documents.description': 'Entry forms, permits, road books and other files for the plan'"),
+    ("'admin.addons.catalog.collab.description': 'Notes, polls, chat and suggestions for planning together'",
+     "'admin.addons.catalog.collab.description': 'Shared crew notes on the plan'"),
+    ("'Plan drives with stops along the route, driving times, and arrival times that update themselves'",
+     "'Drive legs with stops along the route, drive times and arrival times that update themselves'"),
+    ("'admin.addons.catalog.tours.description': 'Hikes, rides and other tours that follow a route'",
+     "'admin.addons.catalog.tours.description': 'Routes that follow a recorded track'"),
+])
+replace(EN + 'settings.ts', [
+    ("'settings.appearance.widget.upcomingReservations': 'Upcoming reservations'",
+     "'settings.appearance.widget.upcomingReservations': 'Upcoming bookings'"),
+])
+replace(EN + 'places.ts', [
+    ("'Import .gpx, .kml or .kmz files from tools like Google My Maps, Google Earth, or a GPS tracker.'",
+     "'Import .gpx, .kml or .kmz files: stage maps, road book tracks, Google Earth or a GPS.'"),
+    ("'places.formReservation': 'Reservation'", "'places.formReservation': 'Booking'"),
+    ("'places.reservationNotesPlaceholder': 'Reservation notes, confirmation number...'",
+     "'places.reservationNotesPlaceholder': 'Booking notes, confirmation number…'"),
+])
+replace(EN + 'planner.ts', [
+    ("'planner.reservationUpdated': 'Reservation updated'", "'planner.reservationUpdated': 'Booking updated'"),
+    ("'planner.reservationAdded': 'Reservation added'", "'planner.reservationAdded': 'Booking added'"),
+    ("'planner.confirmDeleteReservation': 'Delete reservation?'", "'planner.confirmDeleteReservation': 'Delete booking?'"),
+    ("'planner.reservationDeleted': 'Reservation deleted'", "'planner.reservationDeleted': 'Booking deleted'"),
+    ("'planner.resPending': 'Reservation pending'", "'planner.resPending': 'Booking pending'"),
+    ("'planner.resConfirmed': 'Reservation confirmed'", "'planner.resConfirmed': 'Booking confirmed'"),
+    ("'planner.noReservations': 'No reservations'", "'planner.noReservations': 'No bookings'"),
+    ("'planner.addFirstReservation': 'Add first reservation'", "'planner.addFirstReservation': 'Add first booking'"),
+    ("'planner.noReservation': 'No reservation'", "'planner.noReservation': 'No booking'"),
+])
+replace(EN + 'inspector.ts', [
+    ("'inspector.confirmedRes': 'Confirmed Reservation'", "'inspector.confirmedRes': 'Confirmed booking'"),
+    ("'inspector.pendingRes': 'Pending Reservation'", "'inspector.pendingRes': 'Pending booking'"),
+    ("'inspector.addRes': 'Reservation'", "'inspector.addRes': 'Booking'"),
+    ("'inspector.editRes': 'Edit Reservation'", "'inspector.editRes': 'Edit booking'"),
+])
+replace(EN + 'reservations.ts', [
+    ("'reservations.emptyHint': 'Add reservations for flights, hotels and more'",
+     "'reservations.emptyHint': 'Add lodging, service bays, entries, rentals and more'"),
+    ("'reservations.add': 'Add Reservation'", "'reservations.add': 'Add booking'"),
+    ("'Tip: Reservations are best created directly from a place to link them with your day plan.'",
+     "'Tip: add a booking from its venue to link it to the day plan.'"),
+    ("'reservations.editTitle': 'Edit Reservation'", "'reservations.editTitle': 'Edit booking'"),
+])
+replace(EN + 'day.ts', [
+    ("'day.accommodation': 'Accommodation'", "'day.accommodation': 'Lodging'"),
+    ("'day.editAccommodation': 'Edit accommodation'", "'day.editAccommodation': 'Edit lodging'"),
+])
+replace(EN + 'mobileSettings.ts', [
+    ("'Hide reservation codes until you tap to reveal them'", "'Hide booking codes until you tap to reveal them'"),
+])
+replace(EN + 'todo.ts', [("'todo.sidebar.tasks': 'Tasks'", "'todo.sidebar.tasks': 'Show'")])
+# Edit Trip: currency and the stock-photo search are hidden (0023); uploading a cover stays.
+replace(EN + 'trip.ts', [
+    ("'trip.settings.editTripHint': 'Title, dates, cover, description and currency.'",
+     "'trip.settings.editTripHint': 'Title, dates, cover and description.'"),
+    ("'trip.form.whenTitle': 'Dates and currency'", "'trip.form.whenTitle': 'Dates and reminders'"),
+    ("'trip.form.whenHint': 'When the trip runs, what it is paid in, and when you are reminded.'",
+     "'trip.form.whenHint': 'When the event runs, and when you are reminded.'"),
+])
+# The dashboard lists only upcoming bookings; a past event's bookings are not "nothing booked".
+replace(EN + 'dashboard.ts', [("'dashboard.upcoming.empty': 'Nothing booked yet.'", "'dashboard.upcoming.empty': 'No upcoming bookings.'")])
+# CARTO: one statement of what a key does and what happens without one (Panel FT3 R3, Sol).
+replace(EN + 'settings.ts', [
+    ("'settings.mapCartoKeyHint': 'CARTO basemaps show a watermark without a key. Free, no account needed, from'",
+     "'settings.mapCartoKeyHint': 'Only for a CARTO map style. Get a free key (no account) from'"),
+    ("    'This template is a CARTO basemap. Without a key CARTO stamps \"API KEY REQUIRED\" onto every tile. Until you enter one, RMP shows the default basemap instead.',",
+     "    'This style is a CARTO map and needs a key. Until you enter one, RMP shows its default map.',"),
+])
+# The KML export is the venues for Google Earth or My Maps, not holiday places (Panel FT3 R1, Sol).
+replace(EN + 'dayplan.ts', [("'dayplan.kmlPlaces': 'Places for Google My Maps'", "'dayplan.kmlPlaces': 'Venues as KML (Google Earth, My Maps)'")])
 # Phone numbers: RRC works in North America.
 for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):
     replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])
+# Field test 5 (S15): the last tourist words a crew chief meets.
+replace(EN + 'trip.ts', [("'trip.toast.reservationAdded': 'Reservation added'", "'trip.toast.reservationAdded': 'Booking added'")])
+replace(EN + 'todo.ts', [("'todo.empty': 'No tasks yet. Add a task to get started!'", "'todo.empty': 'No checks yet. Add one to get started.'")])
+replace(EN + 'dashboard.ts', [("'dashboard.title': 'My Trips'", "'dashboard.title': 'My plans'")])
+replace(EN + 'nav.ts', [("'nav.myTrips': 'My Trips'", "'nav.myTrips': 'My plans'")])
+replace(EN + 'notif.ts', [("'notif.trip_invite.title': 'Trip Invitation'", "'notif.trip_invite.title': 'Plan invitation'")])
+replace(EN + 'settings.ts', [("RMP opens straight in the trip running today, or the next one coming up. That is the same trip the dashboard features.",
+                              "RMP opens straight in the plan running today, or the next one coming up: the same plan the dashboard features.")])
+# Panel FT3 R10 (Sol, Astra, Opus): parking reads as parking; the checklist, dashboard and settings labels a chief meets.
+replace(EN + 'reservations.ts', [("'reservations.span.pickup': 'Pickup'", "'reservations.span.pickup': 'Until'"),
+                                 ("'reservations.span.dropOff': 'Drop-off'", "'reservations.span.dropOff': 'From'"),
+                                 ("'reservations.type.restaurant': 'Restaurant'", "'reservations.type.restaurant': 'Meal booking'")])
+replace(EN + 'todo.ts', [("'todo.filter.overdue': 'Overdue'", "'todo.filter.overdue': 'Late'"),
+                         ("'todo.detail.dueDate': 'Due date'", "'todo.detail.dueDate': 'Due by'")])
+replace(EN + 'dashboard.ts', [("'dashboard.hero.tripDates': 'Trip dates'", "'dashboard.hero.tripDates': 'Plan dates'")])
+replace(EN + 'settings.ts', [("'settings.startPageActiveTrip': 'Active trip'", "'settings.startPageActiveTrip': 'Current plan'"),
+                             ("'settings.general.travelMap': 'Travel & map'", "'settings.general.travelMap': 'Map'"),
+                             ("'settings.compactUnplanned': 'Compact markers for unplanned places'", "'settings.compactUnplanned': 'Compact markers for venues not on a day'")])
+replace(EN + 'places.ts', [("'places.filterByRating': 'Filter by rating'", "'places.filterByRating': 'Filter by rating (from the map search)'")])
+replace(EN + 'share.ts', [("'share.optHideImages': 'Without photos'", "'share.optHideImages': 'Without venue photos'")])
+# P5 R1 (Opus F8, Neon 14): "trip" in the settings a chief opens.
+replace(EN + 'dashboard.ts', [("'dashboard.editTrip': 'Edit Trip'", "'dashboard.editTrip': 'Edit plan'")])
+replace(EN + 'share.ts', [("Create a link anyone can use to view this trip without logging in.", "Create a link anyone can use to view this plan without logging in.")])
+replace(EN + 'trip.ts', [("'trip.invite.linkTitle': 'Trip invite link'", "'trip.invite.linkTitle': 'Plan invite link'"),
+                         ("'trip.settings.title': 'Trip settings'", "'trip.settings.title': 'Plan settings'"),
+                         ("'trip.settings.peopleHint': 'Who is on this trip, and the guests without an account.'", "'trip.settings.peopleHint': 'Who is on this plan, and the crew without an account.'"),
+                         ("'trip.settings.addonsHint': 'Switch features on or off for this trip only. It applies to everyone on the trip.'", "'trip.settings.addonsHint': 'Switch features on or off for this plan only. It applies to everyone on the plan.'")])
+replace(EN + 'settings.ts', [("on the trip map to find fuel, parts, tires, food and more nearby", "on the plan map to find fuel, parts, tires, food and more nearby")])
+# P5 R1 (Fable F-5): the tourist words left on screens a chief opens every day.
+replace(EN + 'planner.ts', [("'planner.keepPosition': 'Keep position during route optimization'", "'planner.keepPosition': 'Keep this row where it is when the route is reordered'")])
+replace(EN + 'places.ts', [("'places.details.facts': 'Good to know'", "'places.details.facts': 'Details'"),
+                           ("'places.details.aboutBrand': 'About the chain'", "'places.details.aboutBrand': 'About the business'"),
+                           ("'places.details.pickImage': 'Pick a picture'", "'places.details.pickImage': 'Venue photo'")])
+replace(EN + 'dashboard.ts', [("'dashboard.filter.planned': 'Planned'", "'dashboard.filter.planned': 'Upcoming'"),
+                              ("'dashboard.mobile.completed': 'Completed'", "'dashboard.mobile.completed': 'Done'")])
+replace(EN + 'settings.ts', [("'settings.notifyTripInvite': 'Trip invitations'", "'settings.notifyTripInvite': 'Plan invitations'")])
+# P5 R2 (Opus): the last "trip" words on the share options and exports.
+replace(EN + 'dayplan.ts', [("'dayplan.gpxAll': 'Whole trip'", "'dayplan.gpxAll': 'Whole plan'")])
+replace(EN + 'shared.ts', [("'shared.wholeTrip': 'Whole trip'", "'shared.wholeTrip': 'Whole plan'")])
+replace(EN + 'share.ts', [("'share.optTravelOnly': 'Travel & lodging only'", "'share.optTravelOnly': 'Travel and lodging only (no rows or notes)'")])
+# P5 R4 (Neon 7): the phone's Places tab and panel are the plan's venues, as on the dashboard.
+replace(EN + 'trip.ts', [("'trip.mobilePlaces': 'Places'", "'trip.mobilePlaces': 'Venues'")])
+replace(EN + 'planner.ts', [("'planner.places': 'Places'", "'planner.places': 'Venues'")])
 print(f'rally words: {count} strings')

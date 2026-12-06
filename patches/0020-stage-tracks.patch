@@ -1,0 +1,208 @@
+diff --git a/client/src/components/Map/dayTourProjection.ts b/client/src/components/Map/dayTourProjection.ts
+index 1d5f4a3..76800c1 100644
+--- a/client/src/components/Map/dayTourProjection.ts
++++ b/client/src/components/Map/dayTourProjection.ts
+@@ -1,4 +1,5 @@
+ import type { TourListItem, TourStageStop } from '@trek/shared'
++import { RMP_TRACKS_AS_STOPS } from '../../rmp/mapDefaults' // RMP
+ import { analyzeRouteGeometry } from '../../utils/routeGeometry'
+ import type { Assignment, Place } from '../../types'
+ import { vertexIndicesOf } from '../Tours/stages/tourStages'
+@@ -63,6 +64,10 @@ export function projectDayItinerary(
+       // so routing it as a plain stop draws a second road alongside the track (#2600).
+       // It gets the same gap as a Tour; without a usable track it stays a stop and can
+       // never turn into an invalid Tour.
++      // RMP: a stage venue's line (the organiser's track) is drawn by the place-track layer; the day's route still
++      // runs through the venue as an ordinary stop. Projected as a tour, a stage used twice a day (SS4/SS11) turned
++      // the whole rally day's route into straight lines on the phone (Panel FT3 R1, Opus R1-1).
++      if (RMP_TRACKS_AS_STOPS) return { kind: 'stop', assignment }
+       const track = analyzeRouteGeometry(currentPlace?.route_geometry)?.routeCoordinates ?? []
+       if (track.length < 2) return { kind: 'stop', assignment }
+       const start = { lat: track[0][0], lng: track[0][1] }
+diff --git a/client/src/components/Planner/PlaceInspector.tsx b/client/src/components/Planner/PlaceInspector.tsx
+index 679523e..4099443 100644
+--- a/client/src/components/Planner/PlaceInspector.tsx
++++ b/client/src/components/Planner/PlaceInspector.tsx
+@@ -1,4 +1,5 @@
+ import ChargingInfo from '../Roadtrip/ChargingInfo'
++import { RmpStageTrack } from '../../rmp/stageTrack' // RMP
+ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+ import { avatarSrc } from '../../utils/avatarSrc'
+ import { safeHttpUrl } from '../../utils/safeUrl'
+@@ -1015,6 +1016,8 @@ function PlaceExtras({ openingHours, weekdayIndex, hoursExpanded, setHoursExpand
+         </DialogSection>
+       )}
+ 
++      {/* RMP: attach the organiser's stage line (GPX/KML) so the map draws it, not a road route (Panel FT2 M2). */}
++      <div className="flex-none"><RmpStageTrack place={place} onUpdatePlace={onUpdatePlace} canEdit={!!onUpdatePlace} /></div>
+       {place.route_geometry && <TrackColorRow place={place} trackColor={trackColor} onUpdatePlace={onUpdatePlace} />}
+       {place.route_geometry && <TrackStatsSection place={place} trackColor={trackColor} distanceUnit={distanceUnit} />}
+ 
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
+index c695d3d..980caeb 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceSheet.tsx
+@@ -32,6 +32,7 @@ import PlacePhotoGallery from '../../../../components/Planner/PlacePhotoGallery'
+ import { ActionCircle, Eyebrow, INNER_CLS } from './MTripSheetUi'
+ import { FormSheetBody } from './PlSheetChrome'
+ import { RmpRowCard, rmpVisitLabel } from '../../../../rmp/rowContext'
++import { RmpStageTrack } from '../../../../rmp/stageTrack'
+ import { rmpHidden } from '../../../../rmp/hidden'
+ import { PlTagChips } from './PlTags'
+ 
+@@ -320,6 +321,11 @@ export default function MPlaceSheet({ planner, shell }: MTripSheetsProps) {
+             )}
+ 
+             {/* ── Track colour (#776) ── */}
++            {/* RMP: the stage's own line (GPX/KML) on the map instead of a road route (Panel FT2 M2). */}
++            {canManagePlace && (
++              <RmpStageTrack className="mt-3" place={place} canEdit
++                onUpdatePlace={async (id, data) => { try { return await planner.tripActions.updatePlace(planner.tripId, id, data) } catch (err: unknown) { planner.toast.error(translateApiError(t, err, 'common.unknownError')); throw err } }} />
++            )}
+             {place.route_geometry && (
+               <>
+                 <Eyebrow className="mb-[6px] mt-3 uppercase">{t('inspector.trackColor')}</Eyebrow>
+diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/sharedTrip/SharedMap.tsx
+index c379a4d..6a49f5f 100644
+--- a/client/src/pages/sharedTrip/SharedMap.tsx
++++ b/client/src/pages/sharedTrip/SharedMap.tsx
+@@ -31,6 +31,21 @@ export interface MapPlace {
+   category?: { color?: string | null; icon?: string | null } | null
+   category_color?: string | null
+   category_icon?: string | null
++  /** RMP: a stage's own line, JSON [lat, lng] points. */
++  route_geometry?: string | null
++}
++
++/** RMP: the stage lines among these places, as Leaflet positions (unreadable ones left out). */
++function rmpTracks(places: MapPlace[]): [number, number][][] {
++  const out: [number, number][][] = []
++  for (const p of places) {
++    if (!p.route_geometry) continue
++    try {
++      const pts = JSON.parse(p.route_geometry) as number[][]
++      if (Array.isArray(pts) && pts.length > 1) out.push(pts.map(q => [q[0], q[1]] as [number, number]))
++    } catch { /* skip */ }
++  }
++  return out
+ }
+ 
+ function createMarkerIcon(place: MapPlace, orderNumbers?: number[] | null) {
+@@ -92,6 +107,8 @@ interface SharedMapProps {
+   places: MapPlace[]
+   /** The selected day's stops in order, for the dashed line between them. */
+   line: MapPlace[]
++  /** RMP: places whose stage line is drawn. */
++  tracks?: MapPlace[]
+   orderByPlace: Record<number, number[]>
+   cartoApiKey?: string | null
+   days: { id: number; day_number: number; title?: string | null; date?: string | null }[]
+@@ -104,7 +121,7 @@ interface SharedMapProps {
+  * way the planner floats its filters: the same setter as the day cards, so the
+  * map and the list can never disagree on which day is open.
+  */
+-export function SharedMap({ places, line, orderByPlace, cartoApiKey, days, selectedDay, onSelectDay }: SharedMapProps) {
++export function SharedMap({ places, line, tracks = [], orderByPlace, cartoApiKey, days, selectedDay, onSelectDay }: SharedMapProps) {
+   // The card's own size, read before the map mounts. Framing for the browser window
+   // instead zoomed a card a fraction of its size far too close, and the fit below
+   // then skipped the correction because it believed the map had opened framed (#2549).
+@@ -168,6 +185,12 @@ export function SharedMap({ places, line, orderByPlace, cartoApiKey, days, selec
+             interactive={false}
+           />
+         )}
++        {/* RMP: each stage's own line, solid, where the organiser's track is attached (Panel FT3 R1, Astra). */}
++        {rmpTracks(tracks).map((pts, i) => (
++          <Polyline key={`rmp-track-${i}`} positions={pts} interactive={false}
++            pathOptions={{ color: '#ff3b30', weight: 4, opacity: 0.9, lineCap: 'round' }} // theme-lint-disable
++          />
++        ))}
+         {/* Clustered like the planner's map, so nearby stops stay tappable (#2343). */}
+         <MarkerClusterGroup {...CLUSTER_OPTIONS} iconCreateFunction={createClusterIcon}>
+           {places.map(p => (
+diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
+index 6e3a1d6..d406011 100644
+--- a/client/src/pages/sharedTrip/SharedPlanView.tsx
++++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
+@@ -1,4 +1,5 @@
+ import { getMergedItems, getTransportForDay, hidesOnMiddleDay } from '../../utils/dayMerge'
++import { rmpKnowDays } from '../../rmp/bookingClock' // RMP
+ import { isDayInAccommodationRange } from '../../utils/dayOrder'
+ import { SharedDayCard } from './SharedDayCard'
+ import { SharedMap, type MapPlace } from './SharedMap'
+@@ -49,6 +50,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+   // hotel wore badge 1, every real stop read one higher than in the app, and the
+   // line set off from where the day ends. Its pin stays on the day, unnumbered,
+   // the way the planner keeps the hotel on the map.
++  rmpKnowDays(data.days) // RMP: the booking clock needs the days of a signed-out plan
+   const stopsOf = (dayId: number) => (assignments[String(dayId)] || []).filter(a => a.accommodation_id == null)
+   const dayAssignments = selectedDay
+     ? [...(assignments[String(selectedDay)] || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+@@ -65,7 +67,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+   }
+   const mapPlaces = selectedDay ? located(dayAssignments) : (data.places || []).filter(p => p?.lat && p?.lng)
+   // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
+-  const dayLine = located(dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded))
++  // The line follows every visit in order, a return to service or a stage's second pass included; only the markers
++  // are drawn once per venue (Panel FT3 R2, Astra). Back-to-back rows at one venue are one point.
++  const dayLine = dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded)
++    .map(a => a.place).filter((p): p is MapPlace => !!p?.lat && !!p?.lng)
++    .filter((p, i, all) => i === 0 || all[i - 1].id !== p.id)
+ 
+   return (
+     <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+@@ -74,6 +80,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+         <SharedMap
+           places={mapPlaces}
+           line={dayLine}
++          tracks={located(selectedDay ? dayAssignments : Object.values(assignments).flat())}
+           orderByPlace={selectedNumbers.byPlace}
+           cartoApiKey={data.cartoApiKey}
+           days={days}
+diff --git a/server/src/db/repositories/Places.repository.ts b/server/src/db/repositories/Places.repository.ts
+index 1ef99d6..73489ce 100644
+--- a/server/src/db/repositories/Places.repository.ts
++++ b/server/src/db/repositories/Places.repository.ts
+@@ -459,9 +459,12 @@ export class PlacesRepository extends TrekRepository<Places> {
+     fill_percent: number | null;
+     email: string | null;
+     opening_hours: string | null;
++    /** RMP: a stage's own line (JSON points), written on update too. */
++    route_geometry?: string | null;
+   }): Promise<void> {
+     const platform = this.getEntityManager().getPlatform();
+     await this.nativeUpdate({ id }, {
++      ...(write.route_geometry !== undefined ? { route_geometry: write.route_geometry } : {}),
+       name: write.name,
+       description: write.description,
+       lat: write.lat,
+diff --git a/server/src/nest/places/places.service.ts b/server/src/nest/places/places.service.ts
+index 326a514..f76d280 100644
+--- a/server/src/nest/places/places.service.ts
++++ b/server/src/nest/places/places.service.ts
+@@ -461,6 +461,18 @@ export class PlacesService {
+       email, opening_hours,
+       transport_mode, route_color, stop_type, fill_percent, tags,
+     } = body;
++    // RMP: a stage venue's own line (the organiser's GPX/KML) is written on an existing place too, not only by an
++    // import (field test 4, B1: the update ignored it and answered 200). Null removes it; anything that is not a
++    // JSON array of at least two [lat, lng(, ele)] points is refused.
++    const rmpTrack = (body as { route_geometry?: unknown }).route_geometry;
++    if (rmpTrack !== undefined && rmpTrack !== null) {
++      let pts: unknown = null;
++      try { pts = typeof rmpTrack === 'string' ? JSON.parse(rmpTrack) : rmpTrack; } catch { pts = null; }
++      const ok = Array.isArray(pts) && pts.length >= 2 && pts.length <= 50000 &&
++        pts.every((p) => Array.isArray(p) && p.length >= 2 && p.length <= 3 && p.every((n) => typeof n === 'number' && Number.isFinite(n))
++          && Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180);
++      if (!ok) throw new DomainError(400, 'route_geometry must be a JSON array of [lat, lng] points');
++    }
+ 
+     // PL11 — ONE `nativeUpdate` with a typed full partial (the ruling): the
+     // SQL `COALESCE(?, col)` keep-if-null semantics (name/currency/
+@@ -509,6 +521,7 @@ export class PlacesService {
+       stop_type: stop_type !== undefined ? stop_type : existingPlace.stop_type,
+       // And how a stop that had its own fill amount goes back to following the setting.
+       fill_percent: fill_percent !== undefined ? fill_percent : existingPlace.fill_percent,
++      route_geometry: rmpTrack !== undefined ? (rmpTrack === null ? null : typeof rmpTrack === 'string' ? rmpTrack : JSON.stringify(rmpTrack)) : existingPlace.route_geometry,
+     });
+ 
+     if (tags !== undefined) {

@@ -15,6 +15,10 @@ const clock = (t?: string | null) => {
   const m = /(\d{1,2}):(\d{2})/.exec(t || '')
   return m ? `${m[1].padStart(2, '0')}:${m[2]}${isAfterMidnight(t) ? ' +1' : ''}` : ''
 }
+const nextDayLabel = (date: string) => {
+  const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)
+  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
 const dayShort = (day: Any) => {
   if (!day?.date) return day?.title || ''
   const d = new Date(`${day.date}T12:00:00`)
@@ -49,8 +53,11 @@ export function RmpRowCard({ assignment, day, tripId }: { assignment: Any | null
 }
 
 /** Top of the phone place editor when it was opened on a row: the row's day, text and times first. */
-export function RmpRowHead({ day, rowsHere, children, note, onNote, fieldClass }: {
+export function RmpRowHead({ day, rowsHere, children, note, onNote, fieldClass, time }: {
   day: Any | null | undefined
+  /** The row's time as typed: 00:00–03:59 is the night after this day (+1), said here with its date (field test 5 F1;
+   *  Panel FT3 R10, Sol). */
+  time?: string | null
   rowsHere: number
   note: string
   onNote: (v: string) => void
@@ -65,6 +72,11 @@ export function RmpRowHead({ day, rowsHere, children, note, onNote, fieldClass }
       <label className="mt-2 block text-[0.6875rem] font-semibold uppercase tracking-[.08em] text-m-muted" htmlFor="rmp-row-text">Row text</label>
       <textarea id="rmp-row-text" rows={2} value={note} onChange={e => onNote(e.target.value)} className={`${fieldClass} mt-1`} />
       {children}
+      {isAfterMidnight(time) && day?.date && (
+        <div className="mt-1 text-[11px] text-m-muted" data-rmp-night-hint>
+          After midnight: {time} +1 is the night after {dayShort(day)}, on {nextDayLabel(day.date)}. For early on {dayShort(day)}'s own morning, put the row on the day before.
+        </div>
+      )}
     </div>
   )
 }
@@ -88,8 +100,10 @@ export function RmpVenueFold({ folded, name, children }: { folded: boolean; name
 
 /** Desktop: the same row-first block at the top of TREK's place dialog when it was opened on a row
  *  (field test 3, F1: the row's text sat under an "Only day 4" tab below the venue's name, address and photo). */
-export function RmpDeskRowHead({ day, rowsHere, note, onNote, fieldClass, children }: {
+export function RmpDeskRowHead({ day, rowsHere, note, onNote, fieldClass, children, time }: {
   day: Any | null | undefined
+  /** The row's time as typed (the after-midnight hint, as on the phone; P5 R1, Fable F-2). */
+  time?: string | null
   rowsHere: number
   note: string
   onNote: (v: string) => void
@@ -104,6 +118,11 @@ export function RmpDeskRowHead({ day, rowsHere, note, onNote, fieldClass, childr
       <label className="text-[10.5px] font-bold uppercase tracking-[.08em] text-content-faint" htmlFor="rmp-desk-row-text">Row text</label>
       <textarea id="rmp-desk-row-text" rows={2} value={note} onChange={e => onNote(e.target.value)} className={fieldClass} autoFocus />
       {children}
+      {isAfterMidnight(time) && day?.date && (
+        <div className="text-[11px] text-content-faint" data-rmp-night-hint>
+          After midnight: {time} +1 is the night after {dayShort(day)}, on {nextDayLabel(day.date)}. For early on {dayShort(day)}'s own morning, put the row on the day before.
+        </div>
+      )}
       <div className="mt-1 border-t border-edge-faint pt-2 text-[11px] text-content-faint">
         Below: the venue itself. Changing its name, place or details changes every row there.
       </div>

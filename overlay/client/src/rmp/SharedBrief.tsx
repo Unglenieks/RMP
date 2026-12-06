@@ -2,13 +2,34 @@
 // crew without accounts. Shown in place of TREK's chat tab when the plan's owner shares the brief.
 import { useMemo } from 'react'
 import { keyValues } from './printModel'
-import { fuelInputs, parseFuelSchedule, planFuel } from './fuel'
+import { fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import './print.css'
 
 type Note = { title: string; content: string }
 
 const pick = (notes: Note[], re: RegExp) => notes.find(n => re.test(n.title))
+
+// A phone number in a contact line: "(906) 555-0147", "906-555-0147", "+1 906 555 0147", "+44 20 7946 0958". Never a
+// booking code ("BW-88347216", a bare "1384529760") or a number on a code/confirmation line (field test 5, B10: the
+// "(" was dropped and codes became phone links).
+const PHONE = /(?<![\w-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,4}){1,4}|\(\d{3}\)\s?\d{3}[\s.-]\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4})(?![\w-])/g
+const CODE_LINE = /\b(code|conf(irmation)?|booking|reservation|ref(erence)?|account|policy|#)\b/i
+
+/** A contact line's detail as text and phone-number parts. */
+export function rmpPhoneParts(role: string, detail: string): { text: string; tel?: string }[] {
+  if (CODE_LINE.test(role)) return [{ text: detail }]
+  const out: { text: string; tel?: string }[] = []
+  let at = 0
+  for (const m of detail.matchAll(PHONE)) {
+    const i = m.index ?? 0
+    if (i > at) out.push({ text: detail.slice(at, i) })
+    out.push({ text: m[0], tel: m[0].replace(/[^\d+]/g, '') })
+    at = i + m[0].length
+  }
+  if (at < detail.length) out.push({ text: detail.slice(at) })
+  return out
+}
 
 function ContactLines({ content }: { content: string }) {
   const lines = content.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
@@ -17,12 +38,11 @@ function ContactLines({ content }: { content: string }) {
       {lines.map((l, i) => {
         const [role, ...rest] = l.split(':')
         const detail = rest.join(':').trim()
-        const tel = /(\+?\d[\d\s().-]{6,}\d)/.exec(detail)?.[1]
         return (
           <li key={i} className="border-b border-edge-faint py-1.5 text-[13px]">
-            {detail ? <><b>{role.trim()}</b>: {tel
-              ? <>{detail.slice(0, detail.indexOf(tel))}<a className="underline" href={`tel:${tel.replace(/[^\d+]/g, '')}`}>{tel}</a>{detail.slice(detail.indexOf(tel) + tel.length)}</>
-              : detail}</> : l}
+            {detail ? <><b>{role.trim()}</b>: {rmpPhoneParts(role, detail).map((p, k) => (p.tel
+              ? <a key={k} className="underline" href={`tel:${p.tel}`}>{p.text}</a>
+              : <span key={k}>{p.text}</span>))}</> : l}
           </li>
         )
       })}
@@ -30,7 +50,7 @@ function ContactLines({ content }: { content: string }) {
   )
 }
 
-export function RmpSharedBrief({ brief }: { brief: { notes: Note[] } }) {
+export function RmpSharedBrief({ brief }: { brief: { notes: Note[]; feed_token?: string | null } }) {
   const notes = brief?.notes || []
   const contacts = pick(notes, /^contacts?\b/i)
   const car = pick(notes, /^car\b/i)
@@ -44,6 +64,18 @@ export function RmpSharedBrief({ brief }: { brief: { notes: Note[] } }) {
 
   return (
     <div className="flex flex-col gap-4 pb-6" data-rmp-brief>
+      {brief?.feed_token && (
+        // The plan's calendar for crew without logins (field test 4, F5): every timed row, booking and code, kept up to date.
+        <section className="rounded-[14px] border border-edge-faint bg-surface-card p-4" data-rmp-feed>
+          <h2 className="mb-2 text-[13px] font-bold uppercase tracking-[.06em]">Calendar</h2>
+          <p className="mb-2 text-[13px] text-content-muted">Subscribe once; your phone's calendar follows the plan as the crew chief changes it.</p>
+          <div className="flex flex-wrap gap-2 text-[13px]">
+            <a className="rounded-full border border-edge px-3 py-1.5 font-semibold" href={`webcal://${location.host}/api/feed/trip/${brief.feed_token}.ics`}>Add to calendar</a>
+            <a className="rounded-full border border-edge px-3 py-1.5" href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(`webcal://${location.host}/api/feed/trip/${brief.feed_token}.ics`)}`} target="_blank" rel="noreferrer">Google Calendar</a>
+            <button type="button" className="rounded-full border border-edge px-3 py-1.5" onClick={() => void navigator.clipboard?.writeText(`${location.origin}/api/feed/trip/${brief.feed_token}.ics`)}>Copy link</button>
+          </div>
+        </section>
+      )}
       <section className="rounded-[14px] border border-edge-faint bg-surface-card p-4">
         <h2 className="mb-2 text-[13px] font-bold uppercase tracking-[.06em]">Contacts</h2>
         {contacts ? <ContactLines content={contacts.content} /> : <p className="text-[13px] text-content-muted">No contacts in this plan yet.</p>}
@@ -57,8 +89,8 @@ export function RmpSharedBrief({ brief }: { brief: { notes: Note[] } }) {
       {plan && (
         <section className="rmp-print rounded-[14px] p-3" style={{ minHeight: 0 }}>
           <h2>Fuel plan</h2>
-          <FuelSummary plan={plan} jugGal={fuelInputs(keyValues(car?.content || '')).jugGal} sources={sched.sources} />
-          <FuelTable plan={plan} />
+          <FuelSummary plan={plan} jugGal={fuelInputs(keyValues(car?.content || '')).jugGal} sources={sched.sources} metric={rmpPlanMetric(car?.content || '', fuel?.content || '')} />
+          <FuelTable plan={plan} metric={rmpPlanMetric(car?.content || '', fuel?.content || '')} />
         </section>
       )}
     </div>

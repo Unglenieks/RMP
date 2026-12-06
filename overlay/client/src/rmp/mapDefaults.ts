@@ -25,3 +25,7 @@ export function useRmpOverviewView(tripId: number): [boolean, () => void] {
   }, [off, tripId])
   return [!off, toggle]
 }
+
+/** A stage venue with its own line stays a routed stop on the day's route; the line is drawn by the track layer
+ *  (Panel FT3 R1, Opus R1-1: as a TREK "tour" it broke the rally day's routing on the phone). */
+export const RMP_TRACKS_AS_STOPS = true

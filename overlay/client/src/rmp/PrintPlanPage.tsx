@@ -3,15 +3,19 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
+import { rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpTimeCell } from './printClock'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
 import { useTranslation } from '../i18n'
 import {
-  type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration, hhmm,
-  isNextDay, keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneShort,
+  type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration,
+  keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneChange, zoneShort,
 } from './printModel'
-import { crossCheck, fuelInputs, parseFuelSchedule, planFuel } from './fuel'
+import { rmpTrackKm } from './stageTrack'
+import { rmpNotePeopleIds } from './notePeople'
+import { KM_PER_MI, L_PER_GAL, crossCheck, fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { useMemoState } from './memoState'
 import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
@@ -174,6 +178,26 @@ export default function PrintPlanPage() {
   const fuelNote = noteTitled(/^fuel\b/i)
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const fuelIn = fuelInputs(kv)
+  const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')
+  // The car summary in the plan's units, the other in brackets (Panel FT3 R1, Astra: page 4 led with gallons on a
+  // metric plan while the fuel table led with litres).
+  const vol = (g: number) => metric ? `${r1(g * L_PER_GAL)} L (${r1(g)} gal)` : `${r1(g)} gal (${r1(g * L_PER_GAL)} L)`
+  const dist = (mi: number) => metric ? `${(mi * KM_PER_MI).toFixed(1)} km` : `${mi.toFixed(1)} mi`
+  // A stage with the organiser's line attached says so on paper, with its length (Panel FT3 R1, Astra).
+  // Beside it, the itinerary's figure for one run from the Fuel note, so a wrong or partial file shows (P5 R1, Fable F-12).
+  const itineraryMiles = (name: string): number | null => {
+    const key = (s: string) => s.toLowerCase().replace(/^\s*ss\s*\d+(\s*\/\s*\d+)*\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+(i{1,3}|iv|\d|run\s*\d)\s*$/, '').replace(/\s*·.*$/, '').trim()
+    const want = key(name)
+    const hit = schedule.items.find(i => i.kind === 'stage' && key(i.label) === want)
+    return hit && 'miles' in hit ? hit.miles : null
+  }
+  const trackNote = (p: { route_geometry?: string | null; name?: string }) => {
+    if (!p.route_geometry) return ''
+    const len = (km: number) => (metric ? `${km.toFixed(2)} km` : `${(km / KM_PER_MI).toFixed(2)} mi (${km.toFixed(2)} km)`)
+    const it = itineraryMiles(String(p.name || ''))
+    try { const km = rmpTrackKm(JSON.parse(p.route_geometry)); return `Stage line attached · ${len(km)}${it != null ? ` · itinerary ${len(it * KM_PER_MI)}` : ''}` } catch { return 'Stage line attached' }
+  }
+  const cons = (mpg: number) => mpg > 0 ? (metric ? `${r1(235.215 / mpg)} L/100 km (${r1(mpg)} mpg)` : `${r1(mpg)} mpg (${r1(235.215 / mpg)} L/100 km)`) : '—'
   const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
   // What the paper must say about the fuel plan: disagreeing totals, and Fuel-note lines it had to leave out.
   const fuelNotes = fuelPlan ? [
@@ -185,10 +209,27 @@ export default function PrintPlanPage() {
   const fuelGal = totalMi != null && mpg ? totalMi / mpg : null
   const myId = me?.id
   const myName = me?.username || ''
+  // Rows that name their people by id are filtered by id; only an older text tag falls back to the name.
+  // Explicit ids decide first, even when the label reads "All Team" (Panel FT3 R2, Sol).
   const keepRow = (r: { whoIds: number[]; who: string }) =>
-    !mine || r.whoIds.includes(myId as number) || !r.who || /all team/i.test(r.who) || (myName && r.who.includes(myName))
+    !mine || (r.whoIds.length ? r.whoIds.includes(myId as number) : (!r.who || /all team/i.test(r.who) || !!(myName && r.who.includes(myName))))
   const dayDate = (dayId?: number | null) => (dayId != null ? model.dayById.get(dayId)?.date : null)
-  const who = nameResolver(members)
+  // The crew: the plan's owner (the chief, even before they are on a row), the guests, and anyone on a row.
+  const assignedIds = new Set<number>(trip?.user_id != null ? [Number(trip.user_id)] : [])
+  for (const d of (b?.days || []) as Any[]) {
+    for (const a of d.assignments || []) for (const p of a.participants || []) assignedIds.add(p.user_id)
+    for (const n of d.notes_items || []) for (const id of rmpNotePeopleIds(n)) assignedIds.add(id)
+  }
+  const who = nameResolver(members, assignedIds)
+  // Each booking's resolved start/end zones, from the daily sheets' rows.
+  const bookingZoneById = new Map<number, { start?: string; end?: string; endUnknown?: boolean }>()
+  for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations)) {
+    if (!r.booking || r.resId == null) continue
+    const e = bookingZoneById.get(r.resId) ?? {}
+    if (r.resEnd) { if (r.zone) e.end = r.zone } else { if (r.zone) e.start = r.zone; if (r.endZone) e.end = r.endZone }
+    if (r.endUnknown) e.endUnknown = true // the arrival's zone is unknown: "?" as on the day page (P5 R4, Astra)
+    bookingZoneById.set(r.resId, e)
+  }
   const W = (s: Any) => s?.temp_max != null
     ? `${cToF(s.temp_max)}° / ${cToF(s.temp_min)}°F`
     : s?.temp != null ? `${cToF(s.temp)}°F` : ''
@@ -222,7 +263,7 @@ export default function PrintPlanPage() {
         <table className="rmp-table">
           <thead><tr><th>Type</th><th>Place</th><th>Address</th><th>Phone</th><th>Notes</th></tr></thead>
           <tbody>{model.venues.map(p => (
-            <tr key={p.id}><td>{p.rmpType || ''}</td><td><b>{p.name}</b></td><td>{p.address}</td><td>{p.phone}</td><td>{placeNotes(p)}</td></tr>
+            <tr key={p.id}><td>{p.rmpType || ''}</td><td><b>{p.name}</b></td><td>{p.address}</td><td>{p.phone}</td><td>{placeNotes(p)}{trackNote(p) && <div className="rmp-sub">{trackNote(p)}</div>}</td></tr>
           ))}</tbody>
         </table>
 
@@ -239,11 +280,11 @@ export default function PrintPlanPage() {
           ? <>
               <table className="rmp-table rmp-kv"><tbody>
                 {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
-                <tr><td>Tank</td><td>{fuelIn.tank != null ? `${r1(fuelIn.tank)} gal${kv['tank (l)'] ? ` (${kv['tank (l)']} L)` : ''}` : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
+                <tr><td>Tank</td><td>{fuelIn.tank != null ? vol(fuelIn.tank) : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
                 <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
-                <tr><td>Stage MPG</td><td>{fuelIn.stageMpg != null ? r1(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}{kv['stage l/100km'] ? ` (${kv['stage l/100km']} L/100km)` : ''}</td></tr>
-                <tr><td>Transit MPG</td><td>{fuelIn.transitMpg != null ? r1(fuelIn.transitMpg) : confirm(kv['transit mpg'] ?? kv['mpg'])}{kv['transit l/100km'] ? ` (${kv['transit l/100km']} L/100km)` : ''}</td></tr>
-                {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{fuelIn.startGal} gal</td></tr>}
+                <tr><td>{metric ? 'Stage consumption' : 'Stage MPG'}</td><td>{fuelIn.stageMpg != null ? cons(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
+                <tr><td>{metric ? 'Transit consumption' : 'Transit MPG'}</td><td>{fuelIn.transitMpg != null ? cons(fuelIn.transitMpg) : confirm(kv['transit mpg'] ?? kv['mpg'])}</td></tr>
+                {fuelIn.startGal != null && <tr><td>Start fuel</td><td>{vol(fuelIn.startGal)}</td></tr>}
                 {Object.entries(kv).filter(([k]) => !FUEL_KEYS.includes(k)).map(([k, v]) => <tr key={k}><td>{keyLabel(k)}</td><td>{v}</td></tr>)}
               </tbody></table>
               {fuelPlan.missing.length > 0
@@ -255,7 +296,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <p className="rmp-lede"><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b> ({fuelPlan.stageMiles.toFixed(1)} stage, {fuelPlan.transitMiles.toFixed(1)} transit) · <b>{fuelPlan.burnGal.toFixed(1)} gal</b> burned · add <b>{fuelPlan.addGal.toFixed(1)} gal</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+                : <p className="rmp-lede"><b>{dist(fuelPlan.stageMiles + fuelPlan.transitMiles)}</b> ({dist(fuelPlan.stageMiles)} stage, {dist(fuelPlan.transitMiles)} transit) · <b>{vol(fuelPlan.burnGal)}</b> burned · add <b>{vol(fuelPlan.addGal)}</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
@@ -278,10 +319,10 @@ export default function PrintPlanPage() {
         <section className="rmp-page">
           <Header trip={trip} rev={rev} section="Fuel plan" />
           <h2>Fuel plan</h2>
-          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} /></div>
+          <div className="rmp-keep"><FuelSummary plan={fuelPlan} jugGal={fuelIn.jugGal} notes={fuelNotes} sources={schedule.sources} metric={metric} /></div>
           {/* Above the table, so it never spills onto a page of its own (Panel FT2 R2, Sol 6). */}
-          <p className="rmp-sub">Burn at {r1(fuelIn.stageMpg ?? 0)} mpg on stages and {r1(fuelIn.transitMpg ?? 0)} mpg on transits; each fuel stop adds what the next stretch needs plus the {fuelPlan.reserveGal.toFixed(1)} gal reserve, unless it says full or splash.</p>
-          <FuelTable plan={fuelPlan} />
+          <p className="rmp-sub">Burn at {cons(fuelIn.stageMpg ?? 0)} on stages and {cons(fuelIn.transitMpg ?? 0)} on transits; each fuel stop adds what the next stretch needs plus the {vol(fuelPlan.reserveGal)} reserve, unless it says full or splash.</p>
+          <FuelTable plan={fuelPlan} metric={metric} />
         </section>
       )}
 
@@ -289,6 +330,9 @@ export default function PrintPlanPage() {
       <section className="rmp-page">
         <Header trip={trip} rev={rev} section="Local resources & weather" />
         <h2>Local resources</h2>
+        {/* Printed while drive times are still coming in: say so on paper, not only on screen (P5 R2, Sol). */}
+        {model.resources.length > 0 && Object.keys(etas).length < model.resources.length &&
+          <p className="rmp-sub rmp-warn">Drive times still being worked out when printed ({Object.keys(etas).length} of {model.resources.length}); a blank is not a "no".</p>}
         {model.resources.length === 0 && <p className="rmp-sub">No fuel, parts, tire, grocery, hardware, medical or food places in this plan yet.</p>}
         {RESOURCE_TYPES.filter(t => model.resources.some(p => p.rmpType === t)).map(t => (
           <div key={t} className="rmp-keep">
@@ -335,7 +379,10 @@ export default function PrintPlanPage() {
 
       {/* One schedule page per day */}
       {model.days.map(d => {
-        const rows = dayRows(d, model.placeById, who).filter(keepRow)
+        const rows = dayRows(d, model.placeById, who, reservations).filter(keepRow) // RMP: with the day's flights and other timed bookings
+        // On the fall-back night written out, a tagged row shows its own CDT or CST in the time cell (Panel FT3 R7, Sol).
+        // Each row's own zone decides, not only the event's (a plan with no HQ typed has none; Panel FT3 R9, Astra).
+        const bothTags = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(model.zone, d.date) || rows.some(r => rmpIsFallBackNight(r.zone, d.date))
         return (
           <section className="rmp-page" key={d.id}>
             <Header trip={trip} rev={rev} section={fmtDate(d.date, { weekday: 'long' })} />
@@ -346,16 +393,17 @@ export default function PrintPlanPage() {
                 <tr className="rmp-dayhead"><th colSpan={4}>
                   {d.title || `Day ${d.day_number}`} <span>{fmtDate(d.date)}{car ? ` · Car ${car}` : ''}{rev ? ` · ${rev}` : ''}</span>
                 </th></tr>
-                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
+                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}{model.zone && zoneChange(model.zone, d.date) ? <div className="rmp-tz">{zoneChange(model.zone, d.date)}</div> : null}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && model.zone && r.zone !== model.zone ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
+                  <td className="rmp-time">{rmpTimeCell(r, d.date, bothTags, model.zone).map((p, i) => (p.tz ? <span key={i} className="rmp-tz">{p.text}</span> : <span key={i}>{p.text}</span>))}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>
+              {/* In the table's foot, so it prints with the day's last rows, never alone on a page (Panel FT3 R1, Astra). */}
+              {rows.some(r => r.auto) && <tfoot><tr><td colSpan={4} className="rmp-sub">Grey rows are planning assumptions (⚙) added by RMP; confirm on the day.</td></tr></tfoot>}
             </table>
-            {rows.some(r => r.auto) && <p className="rmp-sub">Grey rows are planning assumptions (⚙) added by RMP; confirm on the day.</p>}
           </section>
         )
       })}
@@ -369,13 +417,23 @@ export default function PrintPlanPage() {
           <tbody>{reservations.map(r => {
             const acc = r.accommodation_id != null
             const inDate = acc ? `${fmtDate(dayDate(r.accommodation_start_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_in || ''}`
-              : fmtWhen(r.reservation_time)
-            const outDate = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
+              : `${fmtWhen(r.reservation_time)}`
+            const outDate0 = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
               : fmtWhen(r.reservation_end_time)
+            // Each end in its written zone, as the calendar exports it (field test 5 B2; Panel FT3 R10, Sol).
+            // The zone the daily sheets resolved for each end (written, else its travelers' zone that day), so the
+            // appendix and the day page agree (P5 R3, Astra).
+            const res = bookingZoneById.get(Number(r.id))
+            const bz0 = acc ? [] : rmpBookingZones(r.title, r.location)
+            const bz = acc ? [] : [res?.start ?? bz0[0], res?.end ?? bz0[bz0.length - 1] ?? res?.start].filter((z): z is string => !!z)
+            // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
+            const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))
+            const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
+            const outDate = `${outDate0}${res?.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
             return (
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
-                <td>{inDate}</td><td>{outDate}</td>
+                <td>{inDate}{zAt(bz[0], r.reservation_time)}</td><td>{outDate}</td>
                 <td>{r.accommodation_name || r.location || r.place_name}</td>
                 <td>{r.confirmation_number}</td>
                 <td>{who(r.travelers)}</td>

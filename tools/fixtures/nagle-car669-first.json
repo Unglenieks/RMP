@@ -1,0 +1,1454 @@
+{
+"members": [
+{
+"id": 7,
+"username": "Crew chief",
+"is_guest": false
+},
+{
+"id": 9,
+"username": "Crew 2",
+"is_guest": true
+},
+{
+"id": 10,
+"username": "Crew 3",
+"is_guest": true
+},
+{
+"id": 11,
+"username": "Driver",
+"is_guest": true
+},
+{
+"id": 12,
+"username": "Co-driver",
+"is_guest": true
+},
+{
+"id": 1,
+"username": "Agent",
+"is_guest": false
+}
+],
+"places": [
+{
+"id": 22,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+{
+"id": 23,
+"name": "Sawyer International Airport (MQT)",
+"lat": 46.3536,
+"lng": -87.3954,
+"category_name": null
+},
+{
+"id": 24,
+"name": "Client race shop · Boise",
+"lat": 43.6005,
+"lng": -116.2905,
+"category_name": null
+},
+{
+"id": 25,
+"name": "Fuel · I-84 exit 304, Baker City",
+"lat": 44.7766,
+"lng": -117.8105,
+"category_name": "Fuel"
+},
+{
+"id": 26,
+"name": "Fuel and food · Biggs Junction",
+"lat": 45.6683,
+"lng": -120.8339,
+"category_name": "Fuel"
+},
+{
+"id": 27,
+"name": "Portland International Airport (PDX)",
+"lat": 45.5871,
+"lng": -122.5928,
+"category_name": null
+},
+{
+"id": 28,
+"name": "Best Western Oak Meadows Inn",
+"lat": 45.8522,
+"lng": -122.8302,
+"category_name": "Lodging"
+},
+{
+"id": 29,
+"name": "Registration · Starbucks Gable Rd",
+"lat": 45.8487,
+"lng": -122.8307,
+"category_name": "Rally HQ"
+},
+{
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": "Service park"
+},
+{
+"id": 31,
+"name": "Parc exposé · Plaza Square",
+"lat": 45.864,
+"lng": -122.7976,
+"category_name": "Parc exposé/fermé"
+},
+{
+"id": 32,
+"name": "TC0 MTC Out · S 1st St",
+"lat": 45.8632,
+"lng": -122.798,
+"category_name": "Parc exposé/fermé"
+},
+{
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": "Stage/recce"
+},
+{
+"id": 34,
+"name": "TC4A MTC In · Parc fermé, McCormick Park",
+"lat": 45.8521,
+"lng": -122.816,
+"category_name": "Parc exposé/fermé"
+},
+{
+"id": 35,
+"name": "Chevron · Columbia River Hwy",
+"lat": 45.8503,
+"lng": -122.8305,
+"category_name": "Fuel"
+},
+{
+"id": 36,
+"name": "NAPA Auto Parts · St Helens",
+"lat": 45.8589,
+"lng": -122.818,
+"category_name": "Parts"
+},
+{
+"id": 37,
+"name": "O'Reilly Auto Parts · St Helens",
+"lat": 45.8552,
+"lng": -122.8259,
+"category_name": "Parts"
+},
+{
+"id": 38,
+"name": "Les Schwab Tire Center · St Helens",
+"lat": 45.8434,
+"lng": -122.8357,
+"category_name": "Tires"
+},
+{
+"id": 39,
+"name": "Safeway · Gable Rd",
+"lat": 45.8497,
+"lng": -122.8323,
+"category_name": "Grocery"
+},
+{
+"id": 40,
+"name": "Fred Meyer · Scappoose",
+"lat": 45.7426,
+"lng": -122.8786,
+"category_name": "Grocery"
+},
+{
+"id": 41,
+"name": "Legacy Emanuel Medical Center (Level 1 trauma)",
+"lat": 45.5439,
+"lng": -122.67,
+"category_name": "Medical"
+},
+{
+"id": 42,
+"name": "PeaceHealth St. John (Level 3 trauma)",
+"lat": 46.146,
+"lng": -122.934,
+"category_name": "Medical"
+}
+],
+"accommodations": [],
+"reservations": [],
+"days": [
+{
+"id": 6,
+"day_number": 1,
+"date": "2026-11-05",
+"notes_items": [
+{
+"id": 5,
+"text": "Pre-event call, all team (20:30 ET / 18:30 MT / 17:30 PT): Bulletins 1–3, tech slot 11:00, parc load-in 07:00 Sunday, who meets whom Friday",
+"time": "20:30",
+"rmp_people": "[7,9,10,11,12]"
+}
+],
+"assignments": [
+{
+"id": 50,
+"assignment_time": "16:30",
+"assignment_end_time": null,
+"place_id": 22,
+"place": {
+"id": 22,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+"notes": "Pack tool cases and spares tubs for checked bags: weigh each under 50 lb, fuel jugs stay behind (they go on the client trailer)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 51,
+"assignment_time": "17:30",
+"assignment_end_time": null,
+"place_id": 24,
+"place": {
+"id": 24,
+"name": "Client race shop · Boise",
+"lat": 43.6005,
+"lng": -116.2905,
+"category_name": null
+},
+"notes": "Load car 669 on the trailer, strap four corners, spare wheels and tire rack, two empty 5-gal jugs, canopy",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+]
+},
+{
+"id": 7,
+"day_number": 2,
+"date": "2026-11-06",
+"notes_items": [
+{
+"id": 6,
+"text": "Saturday brief at the hotel: recce plan (two passes), service setup, tech at 11:00",
+"time": "19:30",
+"rmp_people": "[7,9,10,11,12]"
+}
+],
+"assignments": [
+{
+"id": 52,
+"assignment_time": "05:00",
+"assignment_end_time": null,
+"place_id": 23,
+"place": {
+"id": 23,
+"name": "Sawyer International Airport (MQT)",
+"lat": 46.3536,
+"lng": -87.3954,
+"category_name": null
+},
+"notes": "At MQT for DL 4150 06:00 (check two tool cases at the counter)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 53,
+"assignment_time": "06:00",
+"assignment_end_time": null,
+"place_id": 24,
+"place": {
+"id": 24,
+"name": "Client race shop · Boise",
+"lat": 43.6005,
+"lng": -116.2905,
+"category_name": null
+},
+"notes": "Tow out of Boise: I-84 west, 470 mi to St Helens; clocks go back an hour at the Oregon line",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 54,
+"assignment_time": "07:00",
+"assignment_end_time": null,
+"place_id": 25,
+"place": {
+"id": 25,
+"name": "Fuel · I-84 exit 304, Baker City",
+"lat": 44.7766,
+"lng": -117.8105,
+"category_name": null
+},
+"notes": "Fuel the F-250, check straps and trailer tire temps",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 55,
+"assignment_time": "10:20",
+"assignment_end_time": null,
+"place_id": 26,
+"place": {
+"id": 26,
+"name": "Fuel and food · Biggs Junction",
+"lat": 45.6683,
+"lng": -120.8339,
+"category_name": null
+},
+"notes": "Fuel and early lunch, straps check before the Gorge",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 56,
+"assignment_time": "10:30",
+"assignment_end_time": null,
+"place_id": 27,
+"place": {
+"id": 27,
+"name": "Portland International Airport (PDX)",
+"lat": 45.5871,
+"lng": -122.5928,
+"category_name": null
+},
+"notes": "Land PDX (DL 2387 10:05), bags, pick up the rental pickup",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 57,
+"assignment_time": "11:30",
+"assignment_end_time": null,
+"place_id": 40,
+"place": {
+"id": 40,
+"name": "Fred Meyer · Scappoose",
+"lat": 45.7426,
+"lng": -122.8786,
+"category_name": null
+},
+"notes": "Water, ice, coolers, shop towels, zip ties, brake cleaner",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 58,
+"assignment_time": "13:45",
+"assignment_end_time": null,
+"place_id": 36,
+"place": {
+"id": 36,
+"name": "NAPA Auto Parts · St Helens",
+"lat": 45.8589,
+"lng": -122.818,
+"category_name": null
+},
+"notes": "Confirm stock: DOT 4 brake fluid, oil filter, fan belt for the B230; buy 2 qt 10W-40",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 59,
+"assignment_time": "14:00",
+"assignment_end_time": null,
+"place_id": 28,
+"place": {
+"id": 28,
+"name": "Best Western Oak Meadows Inn",
+"lat": 45.8522,
+"lng": -122.8302,
+"category_name": null
+},
+"notes": "Client rig arrives; park the trailer along the back fence",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 60,
+"assignment_time": "16:00",
+"assignment_end_time": null,
+"place_id": 28,
+"place": {
+"id": 28,
+"name": "Best Western Oak Meadows Inn",
+"lat": 45.8522,
+"lng": -122.8302,
+"category_name": null
+},
+"notes": "Walk-around with the drivers: car off the trailer, warm-up, leaks, lights, wheel nuts torqued 63 ft-lb",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+]
+},
+{
+"id": 8,
+"day_number": 3,
+"date": "2026-11-07",
+"notes_items": [
+{
+"id": 7,
+"text": "Start order published on Sportity: confirm car 669 position and work out our due times",
+"time": "19:00",
+"rmp_people": "[7,11]"
+}
+],
+"assignments": [
+{
+"id": 61,
+"assignment_time": "07:30",
+"assignment_end_time": null,
+"place_id": 28,
+"place": {
+"id": 28,
+"name": "Best Western Oak Meadows Inn",
+"lat": 45.8522,
+"lng": -122.8302,
+"category_name": null
+},
+"notes": "Hitch up; car stays on the trailer to service",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 62,
+"assignment_time": "07:45",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Service area opens 08:00 for move-in: unload car, unhitch, F-250 freed for recce",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 63,
+"assignment_time": "08:00",
+"assignment_end_time": "10:00",
+"place_id": 29,
+"place": {
+"id": 29,
+"name": "Registration · Starbucks Gable Rd",
+"lat": 45.8487,
+"lng": -122.8307,
+"category_name": null
+},
+"notes": "Competitor and service crew check-in/registration 08:00–10:00 (recce decal; check in in the F-250)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 64,
+"assignment_time": "08:00",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Set up the space: tarps under the car, canopy, extinguisher at the fuel station, jugs labelled 669",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 65,
+"assignment_time": "08:00",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Crew 3 arrives from Vancouver WA (52 mi), parks in crew parking",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 66,
+"assignment_time": "08:30",
+"assignment_end_time": "10:45",
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "Recce Nehalem Divide Reverse, two passes, 30 mph, stage direction only (open 08:00–16:00)",
+"route_excluded": true,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 67,
+"assignment_time": "09:00",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Pre-event service while drivers recce: nuts and bolts check, fluids, brake bleed, skid plate, belts, harness dates",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 68,
+"assignment_time": "11:00",
+"assignment_end_time": "12:00",
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Scrutineering at our space, car 669 in the 11:00–12:00 group (reg order 2); both drivers with helmets, HANS and licences",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 69,
+"assignment_time": "12:30",
+"assignment_end_time": null,
+"place_id": 35,
+"place": {
+"id": 35,
+"name": "Chevron · Columbia River Hwy",
+"lat": 45.8503,
+"lng": -122.8305,
+"category_name": null
+},
+"notes": "Fill two 5-gal jugs with 91 premium for RZ 1",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 70,
+"assignment_time": "13:00",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Afternoon: gravel tires on, pressures set cold, spares wheel stack ready, car covered by 16:00",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+}
+]
+}
+]
+},
+{
+"id": 9,
+"day_number": 4,
+"date": "2026-11-08",
+"notes_items": [
+{
+"id": 8,
+"text": "Provisional results posted on Sportity",
+"time": "17:45",
+"rmp_people": "[7,11,12]"
+}
+],
+"assignments": [
+{
+"id": 71,
+"assignment_time": "07:00",
+"assignment_end_time": null,
+"place_id": 31,
+"place": {
+"id": 31,
+"name": "Parc exposé · Plaza Square",
+"lat": 45.864,
+"lng": -122.7976,
+"category_name": null
+},
+"notes": "Parc exposé load-in opens: drive car 669 from service to Plaza Square",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 72,
+"assignment_time": "07:30",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Crew at service: compressor, jacks, wheels, fuel jugs and extinguisher staged",
+"route_excluded": true,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 73,
+"assignment_time": "08:00",
+"assignment_end_time": null,
+"place_id": 31,
+"place": {
+"id": 31,
+"name": "Parc exposé · Plaza Square",
+"lat": 45.864,
+"lng": -122.7976,
+"category_name": null
+},
+"notes": "Check in at parc exposé by 08:00",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 74,
+"assignment_time": "08:30",
+"assignment_end_time": null,
+"place_id": 31,
+"place": {
+"id": 31,
+"name": "Parc exposé · Plaza Square",
+"lat": 45.864,
+"lng": -122.7976,
+"category_name": null
+},
+"notes": "Drivers' meeting",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 75,
+"assignment_time": "09:13",
+"assignment_end_time": null,
+"place_id": 32,
+"place": {
+"id": 32,
+"name": "TC0 MTC Out · S 1st St",
+"lat": 45.8632,
+"lng": -122.798,
+"category_name": null
+},
+"notes": "TC0 MTC Out · Parc exposé (first car)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 76,
+"assignment_time": "10:03",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "TC1 · SS1 Nehalem Divide Reverse I ATC (transit 25.40 mi)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 77,
+"assignment_time": "10:06",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "SS1 Nehalem Divide Reverse I · 9.68 mi",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 78,
+"assignment_time": "11:35",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "TC2 · SS2 Nehalem Divide Reverse II ATC (transit 11.34 mi)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 79,
+"assignment_time": "11:38",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "SS2 Nehalem Divide Reverse II · 9.68 mi",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 80,
+"assignment_time": "12:15",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Service ready: car-in board up, tire pressures on the board, fuel funnel and extinguisher by the jugs",
+"route_excluded": true,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 81,
+"assignment_time": "12:52",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "TC2A Regroup In · Service park (transit 33.10 mi)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 82,
+"assignment_time": "13:02",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "TC2B Regroup Out / Service In · 45 min service, refuel RZ 1",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 83,
+"assignment_time": "13:47",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "TC2C Service Out",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 84,
+"assignment_time": "14:37",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "TC3 · SS3 Nehalem Divide Reverse III ATC (transit 24.26 mi)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 85,
+"assignment_time": "14:40",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "SS3 Nehalem Divide Reverse III · 9.68 mi",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 86,
+"assignment_time": "16:09",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "TC4 · SS4 Nehalem Divide Reverse IV ATC (transit 11.34 mi)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 87,
+"assignment_time": "16:12",
+"assignment_end_time": null,
+"place_id": 33,
+"place": {
+"id": 33,
+"name": "Nehalem Divide Reverse (SS1–SS4)",
+"lat": 45.90589,
+"lng": -123.12445,
+"category_name": null
+},
+"notes": "SS4 Nehalem Divide Reverse IV · 9.68 mi",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 88,
+"assignment_time": "17:26",
+"assignment_end_time": null,
+"place_id": 34,
+"place": {
+"id": 34,
+"name": "TC4A MTC In · Parc fermé, McCormick Park",
+"lat": 45.8521,
+"lng": -122.816,
+"category_name": null
+},
+"notes": "TC4A MTC In · Parc fermé (transit 33.17 mi; early check-in allowed)",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 89,
+"assignment_time": "18:15",
+"assignment_end_time": null,
+"place_id": 34,
+"place": {
+"id": 34,
+"name": "TC4A MTC In · Parc fermé, McCormick Park",
+"lat": 45.8521,
+"lng": -122.816,
+"category_name": null
+},
+"notes": "Final results; podium at McCormick Park Pavilion after finals; car released from parc fermé",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 90,
+"assignment_time": "18:45",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Pack down: car on trailer, space swept and tarps up (150 USD fine if left dirty); out by 20:00",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 91,
+"assignment_time": "19:45",
+"assignment_end_time": null,
+"place_id": 30,
+"place": {
+"id": 30,
+"name": "Service park · St Helens Recreation Center",
+"lat": 45.8505,
+"lng": -122.81,
+"category_name": null
+},
+"notes": "Crew 3 heads home to Vancouver WA",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 92,
+"assignment_time": "03:15",
+"assignment_end_time": null,
+"place_id": 28,
+"place": {
+"id": 28,
+"name": "Best Western Oak Meadows Inn",
+"lat": 45.8522,
+"lng": -122.8302,
+"category_name": null
+},
+"notes": "Leave for PDX (key cards in the express box), 6:00 flight",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+}
+]
+},
+{
+"id": 10,
+"day_number": 5,
+"date": "2026-11-09",
+"notes_items": [],
+"assignments": [
+{
+"id": 93,
+"assignment_time": "04:00",
+"assignment_end_time": null,
+"place_id": 27,
+"place": {
+"id": 27,
+"name": "Portland International Airport (PDX)",
+"lat": 45.5871,
+"lng": -122.5928,
+"category_name": null
+},
+"notes": "Return the rental pickup, fuel full; check two tool cases for DL 1712 06:00",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 94,
+"assignment_time": "07:00",
+"assignment_end_time": null,
+"place_id": 28,
+"place": {
+"id": 28,
+"name": "Best Western Oak Meadows Inn",
+"lat": 45.8522,
+"lng": -122.8302,
+"category_name": null
+},
+"notes": "Tow home to Boise: check straps after 10 miles; clocks go forward at the Idaho side",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 95,
+"assignment_time": "09:45",
+"assignment_end_time": null,
+"place_id": 26,
+"place": {
+"id": 26,
+"name": "Fuel and food · Biggs Junction",
+"lat": 45.6683,
+"lng": -120.8339,
+"category_name": null
+},
+"notes": "Fuel and coffee",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 96,
+"assignment_time": "13:05",
+"assignment_end_time": null,
+"place_id": 25,
+"place": {
+"id": 25,
+"name": "Fuel · I-84 exit 304, Baker City",
+"lat": 44.7766,
+"lng": -117.8105,
+"category_name": null
+},
+"notes": "Fuel and lunch",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 97,
+"assignment_time": "16:00",
+"assignment_end_time": null,
+"place_id": 22,
+"place": {
+"id": 22,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+"notes": "Back at the shop (DL 3911 lands MQT 15:30 ET): unpack, wash tool cases, damage list to the chief",
+"route_excluded": true,
+"participants": [
+{
+"user_id": 7
+},
+{
+"user_id": 9
+}
+]
+},
+{
+"id": 98,
+"assignment_time": "16:45",
+"assignment_end_time": null,
+"place_id": 24,
+"place": {
+"id": 24,
+"name": "Client race shop · Boise",
+"lat": 43.6005,
+"lng": -116.2905,
+"category_name": null
+},
+"notes": "Home in Boise: car off, wash underside, post-event checklist",
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+]
+}
+]
+}

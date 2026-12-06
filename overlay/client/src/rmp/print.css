@@ -51,6 +51,8 @@
 .rmp-print button.rmp-secondary { background:#e2e8f0; color:#0b1220; }
 .rmp-print button:disabled { opacity:0.45; cursor:default; }
 .rmp-print code { font-size:11px; background:#f2f5f9; padding:0 3px; border-radius:3px; }
+/* Dark screens: the syntax examples on the Fuel page keep their contrast (field test 5 F12; P5 R1, Astra). */
+@media screen { .dark .rmp-print code, html.dark .rmp-print code, [data-theme="dark"] .rmp-print code { background:#1e293b; color:#e2e8f0; } }
 @page { size: letter; margin: 0.45in; }
 @media print {
   .no-print { display:none !important; }
@@ -93,3 +95,7 @@ body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
   background:#161f2f !important; color:#e5e9f0 !important; border-color:#2a3446; color-scheme:dark; } }
 @media screen { :root.dark .rmp-fuelpage .rmp-table tr.rmp-fuelstop td { background:#1d2a40; color:#e5e9f0; } }
 .rmp-tz { font-size:9px; font-weight:800; letter-spacing:0.04em; border:1px solid currentColor; border-radius:3px; padding:0 2px; margin-left:3px; }
+
+/* The assumptions legend prints once, after the day's last row and on its page (not repeated as a table footer). */
+.rmp-print .rmp-schedule tfoot { display: table-row-group; break-before: avoid; page-break-before: avoid; }
+.rmp-print .rmp-schedule tfoot td { border: 0; padding-top: 4px; }

@@ -1,0 +1,62 @@
+diff --git a/server/src/nest/weather/weather.impl.ts b/server/src/nest/weather/weather.impl.ts
+index 3943224..7255e15 100644
+--- a/server/src/nest/weather/weather.impl.ts
++++ b/server/src/nest/weather/weather.impl.ts
+@@ -1,4 +1,5 @@
+ import { readCappedJson } from '../../utils/cappedFetch';
++import { resolveTimeZone } from '../common/timezoneService'; // RMP
+ 
+ // Open-Meteo sits on the request path as a third party: without a deadline a hung
+ // connection holds the caller until the socket gives up on its own. Every other
+@@ -85,6 +86,8 @@ export interface HourlyEntry {
+ }
+ 
+ interface OpenMeteoForecast {
++  /** RMP: the offset Open-Meteo wrote this response's local times with (rmpSunClock). */
++  utc_offset_seconds?: number;
+   error?: boolean;
+   reason?: string;
+   current?: { temperature_2m: number; weathercode: number };
+@@ -622,8 +625,8 @@ async function detailedFromArchive(
+ 
+   let sunrise: string | null = null,
+     sunset: string | null = null;
+-  if (daily.sunrise?.[idx]) sunrise = daily.sunrise[idx].split('T')[1]?.slice(0, 5);
+-  if (daily.sunset?.[idx]) sunset = daily.sunset[idx].split('T')[1]?.slice(0, 5);
++  if (daily.sunrise?.[idx]) sunrise = rmpSunClock(daily.sunrise[idx], data.utc_offset_seconds, lat, lng) ?? daily.sunrise[idx].split('T')[1]?.slice(0, 5);
++  if (daily.sunset?.[idx]) sunset = rmpSunClock(daily.sunset[idx], data.utc_offset_seconds, lat, lng) ?? daily.sunset[idx].split('T')[1]?.slice(0, 5);
+ 
+   return {
+     type,
+@@ -772,8 +775,8 @@ async function _getDetailedWeatherImpl(lat: string, lng: string, date: string, l
+     temp_min: Math.round(daily.temperature_2m_min[dayIdx]),
+     main: WMO_MAP[code] || 'Clouds',
+     description: descriptions[code] || '',
+-    sunrise: formatTime(daily.sunrise![dayIdx]),
+-    sunset: formatTime(daily.sunset![dayIdx]),
++    sunrise: rmpSunClock(daily.sunrise![dayIdx], data.utc_offset_seconds, lat, lng) ?? formatTime(daily.sunrise![dayIdx]),
++    sunset: rmpSunClock(daily.sunset![dayIdx], data.utc_offset_seconds, lat, lng) ?? formatTime(daily.sunset![dayIdx]),
+     precipitation_sum: daily.precipitation_sum![dayIdx] || 0,
+     precipitation_probability_max: daily.precipitation_probability_max![dayIdx] || 0,
+     wind_max: Math.round(daily.windspeed_10m_max![dayIdx] || 0),
+@@ -817,3 +820,20 @@ export class ApiError extends Error {
+     this.status = status;
+   }
+ }
++
++/**
++ * RMP: sunrise/sunset on the clock of the place on that date. With timezone=auto Open-Meteo writes every time of a
++ * request with the offset that applies NOW, so a date before a clock change came back an hour off (field test 4,
++ * B4: Saturday 31 Oct, still EDT, showed 06:23 / 16:23 in December). The instant is the local time minus the
++ * offset it was written with; it is then shown in the place's zone on its own date.
++ */
++function rmpSunClock(local: string | null | undefined, offsetSec: unknown, lat: string, lng: string): string | null {
++  if (!local || typeof offsetSec !== 'number') return null;
++  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(local);
++  const zone = resolveTimeZone(Number(lat), Number(lng));
++  if (!m || !zone) return null;
++  const utc = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - offsetSec * 1000;
++  try {
++    return new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(utc));
++  } catch { return null; }
++}

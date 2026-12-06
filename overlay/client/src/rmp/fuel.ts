@@ -321,3 +321,15 @@ export function crossCheck(kv: Record<string, string>, plan: Pick<FuelPlan, 'sta
 
 /** "17.3 gal (65.5 L)" */
 export const galL = (g?: number | null) => (g == null ? '' : `${(Math.round(g * 10) / 10).toFixed(1)} gal (${Math.round(g * L_PER_GAL * 10) / 10} L)`)
+
+/** Whether a plan is metric: its Car note says "Units: metric", or its Car and Fuel notes are written in litres and
+ *  km (a Canadian event: field test 4, F4). The Fuel table, printout and share page then lead with km and L. */
+export function rmpPlanMetric(carNote: string, fuelNote: string): boolean {
+  const u = /^\s*units?\s*:\s*(\w+)/im.exec(carNote)
+  if (u) return /^(metric|si|km|l)/i.test(u[1])
+  const metricKeys = (carNote.match(/\((l|km)\)|l\/100\s*km|\bkm\/l\b|^\s*[^:\n]*\b(litres?|liters?)\b[^:\n]*:/gim) || []).length
+  const imperialKeys = (carNote.match(/\((gal|mi|miles)\)|\bmpg\b/gi) || []).length
+  const kmLines = (fuelNote.match(/^\s*(stage|transit|ss|liaison)[^\n]*\d\s*km\b/gim) || []).length
+  const miLines = (fuelNote.match(/^\s*(stage|transit|ss|liaison)[^\n]*,\s*~?\s*[\d.]+\s*(mi|miles)?\s*$/gim) || []).length
+  return metricKeys + kmLines > imperialKeys + miLines
+}

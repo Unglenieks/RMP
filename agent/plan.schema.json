@@ -39,7 +39,14 @@
           "lat": { "type": "number" }, "lng": { "type": "number" },
           "address": { "type": "string" }, "phone": { "type": "string", "description": "Public business numbers only; personal numbers go on paper." },
           "hours": { "type": "string" }, "website": { "type": "string" }, "notes": { "type": "string" },
-          "source": { "$ref": "#/$defs/source" }
+          "source": { "$ref": "#/$defs/source" },
+          "track": { "type": "object", "additionalProperties": false,
+            "description": "A stage's own line on the map, drawn instead of a road route between its ends: the organiser's GPX/KML/GeoJSON (`file`, relative to the plan), a road line through start, via points and finish (`via`), or the points themselves.",
+            "properties": {
+              "file": { "type": "string" },
+              "via": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+              "points": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 3, "items": { "type": "number" } } },
+              "source": { "$ref": "#/$defs/source" } } }
         }
       }
     },

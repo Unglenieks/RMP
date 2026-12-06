@@ -1,0 +1,3354 @@
+{
+"members": [
+{
+"id": 8,
+"username": "Chief",
+"is_guest": false
+},
+{
+"id": 10,
+"username": "Crew A",
+"is_guest": true
+},
+{
+"id": 11,
+"username": "Crew B",
+"is_guest": true
+},
+{
+"id": 12,
+"username": "Crew C",
+"is_guest": true
+},
+{
+"id": 13,
+"username": "Driver",
+"is_guest": true
+},
+{
+"id": 14,
+"username": "Co-driver",
+"is_guest": true
+},
+{
+"id": 1,
+"username": "Admin",
+"is_guest": false
+}
+],
+"places": [
+{
+"id": 81,
+"name": "6e Rang track · SS14/16/18 (organiser KMZ)",
+"lat": 47.58711,
+"lng": -70.4628,
+"category_name": "Stage/recce"
+},
+{
+"id": 79,
+"name": "La Pax/St-Nicolas track · SS13/15/17 (organiser KMZ)",
+"lat": 47.61064,
+"lng": -70.32562,
+"category_name": "Stage/recce"
+},
+{
+"id": 77,
+"name": "La Malbaie track · SS1/2 (organiser KMZ)",
+"lat": 47.64635,
+"lng": -70.15914,
+"category_name": "Stage/recce"
+},
+{
+"id": 75,
+"name": "Clermont track · SS8/9 (organiser KMZ)",
+"lat": 47.69472,
+"lng": -70.2252,
+"category_name": "Stage/recce"
+},
+{
+"id": 74,
+"name": "Lac au Sable Sud track · SS7 (organiser KMZ)",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": "Stage/recce"
+},
+{
+"id": 72,
+"name": "Grand-Fonds track · SS3/6/10 (organiser KMZ)",
+"lat": 47.77461,
+"lng": -70.10439,
+"category_name": "Stage/recce"
+},
+{
+"id": 70,
+"name": "Lac Plongeon track · SS4/11 (organiser KMZ)",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": "Stage/recce"
+},
+{
+"id": 68,
+"name": "Bataram track · SS5/12 (organiser KMZ)",
+"lat": 47.90906,
+"lng": -70.04874,
+"category_name": "Stage/recce"
+},
+{
+"id": 34,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+{
+"id": 35,
+"name": "Sault Ste. Marie International Bridge",
+"lat": 46.5075,
+"lng": -84.3612,
+"category_name": null
+},
+{
+"id": 36,
+"name": "Fuel · Great Northern Rd, Sault Ste. Marie ON",
+"lat": 46.5368,
+"lng": -84.3189,
+"category_name": "Fuel"
+},
+{
+"id": 37,
+"name": "Comfort Inn · Kingsway, Sudbury",
+"lat": 46.5061,
+"lng": -80.9414,
+"category_name": "Lodging"
+},
+{
+"id": 38,
+"name": "Fuel · Mattawa (Hwy 17)",
+"lat": 46.3173,
+"lng": -78.7033,
+"category_name": "Fuel"
+},
+{
+"id": 39,
+"name": "Brookstreet Hotel · Kanata",
+"lat": 45.3433,
+"lng": -75.9183,
+"category_name": "Lodging"
+},
+{
+"id": 40,
+"name": "Fuel · Autoroute 40, Trois-Rivières",
+"lat": 46.3696,
+"lng": -72.5573,
+"category_name": "Fuel"
+},
+{
+"id": 41,
+"name": "Hôtel · Trois-Rivières (A-40)",
+"lat": 46.3727,
+"lng": -72.5551,
+"category_name": "Lodging"
+},
+{
+"id": 42,
+"name": "Baie-Saint-Paul (Route 138)",
+"lat": 47.4443,
+"lng": -70.5054,
+"category_name": "Food"
+},
+{
+"id": 43,
+"name": "Driver shop · Skowhegan ME",
+"lat": 44.7559,
+"lng": -69.6656,
+"category_name": null
+},
+{
+"id": 44,
+"name": "Jackman ME · border (Armstrong QC)",
+"lat": 45.6238,
+"lng": -70.254,
+"category_name": "Fuel"
+},
+{
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": "Rally HQ"
+},
+{
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": "Service park"
+},
+{
+"id": 47,
+"name": "Parc fermé · Mont Grand-Fonds",
+"lat": 47.77119,
+"lng": -70.10327,
+"category_name": "Parc exposé/fermé"
+},
+{
+"id": 48,
+"name": "Fairmont Le Manoir Richelieu",
+"lat": 47.6204,
+"lng": -70.1457,
+"category_name": "Lodging"
+},
+{
+"id": 49,
+"name": "Tech · École secondaire du Plateau",
+"lat": 47.6523,
+"lng": -70.1572,
+"category_name": "Tech"
+},
+{
+"id": 50,
+"name": "Domaine Le Riviera",
+"lat": 47.6623,
+"lng": -70.1577,
+"category_name": "Lodging"
+},
+{
+"id": 51,
+"name": "Shakedown · Construction Éclair quarry",
+"lat": 47.68385,
+"lng": -70.19837,
+"category_name": "Stage/recce"
+},
+{
+"id": 52,
+"name": "La Malbaie · SS1/2",
+"lat": 47.64634,
+"lng": -70.15914,
+"category_name": "Stage/recce"
+},
+{
+"id": 53,
+"name": "Grand-Fonds · SS3/6/10",
+"lat": 47.77461,
+"lng": -70.10439,
+"category_name": "Stage/recce"
+},
+{
+"id": 54,
+"name": "Lac Plongeon · SS4/11",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": "Stage/recce"
+},
+{
+"id": 55,
+"name": "Bataram · SS5/12",
+"lat": 47.90906,
+"lng": -70.04874,
+"category_name": "Stage/recce"
+},
+{
+"id": 56,
+"name": "Bataram refuel (TC5 / TC12)",
+"lat": 47.9099,
+"lng": -70.05015,
+"category_name": "Fuel"
+},
+{
+"id": 57,
+"name": "Lac au Sable Sud · SS7",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": "Stage/recce"
+},
+{
+"id": 58,
+"name": "Clermont · SS8/9",
+"lat": 47.69472,
+"lng": -70.2252,
+"category_name": "Stage/recce"
+},
+{
+"id": 59,
+"name": "La Pax/St-Nicolas · SS13/15/17",
+"lat": 47.61064,
+"lng": -70.32562,
+"category_name": "Stage/recce"
+},
+{
+"id": 60,
+"name": "6e Rang · SS14/16/18",
+"lat": 47.58711,
+"lng": -70.4628,
+"category_name": "Stage/recce"
+},
+{
+"id": 61,
+"name": "Ste-Christine refuel (TC13 / TC17)",
+"lat": 47.6016,
+"lng": -70.3117,
+"category_name": "Fuel"
+},
+{
+"id": 62,
+"name": "Petro-Canada · Boul. de Comporté",
+"lat": 47.6595,
+"lng": -70.1555,
+"category_name": "Fuel"
+},
+{
+"id": 63,
+"name": "Ultramar · Clermont",
+"lat": 47.6917,
+"lng": -70.2272,
+"category_name": "Fuel"
+},
+{
+"id": 64,
+"name": "Canadian Tire · La Malbaie",
+"lat": 47.6455,
+"lng": -70.1502,
+"category_name": "Parts"
+},
+{
+"id": 65,
+"name": "Metro · La Malbaie",
+"lat": 47.6433,
+"lng": -70.1505,
+"category_name": "Grocery"
+},
+{
+"id": 66,
+"name": "Hôpital de La Malbaie",
+"lat": 47.6561,
+"lng": -70.1517,
+"category_name": "Medical"
+}
+],
+"accommodations": [
+{
+"id": 1,
+"place_id": 50,
+"place_name": "Domaine Le Riviera",
+"start_day_id": 12,
+"end_day_id": 16,
+"check_in": "16:00",
+"check_out": "11:00"
+},
+{
+"id": 2,
+"place_id": 48,
+"place_name": "Fairmont Le Manoir Richelieu",
+"start_day_id": 12,
+"end_day_id": 16,
+"check_in": "16:00",
+"check_out": "12:00"
+},
+{
+"id": 3,
+"place_id": 37,
+"place_name": "Comfort Inn · Kingsway, Sudbury",
+"start_day_id": 10,
+"end_day_id": 11,
+"check_in": "15:00",
+"check_out": "11:00"
+},
+{
+"id": 4,
+"place_id": 39,
+"place_name": "Brookstreet Hotel · Kanata",
+"start_day_id": 11,
+"end_day_id": 12,
+"check_in": "15:00",
+"check_out": "11:00"
+},
+{
+"id": 5,
+"place_id": 41,
+"place_name": "Hôtel · Trois-Rivières (A-40)",
+"start_day_id": 16,
+"end_day_id": 17,
+"check_in": "15:00",
+"check_out": "11:00"
+},
+{
+"id": 6,
+"place_id": 37,
+"place_name": "Comfort Inn · Kingsway, Sudbury",
+"start_day_id": 17,
+"end_day_id": 18,
+"check_in": "15:00",
+"check_out": "11:00"
+}
+],
+"reservations": [
+{
+"id": 1,
+"type": "hotel",
+"title": "Crew rooms · Domaine Le Riviera (2 rooms, 2 queens each)",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": 1,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 2,
+"type": "hotel",
+"title": "Drivers · Fairmont Le Manoir Richelieu (rally block)",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": 2,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 3,
+"type": "hotel",
+"title": "Tow night · Comfort Inn Sudbury",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": 3,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 4,
+"type": "hotel",
+"title": "Tow night · Brookstreet Hotel Kanata",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": 4,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 5,
+"type": "hotel",
+"title": "Return night · Hôtel Trois-Rivières (A-40)",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": 5,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 6,
+"type": "hotel",
+"title": "Return night · Comfort Inn Sudbury",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": 6,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 10,
+"type": "tour",
+"title": "Service crew registration and waivers (4 crew)",
+"reservation_time": null,
+"reservation_end_time": null,
+"accommodation_id": null,
+"day_id": null,
+"end_day_id": null,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 7,
+"type": "tour",
+"title": "Entry · Rallye de Charlevoix 2026, car 141 (CRC + ECRC + RSQ)",
+"reservation_time": "2026-10-29T18:00",
+"reservation_end_time": "2026-10-29T20:00",
+"accommodation_id": null,
+"day_id": 13,
+"end_day_id": 13,
+"travelers": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 9,
+"type": "parking",
+"title": "Service space · Mont Grand-Fonds, 10 × 15 m for truck and trailer",
+"reservation_time": "2026-10-30T06:30",
+"reservation_end_time": "2026-11-01T15:00",
+"accommodation_id": null,
+"day_id": 14,
+"end_day_id": 16,
+"travelers": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 8,
+"type": "tour",
+"title": "Shakedown · car 141",
+"reservation_time": "2026-10-30T16:00",
+"reservation_end_time": "2026-10-30T17:30",
+"accommodation_id": null,
+"day_id": 14,
+"end_day_id": 14,
+"travelers": [
+{
+"user_id": 10
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+}
+],
+"days": [
+{
+"id": 10,
+"day_number": 1,
+"date": "2026-10-26",
+"assignments": [
+{
+"id": 84,
+"assignment_time": "06:45",
+"assignment_end_time": null,
+"place_id": 34,
+"place": {
+"id": 34,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+"notes": "Hitch the service trailer; walk-around: lights, brakes, hubs, tyre pressures, chains, straps",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 85,
+"assignment_time": "07:15",
+"assignment_end_time": null,
+"place_id": 34,
+"place": {
+"id": 34,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+"notes": "Depart Marquette towing (M-28 east, I-75 north)",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 86,
+"assignment_time": "11:30",
+"assignment_end_time": "12:15",
+"place_id": 35,
+"place": {
+"id": 35,
+"name": "Sault Ste. Marie International Bridge",
+"lat": 46.5075,
+"lng": -84.3612,
+"category_name": null
+},
+"notes": "Cross into Canada: passports, trailer inventory (2 copies), empty fuel jugs, declare the spares",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 87,
+"assignment_time": "12:25",
+"assignment_end_time": "13:10",
+"place_id": 36,
+"place": {
+"id": 36,
+"name": "Fuel · Great Northern Rd, Sault Ste. Marie ON",
+"lat": 46.5368,
+"lng": -84.3189,
+"category_name": null
+},
+"notes": "Diesel, lunch, driver swap",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 88,
+"assignment_time": "19:00",
+"assignment_end_time": null,
+"place_id": 37,
+"place": {
+"id": 37,
+"name": "Comfort Inn · Kingsway, Sudbury",
+"lat": 46.5061,
+"lng": -80.9414,
+"category_name": null
+},
+"notes": "Arrive Sudbury, trailer in the back lot, hitch lock on",
+"order_index": 4,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 3,
+"text": "Border at Sault Ste. Marie: trailer inventory printed, fuel jugs empty.",
+"time": null,
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 5,
+"text": "Wake up",
+"time": "05:45",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 6,
+"text": "Breakfast at the shop: coffee and egg sandwiches",
+"time": "06:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 7,
+"text": "Bed",
+"time": "22:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 48,
+"text": "⚙ Check in: Comfort Inn · Kingsway, Sudbury",
+"time": "19:00",
+"rmp_people": null
+},
+{
+"id": 38,
+"text": "Dinner: walk to the restaurants on Kingsway, trailer stays locked",
+"time": "19:30",
+"rmp_people": "[8,10,11,12]"
+}
+]
+},
+{
+"id": 11,
+"day_number": 2,
+"date": "2026-10-27",
+"assignments": [
+{
+"id": 89,
+"assignment_time": "07:00",
+"assignment_end_time": null,
+"place_id": 37,
+"place": {
+"id": 37,
+"name": "Comfort Inn · Kingsway, Sudbury",
+"lat": 46.5061,
+"lng": -80.9414,
+"category_name": null
+},
+"notes": "Depart Sudbury towing, Hwy 17 east",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 90,
+"assignment_time": "10:25",
+"assignment_end_time": "10:55",
+"place_id": 38,
+"place": {
+"id": 38,
+"name": "Fuel · Mattawa (Hwy 17)",
+"lat": 46.3173,
+"lng": -78.7033,
+"category_name": null
+},
+"notes": "Diesel and driver swap; check hub temperatures by hand",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 91,
+"assignment_time": "16:30",
+"assignment_end_time": null,
+"place_id": 39,
+"place": {
+"id": 39,
+"name": "Brookstreet Hotel · Kanata",
+"lat": 45.3433,
+"lng": -75.9183,
+"category_name": null
+},
+"notes": "Arrive Kanata; retorque the trailer wheels after 900 km",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 8,
+"text": "Wake up",
+"time": "06:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 9,
+"text": "Breakfast at the hotel",
+"time": "06:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 10,
+"text": "Lunch on the road: Tim Hortons in Pembroke, trailer on the street side",
+"time": "12:15",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 11,
+"text": "Bed",
+"time": "21:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 49,
+"text": "⚙ Check out: Comfort Inn · Kingsway, Sudbury",
+"time": "06:45",
+"rmp_people": null
+},
+{
+"id": 50,
+"text": "⚙ Leave for Brookstreet Hotel · Kanata (289 min, 171 mi) · towing",
+"time": "11:31",
+"rmp_people": null
+},
+{
+"id": 51,
+"text": "⚙ Check in: Brookstreet Hotel · Kanata",
+"time": "16:30",
+"rmp_people": null
+},
+{
+"id": 39,
+"text": "Dinner in Kanata; trailer tyres checked cold before bed",
+"time": "18:30",
+"rmp_people": "[8,10,11,12]"
+}
+]
+},
+{
+"id": 12,
+"day_number": 3,
+"date": "2026-10-28",
+"assignments": [
+{
+"id": 92,
+"assignment_time": "05:30",
+"assignment_end_time": null,
+"place_id": 39,
+"place": {
+"id": 39,
+"name": "Brookstreet Hotel · Kanata",
+"lat": 45.3433,
+"lng": -75.9183,
+"category_name": null
+},
+"notes": "Depart Kanata towing (417, A-40 east)",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 94,
+"assignment_time": "05:45",
+"assignment_end_time": null,
+"place_id": 43,
+"place": {
+"id": 43,
+"name": "Driver shop · Skowhegan ME",
+"lat": 44.7559,
+"lng": -69.6656,
+"category_name": null
+},
+"notes": "Driver leaves Skowhegan with 141 on the open trailer (CODE north)",
+"order_index": 1,
+"route_excluded": true,
+"participants": [
+{
+"user_id": 13
+}
+]
+},
+{
+"id": 93,
+"assignment_time": "06:00",
+"assignment_end_time": null,
+"place_id": 39,
+"place": {
+"id": 39,
+"name": "Brookstreet Hotel · Kanata",
+"lat": 45.3433,
+"lng": -75.9183,
+"category_name": null
+},
+"notes": "Co-driver leaves Kanata in his own car for La Malbaie",
+"order_index": 2,
+"route_excluded": true,
+"participants": [
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 95,
+"assignment_time": "07:30",
+"assignment_end_time": "08:00",
+"place_id": 44,
+"place": {
+"id": 44,
+"name": "Jackman ME · border (Armstrong QC)",
+"lat": 45.6238,
+"lng": -70.254,
+"category_name": null
+},
+"notes": "Fuel in Jackman, then the Armstrong crossing",
+"order_index": 3,
+"route_excluded": true,
+"participants": [
+{
+"user_id": 13
+}
+]
+},
+{
+"id": 96,
+"assignment_time": "11:05",
+"assignment_end_time": "11:50",
+"place_id": 40,
+"place": {
+"id": 40,
+"name": "Fuel · Autoroute 40, Trois-Rivières",
+"lat": 46.3696,
+"lng": -72.5573,
+"category_name": null
+},
+"notes": "Diesel, lunch and driver swap",
+"order_index": 4,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 98,
+"assignment_time": "13:15",
+"assignment_end_time": null,
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "Pre-recce meeting at HQ, then recce part 1 until 16:30; recce documents from Josée Munger",
+"order_index": 5,
+"route_excluded": true,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 97,
+"assignment_time": "15:35",
+"assignment_end_time": "15:50",
+"place_id": 42,
+"place": {
+"id": 42,
+"name": "Baie-Saint-Paul (Route 138)",
+"lat": 47.4443,
+"lng": -70.5054,
+"category_name": null
+},
+"notes": "Short stop in Baie-Saint-Paul: brakes cool, check the hubs before the 138 climbs",
+"order_index": 6,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 167,
+"assignment_time": null,
+"assignment_end_time": null,
+"place_id": 48,
+"place": {
+"id": 48,
+"name": "Fairmont Le Manoir Richelieu",
+"lat": 47.6204,
+"lng": -70.1457,
+"category_name": null
+},
+"notes": null,
+"order_index": 7,
+"route_excluded": false,
+"participants": []
+},
+{
+"id": 99,
+"assignment_time": "16:50",
+"assignment_end_time": null,
+"place_id": 50,
+"place": {
+"id": 50,
+"name": "Domaine Le Riviera",
+"lat": 47.6623,
+"lng": -70.1577,
+"category_name": null
+},
+"notes": "Arrive Domaine Le Riviera; trailer on the side lot, unload tyre racks and tools",
+"order_index": 8,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 100,
+"assignment_time": "17:30",
+"assignment_end_time": null,
+"place_id": 50,
+"place": {
+"id": 50,
+"name": "Domaine Le Riviera",
+"lat": 47.6623,
+"lng": -70.1577,
+"category_name": null
+},
+"notes": "141 unloaded beside the trailer: nut-and-bolt walk-around under work lights, list for Thursday",
+"order_index": 9,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 12,
+"text": "Wake up",
+"time": "04:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 13,
+"text": "Breakfast bags from the hotel, coffee in the truck",
+"time": "05:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 14,
+"text": "Bed",
+"time": "23:30",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 52,
+"text": "⚙ Check out: Brookstreet Hotel · Kanata",
+"time": "05:15",
+"rmp_people": null
+},
+{
+"id": 53,
+"text": "⚙ Check in: Fairmont Le Manoir Richelieu",
+"time": "16:00",
+"rmp_people": null
+},
+{
+"id": 54,
+"text": "⚙ Check in: Domaine Le Riviera",
+"time": "16:50",
+"rmp_people": null
+},
+{
+"id": 40,
+"text": "Lunch for Driver and Co-driver before the recce meeting (Manoir café)",
+"time": "12:30",
+"rmp_people": "[13,14]"
+},
+{
+"id": 41,
+"text": "Dinner together at the Riviera restaurant: plan Thursday",
+"time": "19:30",
+"rmp_people": "[8,10,11,12,13,14]"
+}
+]
+},
+{
+"id": 13,
+"day_number": 4,
+"date": "2026-10-29",
+"assignments": [
+{
+"id": 101,
+"assignment_time": "08:30",
+"assignment_end_time": "12:00",
+"place_id": 50,
+"place": {
+"id": 50,
+"name": "Domaine Le Riviera",
+"lat": 47.6623,
+"lng": -70.1577,
+"category_name": null
+},
+"notes": "Pre-event service on 141 (Pre-event checklist); fit the RallySafe permanent kit and label the antenna wires",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 13
+}
+]
+},
+{
+"id": 102,
+"assignment_time": "10:00",
+"assignment_end_time": "10:45",
+"place_id": 64,
+"place": {
+"id": 64,
+"name": "Canadian Tire · La Malbaie",
+"lat": 47.6455,
+"lng": -70.1502,
+"category_name": null
+},
+"notes": "Canadian Tire: 5W-30 (6 L), brake cleaner, zip ties, a second tarp for service",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 103,
+"assignment_time": "11:00",
+"assignment_end_time": "11:45",
+"place_id": 65,
+"place": {
+"id": 65,
+"name": "Metro · La Malbaie",
+"lat": 47.6433,
+"lng": -70.1505,
+"category_name": null
+},
+"notes": "Metro: water (4 cases), electrolyte, sandwich food for Saturday and Sunday, coffee, ice",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 104,
+"assignment_time": "12:00",
+"assignment_end_time": "12:30",
+"place_id": 62,
+"place": {
+"id": 62,
+"name": "Petro-Canada · Boul. de Comporté",
+"lat": 47.6595,
+"lng": -70.1555,
+"category_name": null
+},
+"notes": "Fill four 20 L jugs with Ultra 94 and a 10 L can for the generator",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 105,
+"assignment_time": "13:30",
+"assignment_end_time": "17:00",
+"place_id": 56,
+"place": {
+"id": 56,
+"name": "Bataram refuel (TC5 / TC12)",
+"lat": 47.9099,
+"lng": -70.05015,
+"category_name": null
+},
+"notes": "Drive the refuel routes in the crew truck: service → Bataram refuel (59 km) and → Ste-Christine (34 km); time them and check phone signal",
+"order_index": 4,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 106,
+"assignment_time": "18:00",
+"assignment_end_time": "20:00",
+"place_id": 48,
+"place": {
+"id": 48,
+"name": "Fairmont Le Manoir Richelieu",
+"lat": 47.6204,
+"lng": -70.1457,
+"category_name": null
+},
+"notes": "Registration (mandatory) at the 5 à 7, Salle Malbaie A: RallySafe units, decals, paper waivers for every crew member",
+"order_index": 5,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 15,
+"text": "Wake up",
+"time": "07:00",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 16,
+"text": "Breakfast at the Riviera",
+"time": "07:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 17,
+"text": "Bed",
+"time": "22:00",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 42,
+"text": "Lunch at the trailer",
+"time": "12:30",
+"rmp_people": "[8,10,11,13]"
+},
+{
+"id": 43,
+"text": "Dinner at the Manoir after registration",
+"time": "20:15",
+"rmp_people": "[8,10,11,12,13,14]"
+}
+]
+},
+{
+"id": 14,
+"day_number": 5,
+"date": "2026-10-30",
+"assignments": [
+{
+"id": 107,
+"assignment_time": "06:30",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "HQ and service open: set up our space (canopy, tarp, tyre racks, refuel gear, whiteboard)",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 108,
+"assignment_time": "08:30",
+"assignment_end_time": "14:30",
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "Recce part 2 from HQ (2 passes per stage, 60 km/h on rally roads)",
+"order_index": 1,
+"route_excluded": true,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 109,
+"assignment_time": "10:00",
+"assignment_end_time": "11:15",
+"place_id": 49,
+"place": {
+"id": 49,
+"name": "Tech · École secondaire du Plateau",
+"lat": 47.6523,
+"lng": -70.1572,
+"category_name": null
+},
+"notes": "Tech, slot 10:20: 141 on Driver's trailer, logbook, RallySafe installed and on, helmets, HANS and suits in the car",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+}
+]
+},
+{
+"id": 110,
+"assignment_time": "16:00",
+"assignment_end_time": "17:30",
+"place_id": 51,
+"place": {
+"id": 51,
+"name": "Shakedown · Construction Éclair quarry",
+"lat": 47.68385,
+"lng": -70.19837,
+"category_name": null
+},
+"notes": "Shakedown: 3 runs, cold pressures logged after each",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 10
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 111,
+"assignment_time": "19:15",
+"assignment_end_time": null,
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "141 leaves HQ for the ceremonial start, reverse order one minute apart from 19:01, race suits on",
+"order_index": 4,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 112,
+"assignment_time": "19:30",
+"assignment_end_time": null,
+"place_id": 48,
+"place": {
+"id": 48,
+"name": "Fairmont Le Manoir Richelieu",
+"lat": 47.6204,
+"lng": -70.1457,
+"category_name": null
+},
+"notes": "Ceremonial start at the Manoir main entrance",
+"order_index": 5,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 113,
+"assignment_time": "21:00",
+"assignment_end_time": null,
+"place_id": 50,
+"place": {
+"id": 50,
+"name": "Domaine Le Riviera",
+"lat": 47.6623,
+"lng": -70.1577,
+"category_name": null
+},
+"notes": "Crew brief for Saturday: service jobs, tyre plan, refuel amounts, who drives to Bataram",
+"order_index": 6,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 4,
+"text": "Official start order on Sportity: write 141's Saturday time on the whiteboard",
+"time": "19:00",
+"rmp_people": "[8]"
+},
+{
+"id": 18,
+"text": "Wake up",
+"time": "05:15",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 19,
+"text": "Breakfast at the Riviera; coffee flasks filled for service",
+"time": "05:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 20,
+"text": "Dinner at service before the ceremonial start (hot food from the HQ chalet)",
+"time": "18:00",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 21,
+"text": "Leave the Manoir for the Riviera in the crew truck (11 min); the trailer stays at service",
+"time": "20:40",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 22,
+"text": "Bed",
+"time": "22:30",
+"rmp_people": "[8,10,11,12,13,14]"
+}
+]
+},
+{
+"id": 15,
+"day_number": 6,
+"date": "2026-10-31",
+"assignments": [
+{
+"id": 114,
+"assignment_time": "06:00",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Service and HQ open; generator on, tyre warmers out of the truck",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 115,
+"assignment_time": "06:15",
+"assignment_end_time": null,
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "General drivers' meeting at HQ (moved to 06:15)",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 116,
+"assignment_time": "07:48",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "MTC 0 · Leg A start at service; time cards handed out at the start",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 117,
+"assignment_time": "08:13",
+"assignment_end_time": null,
+"place_id": 52,
+"place": {
+"id": 52,
+"name": "La Malbaie · SS1/2",
+"lat": 47.64634,
+"lng": -70.15914,
+"category_name": null
+},
+"notes": "TC1 · SS1 La Malbaie 1, 2.00 km",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 118,
+"assignment_time": "09:05",
+"assignment_end_time": null,
+"place_id": 52,
+"place": {
+"id": 52,
+"name": "La Malbaie · SS1/2",
+"lat": 47.64634,
+"lng": -70.15914,
+"category_name": null
+},
+"notes": "TC2 · SS2 La Malbaie 2, 2.00 km",
+"order_index": 4,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 119,
+"assignment_time": "09:38",
+"assignment_end_time": "09:58",
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "TC2A–TC2B · Service 1, 20 min",
+"order_index": 5,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 122,
+"assignment_time": "10:05",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Refuel crew leave service for the Bataram refuel: three 20 L jugs, funnel, spill kit, fire extinguisher",
+"order_index": 6,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 120,
+"assignment_time": "10:08",
+"assignment_end_time": null,
+"place_id": 53,
+"place": {
+"id": 53,
+"name": "Grand-Fonds · SS3/6/10",
+"lat": 47.77461,
+"lng": -70.10439,
+"category_name": null
+},
+"notes": "TC3 · refuel at the TC3 zone, then SS3 Grand-Fonds 1, 10.02 km",
+"order_index": 7,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 121,
+"assignment_time": "10:31",
+"assignment_end_time": null,
+"place_id": 54,
+"place": {
+"id": 54,
+"name": "Lac Plongeon · SS4/11",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": null
+},
+"notes": "TC4 · SS4 Lac Plongeon 1, 24.32 km",
+"order_index": 8,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 123,
+"assignment_time": "11:53",
+"assignment_end_time": null,
+"place_id": 56,
+"place": {
+"id": 56,
+"name": "Bataram refuel (TC5 / TC12)",
+"lat": 47.9099,
+"lng": -70.05015,
+"category_name": null
+},
+"notes": "TC5 refuel: 141 takes the litres on the whiteboard; log them",
+"order_index": 9,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 124,
+"assignment_time": "11:58",
+"assignment_end_time": null,
+"place_id": 55,
+"place": {
+"id": 55,
+"name": "Bataram · SS5/12",
+"lat": 47.90906,
+"lng": -70.04874,
+"category_name": null
+},
+"notes": "TC5 · SS5 Bataram 1, 34.88 km",
+"order_index": 10,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 125,
+"assignment_time": "13:12",
+"assignment_end_time": "13:57",
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "TC5A–TC5B · Service 2, 45 min",
+"order_index": 11,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 126,
+"assignment_time": "14:05",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "TC5C · Leg B restart (regroup, re-seeded order)",
+"order_index": 12,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 127,
+"assignment_time": "14:15",
+"assignment_end_time": null,
+"place_id": 53,
+"place": {
+"id": 53,
+"name": "Grand-Fonds · SS3/6/10",
+"lat": 47.77461,
+"lng": -70.10439,
+"category_name": null
+},
+"notes": "TC6 · refuel at the TC6 zone, then SS6 Grand-Fonds 2, 10.02 km",
+"order_index": 13,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 128,
+"assignment_time": "14:38",
+"assignment_end_time": null,
+"place_id": 57,
+"place": {
+"id": 57,
+"name": "Lac au Sable Sud · SS7",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": null
+},
+"notes": "TC7 · SS7 Lac au Sable Sud 1, 15.52 km",
+"order_index": 14,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 129,
+"assignment_time": "15:12",
+"assignment_end_time": null,
+"place_id": 58,
+"place": {
+"id": 58,
+"name": "Clermont · SS8/9",
+"lat": 47.69472,
+"lng": -70.2252,
+"category_name": null
+},
+"notes": "TC8 · SS8 Clermont 1, 2.32 km",
+"order_index": 15,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 130,
+"assignment_time": "16:04",
+"assignment_end_time": null,
+"place_id": 58,
+"place": {
+"id": 58,
+"name": "Clermont · SS8/9",
+"lat": 47.69472,
+"lng": -70.2252,
+"category_name": null
+},
+"notes": "TC9 · SS9 Clermont 2, 2.32 km",
+"order_index": 16,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 131,
+"assignment_time": "16:37",
+"assignment_end_time": "17:22",
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "TC9A–TC9B · Service 3, 45 min; lights on for Leg C",
+"order_index": 17,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 134,
+"assignment_time": "17:30",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Refuel crew leave for the Bataram refuel again: headlamps, jugs refilled at service",
+"order_index": 18,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 132,
+"assignment_time": "17:31",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "TC9C · Leg C restart (regroup, re-seeded order)",
+"order_index": 19,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 133,
+"assignment_time": "17:41",
+"assignment_end_time": null,
+"place_id": 53,
+"place": {
+"id": 53,
+"name": "Grand-Fonds · SS3/6/10",
+"lat": 47.77461,
+"lng": -70.10439,
+"category_name": null
+},
+"notes": "TC10 · refuel at the TC10 zone, then SS10 Grand-Fonds 3, 10.02 km, after sunset",
+"order_index": 20,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 135,
+"assignment_time": "18:04",
+"assignment_end_time": null,
+"place_id": 54,
+"place": {
+"id": 54,
+"name": "Lac Plongeon · SS4/11",
+"lat": 47.84953,
+"lng": -70.10841,
+"category_name": null
+},
+"notes": "TC11 · SS11 Lac Plongeon 2, 24.32 km, dark",
+"order_index": 21,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 136,
+"assignment_time": "19:26",
+"assignment_end_time": null,
+"place_id": 56,
+"place": {
+"id": 56,
+"name": "Bataram refuel (TC5 / TC12)",
+"lat": 47.9099,
+"lng": -70.05015,
+"category_name": null
+},
+"notes": "TC12 refuel: enough for SS12 and Sunday's first transit",
+"order_index": 22,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 137,
+"assignment_time": "19:31",
+"assignment_end_time": null,
+"place_id": 55,
+"place": {
+"id": 55,
+"name": "Bataram · SS5/12",
+"lat": 47.90906,
+"lng": -70.04874,
+"category_name": null
+},
+"notes": "TC12 · SS12 Bataram 2, 34.88 km, dark",
+"order_index": 23,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 138,
+"assignment_time": "20:45",
+"assignment_end_time": "22:45",
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "TC12A · Service 4, 120 min (no TC12B: Bulletin 5)",
+"order_index": 24,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 139,
+"assignment_time": "22:45",
+"assignment_end_time": null,
+"place_id": 47,
+"place": {
+"id": 47,
+"name": "Parc fermé · Mont Grand-Fonds",
+"lat": 47.77119,
+"lng": -70.10327,
+"category_name": null
+},
+"notes": "MTC 1A · into parc fermé; a crew member with accreditation may drive the car in",
+"order_index": 25,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 23,
+"text": "Wake up",
+"time": "04:45",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 24,
+"text": "Breakfast at the Riviera; sandwiches for the refuel crew",
+"time": "05:00",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 25,
+"text": "Lunch at service before Service 2",
+"time": "12:45",
+"rmp_people": "[8,10]"
+},
+{
+"id": 26,
+"text": "Dinner at service while the car is on Leg C",
+"time": "18:15",
+"rmp_people": "[8,10]"
+},
+{
+"id": 27,
+"text": "Bed. Clocks go back an hour tonight: Sunday times are Eastern Standard",
+"time": "23:30",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 44,
+"text": "Refuel crew: lunch in the truck on the way back from Bataram",
+"time": "12:10",
+"rmp_people": "[11,12]"
+},
+{
+"id": 45,
+"text": "Drivers eat in Service 4: soup and sandwiches from the cooler",
+"time": "20:50",
+"rmp_people": "[13,14]"
+},
+{
+"id": 46,
+"text": "Refuel crew: dinner from the cooler at the Bataram refuel",
+"time": "18:45",
+"rmp_people": "[11,12]"
+}
+]
+},
+{
+"id": 16,
+"day_number": 7,
+"date": "2026-11-01",
+"assignments": [
+{
+"id": 140,
+"assignment_time": "06:00",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Service and HQ open; clocks went back an hour overnight: phones only, not the truck clock",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 141,
+"assignment_time": "06:20",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Refuel crew leave for Ste-Christine with three full jugs",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 142,
+"assignment_time": "07:14",
+"assignment_end_time": null,
+"place_id": 47,
+"place": {
+"id": 47,
+"name": "Parc fermé · Mont Grand-Fonds",
+"lat": 47.77119,
+"lng": -70.10327,
+"category_name": null
+},
+"notes": "MTC 1B · Leg D restart from parc fermé (re-seeded)",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 143,
+"assignment_time": "07:49",
+"assignment_end_time": null,
+"place_id": 61,
+"place": {
+"id": 61,
+"name": "Ste-Christine refuel (TC13 / TC17)",
+"lat": 47.6016,
+"lng": -70.3117,
+"category_name": null
+},
+"notes": "TC13 refuel: top up for SS13–SS16",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 144,
+"assignment_time": "07:54",
+"assignment_end_time": null,
+"place_id": 59,
+"place": {
+"id": 59,
+"name": "La Pax/St-Nicolas · SS13/15/17",
+"lat": 47.61064,
+"lng": -70.32562,
+"category_name": null
+},
+"notes": "TC13 · SS13 La Pax/St-Nicolas 1, 10.38 km",
+"order_index": 4,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 145,
+"assignment_time": "08:31",
+"assignment_end_time": null,
+"place_id": 60,
+"place": {
+"id": 60,
+"name": "6e Rang · SS14/16/18",
+"lat": 47.58711,
+"lng": -70.4628,
+"category_name": null
+},
+"notes": "TC14 · SS14 6e Rang 1, 4.26 km",
+"order_index": 5,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 146,
+"assignment_time": "08:56",
+"assignment_end_time": null,
+"place_id": 59,
+"place": {
+"id": 59,
+"name": "La Pax/St-Nicolas · SS13/15/17",
+"lat": 47.61064,
+"lng": -70.32562,
+"category_name": null
+},
+"notes": "TC15 · SS15 La Pax/St-Nicolas 2, 10.38 km",
+"order_index": 6,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 147,
+"assignment_time": "09:33",
+"assignment_end_time": null,
+"place_id": 60,
+"place": {
+"id": 60,
+"name": "6e Rang · SS14/16/18",
+"lat": 47.58711,
+"lng": -70.4628,
+"category_name": null
+},
+"notes": "TC16 · SS16 6e Rang 2, 4.26 km",
+"order_index": 7,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 148,
+"assignment_time": "09:58",
+"assignment_end_time": null,
+"place_id": 61,
+"place": {
+"id": 61,
+"name": "Ste-Christine refuel (TC13 / TC17)",
+"lat": 47.6016,
+"lng": -70.3117,
+"category_name": null
+},
+"notes": "TC17 refuel: enough to reach the finish plus reserve",
+"order_index": 8,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 149,
+"assignment_time": "10:03",
+"assignment_end_time": null,
+"place_id": 59,
+"place": {
+"id": 59,
+"name": "La Pax/St-Nicolas · SS13/15/17",
+"lat": 47.61064,
+"lng": -70.32562,
+"category_name": null
+},
+"notes": "TC17 · SS17 La Pax/St-Nicolas 3, 10.38 km (RSQ power stage)",
+"order_index": 9,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 150,
+"assignment_time": "10:40",
+"assignment_end_time": null,
+"place_id": 60,
+"place": {
+"id": 60,
+"name": "6e Rang · SS14/16/18",
+"lat": 47.58711,
+"lng": -70.4628,
+"category_name": null
+},
+"notes": "TC18 · SS18 6e Rang 3, 4.26 km",
+"order_index": 10,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 151,
+"assignment_time": "11:33",
+"assignment_end_time": null,
+"place_id": 47,
+"place": {
+"id": 47,
+"name": "Parc fermé · Mont Grand-Fonds",
+"lat": 47.77119,
+"lng": -70.10327,
+"category_name": null
+},
+"notes": "MTC 2 · Finish into parc fermé; RallySafe unit handed back there",
+"order_index": 11,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 152,
+"assignment_time": "11:45",
+"assignment_end_time": null,
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "Provisional results posted",
+"order_index": 12,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 153,
+"assignment_time": "12:30",
+"assignment_end_time": null,
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "Podium beside HQ: National and Regional 2WD and 4WD",
+"order_index": 13,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 154,
+"assignment_time": "14:00",
+"assignment_end_time": null,
+"place_id": 45,
+"place": {
+"id": 45,
+"name": "Rally HQ · Mont Grand-Fonds chalet",
+"lat": 47.7722,
+"lng": -70.1048,
+"category_name": null
+},
+"notes": "Final results; collect the logbook from the steward in exchange for the evaluation sheet",
+"order_index": 14,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 13
+}
+]
+},
+{
+"id": 155,
+"assignment_time": "14:15",
+"assignment_end_time": null,
+"place_id": 47,
+"place": {
+"id": 47,
+"name": "Parc fermé · Mont Grand-Fonds",
+"lat": 47.77119,
+"lng": -70.10327,
+"category_name": null
+},
+"notes": "141 released: onto Driver's trailer, strapped at four corners",
+"order_index": 15,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+},
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 156,
+"assignment_time": "14:45",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Driver tows 141 home to Skowhegan; Co-driver drives home to Kanata",
+"order_index": 16,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 13
+},
+{
+"user_id": 14
+}
+]
+},
+{
+"id": 157,
+"assignment_time": "15:00",
+"assignment_end_time": null,
+"place_id": 46,
+"place": {
+"id": 46,
+"name": "Service park · Mont Grand-Fonds",
+"lat": 47.77079,
+"lng": -70.10511,
+"category_name": null
+},
+"notes": "Service area clean (spill kit used, bags out), sign out, depart towing for Trois-Rivières",
+"order_index": 17,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 158,
+"assignment_time": "19:45",
+"assignment_end_time": null,
+"place_id": 41,
+"place": {
+"id": 41,
+"name": "Hôtel · Trois-Rivières (A-40)",
+"lat": 46.3727,
+"lng": -72.5551,
+"category_name": null
+},
+"notes": "Arrive Trois-Rivières; trailer by the light pole",
+"order_index": 18,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 28,
+"text": "Wake up",
+"time": "05:00",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 29,
+"text": "Breakfast at the Riviera, check out, trailer stays at service",
+"time": "05:15",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 30,
+"text": "Lunch at HQ after the podium",
+"time": "13:00",
+"rmp_people": "[8,10,11,12,13,14]"
+},
+{
+"id": 31,
+"text": "Dinner in Trois-Rivières near the hotel",
+"time": "20:15",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 32,
+"text": "Bed",
+"time": "21:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 55,
+"text": "⚙ Check in: Hôtel · Trois-Rivières (A-40)",
+"time": "19:45",
+"rmp_people": null
+}
+]
+},
+{
+"id": 17,
+"day_number": 8,
+"date": "2026-11-02",
+"assignments": [
+{
+"id": 159,
+"assignment_time": "06:00",
+"assignment_end_time": null,
+"place_id": 41,
+"place": {
+"id": 41,
+"name": "Hôtel · Trois-Rivières (A-40)",
+"lat": 46.3727,
+"lng": -72.5551,
+"category_name": null
+},
+"notes": "Depart Trois-Rivières towing (A-40 west)",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 160,
+"assignment_time": "11:35",
+"assignment_end_time": "12:20",
+"place_id": 39,
+"place": {
+"id": 39,
+"name": "Brookstreet Hotel · Kanata",
+"lat": 45.3433,
+"lng": -75.9183,
+"category_name": null
+},
+"notes": "Diesel and lunch in Kanata, driver swap",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 161,
+"assignment_time": "17:05",
+"assignment_end_time": "17:30",
+"place_id": 38,
+"place": {
+"id": 38,
+"name": "Fuel · Mattawa (Hwy 17)",
+"lat": 46.3173,
+"lng": -78.7033,
+"category_name": null
+},
+"notes": "Diesel and driver swap",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 162,
+"assignment_time": "21:00",
+"assignment_end_time": null,
+"place_id": 37,
+"place": {
+"id": 37,
+"name": "Comfort Inn · Kingsway, Sudbury",
+"lat": 46.5061,
+"lng": -80.9414,
+"category_name": null
+},
+"notes": "Arrive Sudbury",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 33,
+"text": "Wake up",
+"time": "05:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 34,
+"text": "Breakfast at the hotel",
+"time": "05:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 35,
+"text": "Bed",
+"time": "22:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 56,
+"text": "⚙ Check out: Hôtel · Trois-Rivières (A-40)",
+"time": "05:45",
+"rmp_people": null
+},
+{
+"id": 57,
+"text": "⚙ Check in: Comfort Inn · Kingsway, Sudbury",
+"time": "21:00",
+"rmp_people": null
+},
+{
+"id": 47,
+"text": "Dinner in Sudbury",
+"time": "21:15",
+"rmp_people": "[8,10,11,12]"
+}
+]
+},
+{
+"id": 18,
+"day_number": 9,
+"date": "2026-11-03",
+"assignments": [
+{
+"id": 163,
+"assignment_time": "07:00",
+"assignment_end_time": null,
+"place_id": 37,
+"place": {
+"id": 37,
+"name": "Comfort Inn · Kingsway, Sudbury",
+"lat": 46.5061,
+"lng": -80.9414,
+"category_name": null
+},
+"notes": "Depart Sudbury towing, Hwy 17 west",
+"order_index": 0,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 164,
+"assignment_time": "12:50",
+"assignment_end_time": "13:30",
+"place_id": 36,
+"place": {
+"id": 36,
+"name": "Fuel · Great Northern Rd, Sault Ste. Marie ON",
+"lat": 46.5368,
+"lng": -84.3189,
+"category_name": null
+},
+"notes": "Diesel and lunch before the bridge",
+"order_index": 1,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 165,
+"assignment_time": "13:40",
+"assignment_end_time": "14:20",
+"place_id": 35,
+"place": {
+"id": 35,
+"name": "Sault Ste. Marie International Bridge",
+"lat": 46.5075,
+"lng": -84.3612,
+"category_name": null
+},
+"notes": "Cross into the US: trailer inventory, receipts for anything bought in Canada",
+"order_index": 2,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+},
+{
+"id": 166,
+"assignment_time": "18:30",
+"assignment_end_time": null,
+"place_id": 34,
+"place": {
+"id": 34,
+"name": "RRC shop · Marquette",
+"lat": 46.5436,
+"lng": -87.3954,
+"category_name": null
+},
+"notes": "Arrive Marquette: trailer inside, unload by the post-event list",
+"order_index": 3,
+"route_excluded": false,
+"participants": [
+{
+"user_id": 8
+},
+{
+"user_id": 10
+},
+{
+"user_id": 11
+},
+{
+"user_id": 12
+}
+]
+}
+],
+"notes_items": [
+{
+"id": 36,
+"text": "Wake up",
+"time": "06:00",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 37,
+"text": "Breakfast at the hotel",
+"time": "06:30",
+"rmp_people": "[8,10,11,12]"
+},
+{
+"id": 58,
+"text": "⚙ Check out: Comfort Inn · Kingsway, Sudbury",
+"time": "06:45",
+"rmp_people": null
+}
+]
+}
+]
+}

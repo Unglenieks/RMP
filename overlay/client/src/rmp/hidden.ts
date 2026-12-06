@@ -22,10 +22,31 @@ const HIDDEN = new Set<string>([
   'place:rating',         // place star ratings (phone place sheet): a crew doesn't rate a service park
   'admin:trek-api-mark',  // Admin → Services: TREK API wordmark and "Recommended default" pill (status and sources stay)
   'collab:chat', 'collab:links', 'collab:polls', 'collab:whatsnext', // Radix Ops Discord covers these
+  // Field test 4 (Rallye de Charlevoix 2026): TREK leftovers a crew chief met.
+  'addon:budget', 'addon:tours', 'addon:roadtrip',   // trip settings → Addons: their tabs are hidden (road trip mode is not a rally tool), so their switches are too
+  'settings:apps',                 // Account → "RMP app" App Store / Google Play cards (there is no RMP app)
+  'settings:map_booking_labels', 'settings:map_always_show_routes', // flight/train route options; RMP books no transport
+  'import:list',                   // "Google List" / shared-list import (file import KMZ/GPX/KML stays)
+  'export:pdf',                    // TREK's "PDF" and "My plan as PDF" exports: Print plan is RMP's document
+  'trip:currency',                 // Edit Trip currency (Costs is hidden; fuel is in litres/gallons, not money)
+  'trip:cover-search',             // Edit Trip cover photo search (stock photos); uploading a cover stays
+  'todo:sort',                     // Checklists sort by priority / due date: crew lists run in the order made (P5 R4, Fable F4)
+  // Dashboard widgets for holiday stats (Settings → Appearance): already off by default (0002), now not offered.
+  'widget:atlas', 'widget:tripsTotal', 'widget:daysTraveled', 'widget:distanceFlown',
+  'widget:currency', 'widget:collections', 'widget:timezones',
+  // Note icon picker: holiday icons not offered (notes that already use one still show it).
+  'note-icon:Heart', 'note-icon:Camera', 'note-icon:Umbrella', 'note-icon:Music', 'note-icon:Landmark', 'note-icon:Gift',
 ])
 
 export function rmpHidden(id: string): boolean {
   return HIDDEN.has(id)
+}
+
+/** Settings → Appearance widget groups without hidden widgets; a group left empty (and without a master switch) goes. */
+export function rmpWidgetGroups<G extends { keys: readonly string[]; master?: string }>(groups: G[]): G[] {
+  return groups
+    .map((g) => ({ ...g, keys: g.keys.filter((k) => !HIDDEN.has(`widget:${k}`)) }))
+    .filter((g) => g.keys.length > 0 || g.master)
 }
 
 /** Upstream release and maintainer notices (TREK's own messages) stay hidden in RMP. */

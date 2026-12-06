@@ -6,20 +6,43 @@ import { apiClient } from '../api/client'
 
 type Any = Record<string, any>
 const cache = new Map<string, Map<number, string>>()
+// The crew of each trip: its owner and its guests (accounts like the admin/agent that set a plan up are not crew).
+const crewCache = new Map<string, Set<number>>()
+export const rmpCrew = (tripId: number | string | null | undefined): Set<number> => crewCache.get(String(tripId ?? '')) ?? new Set()
+const listeners = new Map<string, Set<() => void>>()
+
+// A guest renamed or a member added or removed anywhere in the app: every open name list of that trip reloads, so
+// rows don't keep showing "Crew 2" until a page reload (field test 4, B9).
+let watching = false
+function watchPeopleChanges() {
+  if (watching) return
+  watching = true
+  apiClient.interceptors.response.use(res => {
+    const m = /\/trips\/(\d+)\/(guests|members)\b/.exec(String(res.config?.url || ''))
+    if (m && String(res.config?.method || 'get').toLowerCase() !== 'get') listeners.get(m[1])?.forEach(f => f())
+    return res
+  })
+}
 
 export function useRmpPeople(tripId: number | string | null | undefined): Map<number, string> {
   const key = String(tripId ?? '')
   const [names, setNames] = useState<Map<number, string>>(() => cache.get(key) ?? new Map())
   useEffect(() => {
     if (!key) return
+    watchPeopleChanges()
     let live = true
-    apiClient.get(`/trips/${key}/members`).then(r => {
+    const load = () => apiClient.get(`/trips/${key}/members`).then(r => {
       const list: Any[] = [r.data?.owner, ...(r.data?.members || [])].filter(Boolean)
       const m = new Map<number, string>(list.map(u => [u.id, String(u.username || '')]))
+      crewCache.set(key, new Set([r.data?.owner?.id, ...(r.data?.members || []).filter((u: Any) => u.is_guest).map((u: Any) => u.id)].filter((x): x is number => x != null)))
       cache.set(key, m)
       if (live) setNames(m)
     }).catch(() => {})
-    return () => { live = false }
+    void load()
+    const set = listeners.get(key) ?? new Set()
+    set.add(load)
+    listeners.set(key, set)
+    return () => { live = false; set.delete(load) }
   }, [key])
   return names
 }

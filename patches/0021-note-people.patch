@@ -1,0 +1,656 @@
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index cb4f002..128e30d 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -1,4 +1,6 @@
+ import { useRoadtripSettings } from '../../hooks/useRoadtripSettings'
++import { rmpBookingNextDay } from '../../rmp/bookingClock' // RMP
++import { RmpNotePeopleLine } from '../../rmp/notePeople' // RMP
+ import { isServiceStopType } from '../Roadtrip/roadtripModel'
+ /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion */
+ interface DragDataPayload { placeId?: string; assignmentId?: string; noteId?: string; reservationId?: string; fromDayId?: string; phase?: 'single' | 'start' | 'middle' | 'end'; /** A corridor hit on its way onto the drive (#1797) — not a place yet. */ poiOsmId?: string }
+@@ -93,7 +95,7 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
+ import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
+ import { rmpHidden } from '../../rmp/hidden' // RMP
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+-import { rmpTowSeg, useRmpTowing } from '../../rmp/tow'
++import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
+ import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
+ 
+ export interface DayPlanSidebarProps {
+@@ -1183,6 +1185,7 @@ const NARROW_PLAN_PX = 320
+ 
+ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarProps) {
+   const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
++  const rmpSlack = useRmpLegSlack() // RMP: a drive that doesn't fit before the next row (field test 4, F1)
+   const S = useDayPlanSidebar(props)
+   const {
+     tripId,
+@@ -2132,11 +2135,11 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                           {routeLegs[day.id]?.[assignment.id] && (canEditDays ? (
+                             <Tooltip label={t('dayplan.transportMode.change')} placement="top">
+                               <div role="button" tabIndex={0}  onClick={e => openLegModeMenu(e, assignment.id, day.id, routeLegs[day.id]![assignment.id])} onKeyDown={e => openLegMenuByKey(e, m => openLegModeMenu(m, assignment.id, day.id, routeLegs[day.id]![assignment.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
+-                                <RouteConnector seg={rmpTowSeg(routeLegs[day.id]![assignment.id], rmpTow.has(assignment.id))} profile={routeProfile} />
++                                <RouteConnector seg={rmpTowSeg(routeLegs[day.id]![assignment.id], rmpTow.has(assignment.id), rmpSlack.get(assignment.id))} profile={routeProfile} />
+                               </div>
+                             </Tooltip>
+                           ) : (
+-                            <RouteConnector seg={rmpTowSeg(routeLegs[day.id]![assignment.id], rmpTow.has(assignment.id))} profile={routeProfile} />
++                            <RouteConnector seg={rmpTowSeg(routeLegs[day.id]![assignment.id], rmpTow.has(assignment.id), rmpSlack.get(assignment.id))} profile={routeProfile} />
+                           ))}
+                           </React.Fragment>
+                         )
+@@ -2286,8 +2289,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 // What the time pill actually says: a day in the middle of a
+                                 // span has no time of its own, and an empty pill is noise.
+                                 const timeText = [
+-                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (isAfterMidnight(dispTime) ? ' +1' : '') : '', // RMP: rally day
+-                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${isAfterMidnight(endTime) ? ' +1' : ''}` : '',
++                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (rmpBookingNextDay(displayTime, dispTime, day.id) ? ' +1' : '') : '', // RMP: by the booking's own date
++                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${rmpBookingNextDay(res.reservation_end_time, endTime, day.id) ? ' +1' : ''}` : '',
+                                 ].filter(Boolean).join(' ')
+                                 // The zone a leg's time is read in. Written out it took the width
+                                 // the route needs, so it is a globe that names it on hover.
+@@ -2476,6 +2479,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{isAfterMidnight(note.time) ? `${note.time} +1` : note.time}</Markdown>
+                               </div>
+                             )}
++                            <RmpNotePeopleLine note={note} tripId={tripId} className="mt-0.5 text-[11px] text-content-faint" />
+                           </div>
+                         {canEditDays && <div className="dp-note-actions flex flex-none items-center">
+                           <div className="reorder-buttons" style={{ flexShrink: 0, display: 'flex', gap: 1, transition: 'opacity 0.15s' }}>
+diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+index 99420ed..8b703ff 100644
+--- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
++++ b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+@@ -13,6 +13,8 @@ import { EditorField, INPUT, TEXTAREA } from '../shared/dialogParts'
+ import { EYEBROW } from './bookings/bookingParts'
+ import { tintOf } from './planParts'
+ import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../rmp/noteTime'
++import { RmpNotePeoplePicker } from '../../rmp/notePeople'
++import { useTripStore } from '../../store/tripStore'
+ 
+ interface NoteModalUi {
+   mode: 'add' | 'edit'
+@@ -21,6 +23,7 @@ interface NoteModalUi {
+   text: string
+   time: string
+   color?: string | null
++  people?: number[]
+ }
+ 
+ type NoteUiMap = Record<string, NoteModalUi | undefined>
+@@ -69,6 +72,7 @@ function NoteDialog({ dayId, ui, ...rest }: NoteDialogProps) {
+ }
+ 
+ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestDelete, t }: NoteDialogProps & { ui: NoteModalUi }) {
++  const rmpTripId = useTripStore(s => s.trip?.id) // RMP: the trip whose people the note can name
+   const bodyRef = useRef<HTMLTextAreaElement | null>(null)
+   const labelId = useId()
+   const bodyId = `${labelId}-body`
+@@ -158,6 +162,7 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+         {/* Right: what it says. */}
+         <div className="flex min-w-0 flex-col gap-3">
+           <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} onValidity={setRmpTimeOk} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} />
++          <RmpNotePeoplePicker tripId={rmpTripId} value={ui.people ?? []} onChange={ids => patch({ people: ids })} label={<span className={EYEBROW} style={fs(9.5)}>Who it's for</span>} />
+           <div className="min-w-0">
+             <div className="mb-[5px] flex flex-wrap items-center justify-between gap-2">
+               <label htmlFor={bodyId} className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteSubtitle')}</label>
+diff --git a/client/src/hooks/useDayNotes.ts b/client/src/hooks/useDayNotes.ts
+index 5710cc0..6737ff2 100644
+--- a/client/src/hooks/useDayNotes.ts
++++ b/client/src/hooks/useDayNotes.ts
+@@ -3,6 +3,7 @@ import { useTripStore, type TripStoreState } from '../store/tripStore'
+ import { useToast } from '../components/shared/Toast'
+ import { useTranslation } from '../i18n'
+ import type { MergedItem, DayNotesMap, DayNote } from '../types'
++import { rmpNotePeopleIds } from '../rmp/notePeople'
+ 
+ interface NoteUiState {
+   mode: 'add' | 'edit'
+@@ -14,6 +15,8 @@ interface NoteUiState {
+    *  caller that predates colours, which then leaves the stored one alone. */
+   color?: string | null
+   sortOrder?: number
++  /** RMP: who the note is for, by user id (Panel FT2 F5). */
++  people?: number[]
+ }
+ 
+ interface NoteUiMap {
+@@ -22,7 +25,7 @@ interface NoteUiMap {
+ 
+ /** A note's editable fields as the editor holds them; a new note starts blank, with the default icon and no colour. */
+ export function dayNoteDraft(note?: Pick<DayNote, 'text' | 'time' | 'icon' | 'color'> | null) {
+-  return { text: note?.text || '', time: note?.time || '', icon: note?.icon || 'FileText', color: note?.color ?? null }
++  return { text: note?.text || '', time: note?.time || '', icon: note?.icon || 'FileText', color: note?.color ?? null, people: rmpNotePeopleIds(note) }
+ }
+ 
+ /** Where a saved note goes: a new one at a place in the day's order, or an existing one. */
+@@ -38,9 +41,10 @@ export async function writeDayNote(
+   tripId: number | string,
+   dayId: number,
+   target: DayNoteTarget,
+-  draft: { text: string; time: string; icon: string; color?: string | null },
++  draft: { text: string; time: string; icon: string; color?: string | null; people?: number[] },
+ ) {
+-  const fields = { text: draft.text.trim(), time: draft.time || null, icon: draft.icon || 'FileText' }
++  // RMP: the note's people travel with it; an editor that doesn't know them (undefined) leaves them alone.
++  const fields = { text: draft.text.trim(), time: draft.time || null, icon: draft.icon || 'FileText', ...(draft.people !== undefined ? { rmp_people: draft.people } : {}) } as { text: string; time: string | null; icon: string }
+   if ('noteId' in target) await actions.updateDayNote(tripId, dayId, target.noteId, { ...fields, color: draft.color })
+   else await actions.addDayNote(tripId, dayId, { ...fields, color: draft.color ?? null, sort_order: target.sortOrder })
+ }
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+index 8103ed0..6273a54 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+@@ -1,4 +1,5 @@
+ import { BedDouble, ChevronDown, ChevronUp, Clock, Footprints, Pencil, Route, StickyNote, Ticket, X, Zap } from 'lucide-react'
++import { rmpBookingNextDay } from '../../../../rmp/bookingClock' // RMP
+ import { routeModeIcon } from '../../../../components/Planner/routeModes'
+ import type { ReactNode, MouseEvent, CSSProperties } from 'react'
+ import PlaceAvatar from '../../../../components/shared/PlaceAvatar'
+@@ -27,6 +28,7 @@ import { flowText } from '../../../../utils/flowText'
+ import { useTripStore } from '../../../../store/tripStore'
+ import { MPlanFlightLine } from '../MFlightLiveStrip'
+ import { RmpRowPeople } from '../../../../rmp/rowContext'
++import { RmpNotePeopleLine } from '../../../../rmp/notePeople'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+ 
+ /**
+@@ -273,8 +275,11 @@ export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen }: {
+   const phase = getSpanPhase(res, dayId)
+   const start = splitReservationDateTime(getDisplayTimeForDay(res, dayId)).time
+   const end = splitReservationDateTime(res.reservation_end_time).time
++  // RMP: a booking's "+1" by its own date, not the rally-night guess (rmp/bookingClock).
++  const bt = (clock: string, raw: string | null | undefined) =>
++    formatTime(clock.slice(0, 5), chrome.language, chrome.timeFormat) + (rmpBookingNextDay(raw, clock, dayId) ? ' +1' : '')
+   const time = start
+-    ? `${fmtTime(start, chrome)}${phase === 'single' && end ? ` – ${fmtTime(end, chrome)}` : ''}`
++    ? `${bt(start, getDisplayTimeForDay(res, dayId))}${phase === 'single' && end ? ` – ${bt(end, res.reservation_end_time)}` : ''}`
+     : ''
+   const sub = transportSubtitle(res, chrome.t)
+   const tripId = useTripStore(st => st.trip?.id)
+@@ -620,6 +625,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
+           // otherwise read as `**asterisks**` on the phone.
+           <MarkdownText className="mt-px font-geist text-[0.71875rem] leading-[1.45] text-m-muted">{detail}</MarkdownText>
+         )}
++        <RmpNotePeopleLine note={note} tripId={useTripStore.getState().trip?.id} className="mt-px font-geist text-[0.65625rem] text-m-muted" />
+       </div>
+       {chrome.editing && <span className="mt-[2px] flex flex-none items-center gap-1.5">{reorder}</span>}
+     </div>
+diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+index a5d333d..311ac24 100644
+--- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+@@ -10,6 +10,7 @@ import { dayNoteDraft, writeDayNote } from '../../../../hooks/useDayNotes'
+ import { Eyebrow, FIELD_AREA_CLS, FIELD_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader } from './PlSheetChrome'
+ import type { DayNote } from '../../../../types'
+ import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../../../rmp/noteTime'
++import { RmpNotePeoplePicker } from '../../../../rmp/notePeople'
+ import type { TripPlanner } from '../MTripShell'
+ 
+ /** shell.openSheet('note', payload) — omit `note` to create on the day. */
+@@ -41,6 +42,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+   const [iconOpen, setIconOpen] = useState(false)
+   const [title, setTitle] = useState('')
+   const [detail, setDetail] = useState('')
++  const [people, setPeople] = useState<number[]>([]) // RMP: who the note is for
+   const [rmpTimeOk, setRmpTimeOk] = useState(true)
+   const detailRef = useRef<HTMLTextAreaElement | null>(null)
+   const [isSaving, setIsSaving] = useState(false)
+@@ -62,6 +64,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+     setIconOpen(false)
+     setTitle(draft.text)
+     setDetail(draft.time)
++    setPeople(draft.people)
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [open, payloadNoteId, payloadDayId])
+ 
+@@ -75,7 +78,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+     setIsSaving(true)
+     try {
+       if (note) {
+-        await writeDayNote(tripActions, tripId, dayId, { add: false, noteId: note.id }, { text: title, time: detail, icon, color })
++        await writeDayNote(tripActions, tripId, dayId, { add: false, noteId: note.id }, { text: title, time: detail, icon, color, people })
+       } else {
+         // Append at the end of the day timeline: after the last assignment or note.
+         const state = useTripStore.getState()
+@@ -84,7 +87,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+           ...(state.assignments[String(dayId)] ?? []).map(a => a.order_index ?? 0),
+           ...(state.dayNotes[String(dayId)] ?? []).map(n => n.sort_order ?? 0),
+         )
+-        await writeDayNote(tripActions, tripId, dayId, { add: true, sortOrder: maxKey + 1 }, { text: title, time: detail, icon, color })
++        await writeDayNote(tripActions, tripId, dayId, { add: true, sortOrder: maxKey + 1 }, { text: title, time: detail, icon, color, people })
+       }
+       onClose()
+     } catch (err: unknown) {
+@@ -190,6 +193,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+         />
+ 
+         <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} onValidity={setRmpTimeOk} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} /></div>
++        <div className="mt-3"><RmpNotePeoplePicker tripId={tripId} value={people} onChange={setPeople} label={<Eyebrow className="uppercase">Who it's for</Eyebrow>} chipClass="min-h-[36px]" /></div>
+         <div className="mb-[6px] mt-3 flex items-center justify-between gap-2">
+           <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>
+           <NoteFormatToolbar textareaRef={detailRef} onChange={v => setDetail(rmpJoinNote(rmpNoteClock(detail), v))} compact variant="mobile" />
+diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
+index 41fd998..0afe1f7 100644
+--- a/client/src/pages/sharedTrip/SharedDayCard.tsx
++++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
+@@ -1,4 +1,5 @@
+ import { ChevronDown, ChevronRight, Hotel } from 'lucide-react'
++import { rmpBookingNextDay } from '../../rmp/bookingClock' // RMP
+ import { fs, NEUTRAL_TINT } from '../../components/shared/DialogShell'
+ import { getCategoryIcon } from '../../components/shared/categoryIcons'
+ import { Tooltip } from '../../components/shared/Tooltip'
+@@ -182,7 +183,9 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+   const start = splitReservationDateTime(r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)).time
+   const end = phase === 'single' ? splitReservationDateTime(r.reservation_end_time).time : null
+   // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
+-  const time = [start ? formatTime(start, locale, timeFormat) + (isAfterMidnight(start) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (isAfterMidnight(end) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
++  // RMP: by the booking's own date where it has one (a first-day 01:30 is that morning; Panel FT3 R6, Astra).
++  const rawStart = r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)
++  const time = [start ? formatTime(start, locale, timeFormat) + (rmpBookingNextDay(rawStart, start, dayId) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (rmpBookingNextDay(r.reservation_end_time, end, dayId) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
+   const spanKey = spanLabelKey(r.type, phase)
+   const facts = transportFacts(r, t('reservations.meta.platform'))
+   return (
+@@ -219,6 +222,10 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
+       </span>
+       <div className="min-w-0 flex-1 pt-1">
+         <div className="whitespace-pre-wrap text-content-secondary [overflow-wrap:anywhere]" style={fs(12.5, 'body')}>{note.text}</div>
++        {/* RMP crew brief: who the note is for (Panel FT2 F5). */}
++        {((note as { rmp_people?: string[] }).rmp_people ?? []).length > 0 && (
++          <div className="mt-0.5 text-content-muted" style={fs(11.5, 'body')} data-rmp-note-people-line>{(note as { rmp_people?: string[] }).rmp_people!.join(', ')}</div>
++        )}
+         {(time || detail) && (
+           <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
+             {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}</TimePill>}
+diff --git a/server/src/db/entities/DayNotes.entity.ts b/server/src/db/entities/DayNotes.entity.ts
+index f8b2d95..d82b308 100644
+--- a/server/src/db/entities/DayNotes.entity.ts
++++ b/server/src/db/entities/DayNotes.entity.ts
+@@ -17,6 +17,8 @@ export class DayNotes {
+   sort_order?: number | null;
+   created_at?: string | null;
+   color?: string | null;
++  /** RMP: JSON array of the trip members' user ids this note is for. */
++  rmp_people?: string | null;
+ }
+ 
+ export const DayNotesSchema = defineEntity({
+@@ -34,5 +36,6 @@ export const DayNotesSchema = defineEntity({
+     sort_order: p.double().nullable().defaultRaw(`0`),
+     created_at: p.type(DbTimestampType).nullable().defaultRaw(`CURRENT_TIMESTAMP`),
+     color: p.text().nullable(),
++    rmp_people: p.text().nullable(),
+   },
+ });
+diff --git a/server/src/db/kysely/DayNotes.table.ts b/server/src/db/kysely/DayNotes.table.ts
+index 2717959..e8eebf6 100644
+--- a/server/src/db/kysely/DayNotes.table.ts
++++ b/server/src/db/kysely/DayNotes.table.ts
+@@ -12,4 +12,5 @@ export interface DayNotesTable {
+   sort_order: InsertOptional<number | null>;
+   created_at: InsertOptional<string | null>;
+   color: InsertOptional<string | null>;
++  rmp_people: InsertOptional<string | null>; // RMP: JSON array of the note's people (user ids)
+ }
+diff --git a/server/src/db/repositories/DayNotes.repository.ts b/server/src/db/repositories/DayNotes.repository.ts
+index 1019bdf..1249ab7 100644
+--- a/server/src/db/repositories/DayNotes.repository.ts
++++ b/server/src/db/repositories/DayNotes.repository.ts
+@@ -13,6 +13,7 @@ export interface DayNoteRow {
+   sort_order: number | null;
+   created_at: string | null;
+   color: string | null;
++  rmp_people: string | null;
+ }
+ 
+ const _dayNoteRowKeys: AssertRowKeys<DayNoteRow, DayNotes> = true;
+@@ -47,6 +48,7 @@ export class DayNotesRepository extends TrekRepository<DayNotes> {
+     icon: string | null;
+     sort_order: number | null;
+     color: string | null;
++    rmp_people?: string | null;
+   }): Promise<DayNoteRow> {
+     const id = await this.insert({
+       day: input.day_id,
+@@ -56,6 +58,7 @@ export class DayNotesRepository extends TrekRepository<DayNotes> {
+       icon: input.icon,
+       sort_order: input.sort_order,
+       color: input.color,
++      rmp_people: input.rmp_people ?? null,
+     });
+     const inserted = await this.findOne({ id });
+     if (!inserted) {
+@@ -106,6 +109,7 @@ export class DayNotesRepository extends TrekRepository<DayNotes> {
+     time: string | null;
+     icon: string | null;
+     sort_order: number | null;
++    rmp_people?: string | null;
+   }): Promise<number> {
+     return await this.insert({
+       day: input.day_id,
+@@ -114,6 +118,7 @@ export class DayNotesRepository extends TrekRepository<DayNotes> {
+       time: input.time,
+       icon: input.icon,
+       sort_order: input.sort_order,
++      rmp_people: input.rmp_people ?? null,
+     });
+   }
+ 
+@@ -169,6 +174,7 @@ export class DayNotesRepository extends TrekRepository<DayNotes> {
+       icon: string | null;
+       sort_order: number | null;
+       color: string | null;
++      rmp_people?: string | null;
+     },
+   ): Promise<DayNoteRow | undefined> {
+     await this.qb('n')
+@@ -178,6 +184,7 @@ export class DayNotesRepository extends TrekRepository<DayNotes> {
+         icon: fields.icon,
+         sort_order: fields.sort_order,
+         color: fields.color,
++        rmp_people: fields.rmp_people ?? null,
+       })
+       .where('n.id = ?', [id])
+       .execute('run');
+diff --git a/server/src/nest/day-notes/day-notes.controller.ts b/server/src/nest/day-notes/day-notes.controller.ts
+index 421b3b9..9c99015 100644
+--- a/server/src/nest/day-notes/day-notes.controller.ts
++++ b/server/src/nest/day-notes/day-notes.controller.ts
+@@ -44,7 +44,7 @@ export class DayNotesController {
+     if (!body.text?.trim()) {
+       throw new HttpException({ error: 'Text required' }, 400);
+     }
+-    const note = await this.notes.create(dayId, tripId, body.text, body.time, body.icon, body.sort_order, body.color);
++    const note = await this.notes.create(dayId, tripId, body.text, body.time, body.icon, body.sort_order, body.color, body.rmp_people);
+     this.notes.broadcast(tripId, 'dayNote:created', { dayId: Number(dayId), note }, socketId);
+     return { note };
+   }
+@@ -69,6 +69,7 @@ export class DayNotesController {
+       icon: body.icon,
+       sort_order: body.sort_order,
+       color: body.color,
++      rmp_people: body.rmp_people,
+     });
+     this.notes.broadcast(tripId, 'dayNote:updated', { dayId: Number(dayId), note }, socketId);
+     return { note };
+diff --git a/server/src/nest/day-notes/day-notes.service.ts b/server/src/nest/day-notes/day-notes.service.ts
+index 0c55c01..2b03144 100644
+--- a/server/src/nest/day-notes/day-notes.service.ts
++++ b/server/src/nest/day-notes/day-notes.service.ts
+@@ -92,6 +92,7 @@ export class DayNotesService {
+     icon?: string | null,
+     sortOrder?: number,
+     color?: string | null,
++    rmpPeople?: number[] | string | null,
+   ) {
+     // `dayId`/`tripId` bind raw (D4's T5 escape hatch, matching the legacy
+     // statement's own no-conversion bind) — `createNote`'s column set wants
+@@ -107,13 +108,14 @@ export class DayNotesService {
+       icon: icon || '📝',
+       sort_order: sortOrder ?? 9999,
+       color: normalizeNoteColor(color),
++      rmp_people: rmpPeopleJson(rmpPeople),
+     });
+   }
+ 
+   async update(
+     id: string | number,
+     current: DayNote,
+-    fields: { text?: string; time?: string | null; icon?: string | null; sort_order?: number; color?: string | null },
++    fields: { text?: string; time?: string | null; icon?: string | null; sort_order?: number; color?: string | null; rmp_people?: number[] | string | null },
+   ) {
+     return this.dayNotes.updateNote(id, {
+       text: fields.text !== undefined ? fields.text.trim() : current.text,
+@@ -121,6 +123,7 @@ export class DayNotesService {
+       icon: fields.icon !== undefined ? fields.icon : current.icon,
+       sort_order: fields.sort_order !== undefined ? fields.sort_order : current.sort_order,
+       color: fields.color !== undefined ? normalizeNoteColor(fields.color) : (current.color ?? null),
++      rmp_people: fields.rmp_people !== undefined ? rmpPeopleJson(fields.rmp_people) : ((current as { rmp_people?: string | null }).rmp_people ?? null),
+     });
+   }
+ 
+@@ -128,3 +131,11 @@ export class DayNotesService {
+     await this.dayNotes.deleteById(id);
+   }
+ }
++
++/** RMP: a note's people as stored: a JSON array of distinct user ids, or null for nobody in particular. */
++function rmpPeopleJson(ids: number[] | string | null | undefined): string | null {
++  let raw: unknown = ids;
++  if (typeof raw === 'string') { try { raw = JSON.parse(raw); } catch { raw = []; } }
++  const list = [...new Set((Array.isArray(raw) ? raw : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
++  return list.length ? JSON.stringify(list) : null;
++}
+diff --git a/server/src/nest/share/share-public.helpers.ts b/server/src/nest/share/share-public.helpers.ts
+index db71a6a..27b3ccd 100644
+--- a/server/src/nest/share/share-public.helpers.ts
++++ b/server/src/nest/share/share-public.helpers.ts
+@@ -27,6 +27,8 @@ export interface PublicDayNote {
+   icon: string | null;
+   color: string | null;
+   sort_order: number | null;
++  /** RMP: who the note is for, by name; only when the owner shares the crew brief. */
++  rmp_people?: string[];
+ }
+ 
+ export function publicDayNote(n: PublicDayNote): PublicDayNote {
+diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
+index df8b115..eaf91d6 100644
+--- a/server/src/nest/share/share.service.ts
++++ b/server/src/nest/share/share.service.ts
+@@ -1,4 +1,7 @@
+ import { ADDON_IDS } from '../../addons';
++import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
++import { resolveTimeZone } from '../common/timezoneService'; // RMP
++import { rallyClock, rmpBookingAnchors, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, type RmpZoneRow } from '@trek/shared'; // RMP
+ import { BudgetItems } from '../../db/entities/BudgetItems.entity';
+ import { CollabMessages } from '../../db/entities/CollabMessages.entity';
+ import { DayAssignments } from '../../db/entities/DayAssignments.entity';
+@@ -230,6 +233,16 @@ export class ShareService {
+   ) {}
+ 
+   /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
++  /** RMP: the trip's calendar feed token, when its owner turned the feed on, for the crew brief's "Add to calendar"
++   *  (field test 4, F5: crew without logins only get the share link). */
++  private async rmpFeedToken(tripId: number): Promise<string | null> {
++    try {
++      const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++        .execute('select feed_token from trips where id = ?', [tripId], 'all')) as { feed_token: string | null }[];
++      return rows[0]?.feed_token || null;
++    } catch { return null; }
++  }
++
+   async verifyTripAccess(tripId: string, userId: number): Promise<Trip | undefined> {
+     return await this.trips.findAccessible(tripId, userId);
+   }
+@@ -373,6 +386,8 @@ export class ShareService {
+     };
+ 
+     // Itinerary — days with assignments/notes, and the place pool
++    // RMP: each day's zone-rule rows, kept so the bookings (loaded below) can anchor them and be read by them.
++    const rmpDayZone = new Map<number, { zoneRows: RmpZoneRow[]; as: any[]; ns: any[] }>();
+     let days: PublicDay[] = [];
+     let assignments: Record<number, any[]> = {};
+     let dayNotes: Record<number, PublicDayNote[]> = {};
+@@ -389,6 +404,14 @@ export class ShareService {
+         const placeIds = [...new Set(allAssignments.map((a) => a.place_id))];
+         const tagsByPlace = await this.queryHelpers.loadTagsByPlaceIds(placeIds, { compact: true });
+ 
++        // RMP: stage lines (places.route_geometry) for the shared map, drawn from what is stored: no routing request
++        // for an anonymous visitor (Panel FT3 R1, Astra).
++        const rmpTracks = new Map<number, string>();
++        try {
++          const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++            .execute('select id, route_geometry from places where trip_id = ? and route_geometry is not null', [Number(tripId)], 'all')) as { id: number; route_geometry: string }[];
++          for (const r of rows) rmpTracks.set(Number(r.id), r.route_geometry);
++        } catch { /* the line is an addition */ }
+         const byDay: Record<number, any[]> = {};
+         for (const a of allAssignments) {
+           if (!byDay[a.day_id]) byDay[a.day_id] = [];
+@@ -405,6 +428,7 @@ export class ShareService {
+             place: {
+               id: a.place_id,
+               name: a.place_name,
++              route_geometry: rmpTracks.get(Number(a.place_id)) ?? null,
+               description: a.place_description,
+               lat: a.lat,
+               lng: a.lng,
+@@ -437,11 +461,45 @@ export class ShareService {
+ 
+         const allNotes = await this.dayNotes.listByDayIds(dayIds);
+         const notesByDay: Record<number, PublicDayNote[]> = {};
++        // RMP crew brief: a note's people by name too (Panel FT2 F5), under the same switch as the rows'.
++        const rmpPeople = permissions.share_collab ? await rmpTripPeople(this.dayNotes.getEntityManager(), Number(tripId)) : null;
+         for (const n of allNotes) {
+           if (!notesByDay[n.day_id]) notesByDay[n.day_id] = [];
+-          notesByDay[n.day_id].push(publicDayNote(n));
++          const pub = publicDayNote({ ...n, rmp_people: undefined });
++          notesByDay[n.day_id].push(rmpPeople ? { ...pub, rmp_people: rmpNoteNames(n.rmp_people, rmpPeople) } : pub);
+         }
+         dayNotes = notesByDay;
++
++        // RMP: each row's zone, worked out here by the rule the calendar feed and printout use (rmpRowZones: a
++        // place-less row is where its own people are). Only the zone goes out, brief or not: the page can't work it out
++        // from names, or with the people hidden (Panel FT3 R10, Astra: the Marquette wake-up read Mountain time).
++        try {
++          const ids = allAssignments.map((a) => Number(a.id));
++          const who = new Map<number, number[]>();
++          if (ids.length) {
++            const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++              .execute(`select assignment_id, user_id from assignment_participants where assignment_id in (${ids.map(() => '?').join(',')})`, ids, 'all')) as { assignment_id: number; user_id: number }[];
++            for (const r of rows) who.set(Number(r.assignment_id), [...(who.get(Number(r.assignment_id)) ?? []), Number(r.user_id)]);
++          }
++          const clock = (s: unknown): number | null => { const m = /^(\d{1,2}):(\d{2})/.exec(typeof s === 'string' ? s.trim() : ''); return m ? rallyClock(`${m[1].padStart(2, '0')}:${m[2]}`) : null; };
++          const rawNotes = new Map(allNotes.map((n) => [Number(n.id), n] as const));
++          for (const dayId of dayIds) {
++            const as = byDay[dayId] ?? [], ns = (notesByDay[dayId] ?? []) as any[];
++            const zoneRows = [
++              ...as.map((a) => ({ minutes: clock(a.place.place_time), text: String(a.notes ?? ''), placeZone: resolveTimeZone(a.place.lat, a.place.lng), hasPlace: true, who: who.get(Number(a.id)) ?? [] })),
++              ...ns.map((n) => ({ minutes: clock(n.time), text: `${n.text ?? ''} ${n.time ?? ''}`, placeZone: null, hasPlace: false, who: rmpNoteIds((rawNotes.get(Number(n.id)) as { rmp_people?: string | null } | undefined)?.rmp_people) })),
++            ];
++            const rmpDate = String((days.find((d) => Number(d.id) === Number(dayId)) as { date?: string | null } | undefined)?.date ?? '') || null;
++            const zs = rmpRowZones(zoneRows, rmpDate), mixed = rmpRowMixedZones(zoneRows, rmpDate);
++            as.forEach((a, i) => { a.rmp_zone = zs[i]; if (mixed[i].length) a.rmp_mixed = mixed[i]; });
++            // Which path (group) each row is on, when the day splits into groups, as numbers only: the share map draws
++            // one line per path without being sent anyone's people (P5 R2, Sol).
++            const paths = rmpRouteGroups(as.filter((a) => a.place?.lat != null).map((a) => ({ kind: 'place', who: who.get(Number(a.id)) ?? [], a })));
++            if (paths.length > 1) paths.forEach((g, gi) => g.forEach((e) => { (e.a.rmp_paths ??= []).push(gi); }));
++            ns.forEach((n, i) => { n.rmp_zone = zs[as.length + i]; if (mixed[as.length + i].length) n.rmp_mixed = mixed[as.length + i]; });
++            rmpDayZone.set(dayId, { zoneRows, as, ns });
++          }
++        } catch { /* the zone is an addition */ }
+       }
+ 
+       // Named columns, not p.*: the pool used to travel whole, which put the
+@@ -500,7 +558,15 @@ export class ShareService {
+           const n = rmpPublicName(tr.username);
+           if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
+         }
+-        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(Number(r.id)) ?? [] }));
++        // The booking's code too, under the same switch (field test 4, B8: the crew at the desk had nothing to quote);
++        // the owner turns the brief on knowing it carries phone numbers and codes.
++        const codes = new Map<number, string>();
++        try {
++          const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++            .execute('select id, confirmation_number from reservations where trip_id = ?', [Number(tripId)], 'all')) as { id: number; confirmation_number: string | null }[];
++          for (const r of rows) if (r.confirmation_number) codes.set(Number(r.id), String(r.confirmation_number));
++        } catch { /* the code is an addition */ }
++        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(Number(r.id)) ?? [], rmp_code: codes.get(Number(r.id)) ?? null }));
+       }
+     }
+ 
+@@ -553,6 +619,42 @@ export class ShareService {
+ 
+     // The owner's narrowing options (#1712) apply last, over what the flags
+     // above already let through.
++    // RMP: the bookings' zones and the rows they anchor, by the rule the feed and printout use: a booking's known ends are
++    // places its travelers are at, and a booking with no zone of its own is read where they are (P5 R2, Opus N1/N2).
++    // Only zones go out, never the travelers.
++    if (rmpDayZone.size) {
++      try {
++        // Every booking of the plan anchors its travelers, whether or not the link shows bookings: hiding them must not
++        // change a row's zone (P5 R3, Sol). Only the displayed bookings get zones written on them.
++        const allBookings = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++          .execute('select id, title, location, reservation_time, reservation_end_time from reservations where trip_id = ?', [Number(tripId)], 'all')) as { id: number; title: string | null; location: string | null; reservation_time: string | null; reservation_end_time: string | null }[];
++        const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++          .execute('select rt.reservation_id, rt.user_id from reservation_travelers rt join reservations r on r.id = rt.reservation_id where r.trip_id = ?', [Number(tripId)], 'all')) as { reservation_id: number; user_id: number }[];
++        const travelers = new Map<number, number[]>();
++        for (const r of rows) travelers.set(Number(r.reservation_id), [...(travelers.get(Number(r.reservation_id)) ?? []), Number(r.user_id)]);
++        const dateOf = new Map(days.map((d) => [Number(d.id), String((d as { date?: string | null }).date ?? '')] as const));
++        const nextDate = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
++        const onDay = (iso: unknown, date: string): number | null => {
++          const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(iso ?? '')); if (!m || !date) return null;
++          const c = rallyClock(m[2]) as number;
++          return m[1] === date ? (c >= 1440 ? null : c) : m[1] === nextDate(date) && c >= 1440 ? c : null;
++        };
++        for (const [dayId, z] of rmpDayZone) {
++          const date = dateOf.get(Number(dayId)) ?? '';
++          const anchors = allBookings.flatMap((r) => rmpBookingAnchors({ title: r.title, location: r.location, startMin: onDay(r.reservation_time, date), endMin: onDay(r.reservation_end_time, date), who: travelers.get(Number(r.id)) ?? [] }));
++          const all = [...z.zoneRows, ...anchors];
++          const zs = rmpRowZones(all, date || null);
++          z.as.forEach((a, i) => { a.rmp_zone = zs[i]; });
++          z.ns.forEach((n, i) => { n.rmp_zone = zs[z.as.length + i]; });
++          for (const r of reservations) {
++            const written = rmpBookingZonesKnown(r.title, r.location, r.type); // RMP: an unknown departure is read where its travelers are
++            const s = onDay(r.reservation_time, date), e = onDay(r.reservation_end_time, date);
++            if (s != null) r.rmp_zone_start = written[0] ?? rmpTravelerZone(s, travelers.get(Number(r.id)) ?? [], all, date || null);
++            if (e != null && !rmpBookingEndUnknown(r.title, r.location, r.type)) r.rmp_zone_end = written[1] ?? rmpTravelerZone(e, travelers.get(Number(r.id)) ?? [], all, date || null); // RMP: no guessed arrival
++          }
++        }
++      } catch { /* the zone is an addition */ }
++    }
+     let view = { assignments, days, dayNotes, places, reservations };
+     if (permissions.share_travel_only) {
+       const stayPlaceIds = new Set(await this.reservationsRepo.listPublicStayPlaceIdsForShare(tripId));
+@@ -574,7 +676,7 @@ export class ShareService {
+       budget,
+       collab: collabMessages,
+       // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).
+-      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))) } : null,
++      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))), feed_token: await this.rmpFeedToken(Number(tripId)) } : null,
+     };
+   }
+ 
+diff --git a/server/src/nest/trips/trips.service.ts b/server/src/nest/trips/trips.service.ts
+index d6d7f0b..d45d1df 100644
+--- a/server/src/nest/trips/trips.service.ts
++++ b/server/src/nest/trips/trips.service.ts
+@@ -917,6 +917,7 @@ export class TripsService {
+         if (newDayId) {
+           await this.dayNotesRepo.insertNoteCopy({ // TP71
+             day_id: newDayId, trip_id: newTripId, text: n.text, time: n.time, icon: n.icon, sort_order: n.sort_order,
++            rmp_people: (n as { rmp_people?: string | null }).rmp_people ?? null, // RMP: the copy keeps who a note is for
+           });
+         }
+       }
+diff --git a/shared/src/day/day.schema.ts b/shared/src/day/day.schema.ts
+index e7ccb24..efc86eb 100644
+--- a/shared/src/day/day.schema.ts
++++ b/shared/src/day/day.schema.ts
+@@ -30,6 +30,8 @@ export const dayNoteSchema = z.object({
+   color: z.string().nullable().optional(),
+   sort_order: z.number().optional(),
+   created_at: z.string().optional(),
++  /** RMP: the user ids this note is for (Panel FT2 F5): stored and read as a JSON array string, sent as an array. */
++  rmp_people: z.union([z.string(), z.array(z.number())]).nullable().optional(),
+ });
+ export type DayNote = z.infer<typeof dayNoteSchema>;
+ 
+@@ -109,6 +111,8 @@ export const dayNoteCreateRequestSchema = z.object({
+   /** One of NOTE_COLORS, or null for the neutral card (#1629). */
+   color: z.string().max(9).nullable().optional(),
+   sort_order: z.number().optional(),
++  /** RMP: the trip members this note is for, by user id; null or [] for nobody in particular. */
++  rmp_people: z.union([z.array(z.number().int()).max(100), z.string().max(2000)]).nullable().optional(),
+ });
+ export type DayNoteCreateRequest = z.infer<typeof dayNoteCreateRequestSchema>;
+ 
+@@ -118,5 +122,6 @@ export const dayNoteUpdateRequestSchema = z.object({
+   icon: z.string().max(64).nullable().optional(),
+   color: z.string().max(9).nullable().optional(),
+   sort_order: z.number().optional(),
++  rmp_people: z.union([z.array(z.number().int()).max(100), z.string().max(2000)]).nullable().optional(),
+ });
+ export type DayNoteUpdateRequest = z.infer<typeof dayNoteUpdateRequestSchema>;

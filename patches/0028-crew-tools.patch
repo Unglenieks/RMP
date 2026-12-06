@@ -1,0 +1,432 @@
+diff --git a/client/src/components/Trips/TripShareDialog.tsx b/client/src/components/Trips/TripShareDialog.tsx
+index 004338a..88832c1 100644
+--- a/client/src/components/Trips/TripShareDialog.tsx
++++ b/client/src/components/Trips/TripShareDialog.tsx
+@@ -15,6 +15,9 @@ import { TripMemberAvatar } from './TripMemberAvatar'
+ import { useTripJournalSectionVisible } from './useTripJournalLink'
+ import { useTripAddonRows } from './useTripAddonRows'
+ import { SHARE_OPTIONS, useShareLink, useTripInviteLink, useTripMembers, type TripMembersState } from './useTripShare'
++import { IcsSubscribeModal } from '../Planner/IcsSubscribeModal' // RMP
++import { CalendarPlus } from 'lucide-react' // RMP
++import { useRmpCrewCount } from '../../rmp/notePeople' // RMP
+ 
+ interface TripShareDialogProps {
+   isOpen: boolean
+@@ -89,7 +92,8 @@ function OpenDialog({ onClose, tripId, tripTitle, onMembersChanged, editTrip }:
+   const areas = AREAS.filter(a => shows[a.id])
+   const current = areas.find(a => a.id === area) ?? areas[0]
+   const panelOf = (id: Area) => areas.find(a => a.id === id)
+-  const persons = `${m.realMembers.length} ${t('members.persons', { count: m.realMembers.length })}`
++  const rmpPeople = useRmpCrewCount(tripId, m.realMembers, m.guests.length) // RMP: the crew (owner and guests), not the admin
++  const persons = `${rmpPeople} ${t('members.persons', { count: rmpPeople })}`
+   const withNav = areas.length > 1
+ 
+   return (
+@@ -128,6 +132,7 @@ function OpenDialog({ onClose, tripId, tripTitle, onMembersChanged, editTrip }:
+           {m.canManageShare && (
+             <AreaPanel area={panelOf('sharing')} shown={current.id === 'sharing'} titled>
+               <PublicLink tripId={tripId} />
++              <RmpCalendarLink tripId={tripId} />
+               <InviteLink tripId={tripId} />
+             </AreaPanel>
+           )}
+@@ -490,6 +495,18 @@ function PublicLink({ tripId }: { tripId: number }) {
+   )
+ }
+ 
++/** RMP: the crew's calendar link, next to the share link and Crew brief (field test 5 F3; P5 R1, Opus F4): the same
++ *  subscription Plan → Export offers; once on, the Crew brief shows Add to calendar. */
++function RmpCalendarLink({ tripId }: { tripId: number }) {
++  const [open, setOpen] = useState(false)
++  return (
++    <LinkCard icon={<CalendarPlus size={15} strokeWidth={2.2} />} title="Calendar link" hint="A live calendar of the plan for the crew's phones: every timed row and booking, kept up to date. Turn it on here; the Crew brief then offers Add to calendar.">
++      <div><AddRowButton onClick={() => setOpen(true)}>Calendar link…</AddRowButton></div>
++      {open && <IcsSubscribeModal endpoint={`/api/trips/${tripId}/feed`} title="Calendar link" description="Subscribe once; the crew's calendars follow the plan." onClose={() => setOpen(false)} />}
++    </LinkCard>
++  )
++}
++
+ /** The link an existing user opens to join as a member (#1143). */
+ function InviteLink({ tripId }: { tripId: number }) {
+   const { t } = useTranslation()
+diff --git a/client/src/components/Collab/CollabNotes.tsx b/client/src/components/Collab/CollabNotes.tsx
+index ab86131..0985244 100644
+--- a/client/src/components/Collab/CollabNotes.tsx
++++ b/client/src/components/Collab/CollabNotes.tsx
+@@ -202,6 +202,9 @@ function useCollabNotes({ tripId, currentUser }: CollabNotesProps) {
+   const sortedNotes = [...notes]
+     .filter(n => activeCategory === null || n.category === activeCategory)
+     .sort((a, b) => {
++      // RMP: fill's own "⚙ fill memory" note goes after the crew's notes (P5 R1/R2, Opus).
++      const rmpA = /^⚙/.test(String(a.title ?? '')), rmpB = /^⚙/.test(String(b.title ?? ''))
++      if (rmpA !== rmpB) return rmpA ? 1 : -1
+       if (a.pinned && !b.pinned) return -1
+       if (!a.pinned && b.pinned) return 1
+       const tA = new Date(a.updated_at || a.created_at || 0).getTime()
+diff --git a/client/src/components/Collab/collabModel.ts b/client/src/components/Collab/collabModel.ts
+index 0754d89..2373302 100644
+--- a/client/src/components/Collab/collabModel.ts
++++ b/client/src/components/Collab/collabModel.ts
+@@ -212,6 +212,9 @@ export function sortNotes(notes: CollabNoteData[], activeCategory: string | null
+     .filter((n) => activeCategory === null || n.category === activeCategory)
+     .slice()
+     .sort((a, b) => {
++      // RMP: fill's own "⚙ fill memory" note goes after the crew's notes (P5 R1/R2, Opus).
++      const rmpA = /^⚙/.test(String(a.title ?? '')), rmpB = /^⚙/.test(String(b.title ?? ''))
++      if (rmpA !== rmpB) return rmpA ? 1 : -1;
+       if (a.pinned && !b.pinned) return -1;
+       if (!a.pinned && b.pinned) return 1;
+       const tA = new Date(a.updated_at || a.created_at).getTime();
+diff --git a/client/src/components/Packing/usePackingItemActions.ts b/client/src/components/Packing/usePackingItemActions.ts
+index 20ec4c3..8416795 100644
+--- a/client/src/components/Packing/usePackingItemActions.ts
++++ b/client/src/components/Packing/usePackingItemActions.ts
+@@ -10,6 +10,7 @@ import {
+ } from './packingListModel';
+ import { PACKING_PLACEHOLDER_NAME } from './packingListPanel.constants';
+ import { newItemSharing } from './packingListPanel.helpers';
++import { rmpSplitList } from '../../rmp/lists' // RMP
+ 
+ type Translate = (key: string, params?: Record<string, string | number>) => string;
+ interface Toaster {
+@@ -148,17 +149,22 @@ export function usePackingItemActions({
+ 
+   const addNewCategory = async () => {
+     if (!newCategoryName.trim()) return;
+-    let catName = newCategoryName.trim();
++    // RMP: "Spares: wheel nuts; brake pads; jack" makes the list with its items, as Checklists do, instead of one list
++    // named after the whole line with a "..." row (field test 5 B11; P5 R1, Opus F9).
++    const rmpList = rmpSplitList(newCategoryName);
++    let catName = rmpList.name.trim();
+     // Allow duplicate display names: append invisible zero-width spaces to make them unique internally.
+     while (categories.includes(catName)) {
+       catName += '​';
+     }
+     try {
+-      await addPackingItem(tripId, {
+-        name: PACKING_PLACEHOLDER_NAME,
+-        category: catName,
+-        visibility: view === 'personal' ? 'personal' : 'common',
+-      } as Parameters<typeof addPackingItem>[1]);
++      for (const name of rmpList.items.length ? rmpList.items : [PACKING_PLACEHOLDER_NAME]) {
++        await addPackingItem(tripId, {
++          name,
++          category: catName,
++          visibility: view === 'personal' ? 'personal' : 'common',
++        } as Parameters<typeof addPackingItem>[1]);
++      }
+       setNewCategoryName('');
+       setAddingCategory(false);
+     } catch {
+diff --git a/client/src/components/Todo/todoListModel.ts b/client/src/components/Todo/todoListModel.ts
+index e500718..22fc83d 100644
+--- a/client/src/components/Todo/todoListModel.ts
++++ b/client/src/components/Todo/todoListModel.ts
+@@ -143,7 +143,9 @@ export function todoCategories(items: TodoItem[]): string[] {
+   // Category names are free text the user types, and TREK ships 23 locales: a
+   // bare .sort() is byte order, which files every accented name behind the whole
+   // ASCII range ("Übernachtung" after "Zelt").
+-  return Array.from(cats).sort((a, b) => a.localeCompare(b));
++  // RMP: in the order the lists were made (the items' own order), as the printout prints them: Pre-event, Every
++  // service, Post-event, not alphabetical (field test 5 F9; P5 R1, Neon).
++  return Array.from(cats);
+ }
+ 
+ /** Open (non-done) item count for a given category, the sidebar badge. */
+diff --git a/client/src/components/Todo/useTodoList.test.ts b/client/src/components/Todo/useTodoList.test.ts
+index 63b8e97..52945fe 100644
+--- a/client/src/components/Todo/useTodoList.test.ts
++++ b/client/src/components/Todo/useTodoList.test.ts
+@@ -44,7 +44,7 @@ describe('useTodoView', () => {
+     expect(result.current.today).toBe(TODAY);
+     expect(ids(result.current.rows)).toEqual([1, 3, 4, 5]);
+     expect(result.current.counts).toEqual({ total: 5, open: 4, done: 1, overdue: 1, my: 1 });
+-    expect(result.current.categories).toEqual(['all', 'Docs']);
++    expect(result.current.categories).toEqual(['Docs', 'all']); // RMP: lists in the order they were made, not alphabetical
+     expect(result.current.catCount('Docs')).toBe(1);
+   });
+ 
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+index 07a1e7f..bae51ed 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+@@ -15,7 +15,7 @@ import {
+ import { usePlaceForm } from '../../../../components/Planner/usePlaceForm'
+ import { usePlaceTags } from '../../../../components/Planner/usePlaceTags'
+ import { addressWithoutCoordinates } from '../../../../components/Planner/placeCoordinates'
+-import { AMOUNT_FIELD_CLS, Eyebrow, FIELD_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader } from './PlSheetChrome'
++import { AMOUNT_FIELD_CLS, Eyebrow, FIELD_AREA_CLS, FIELD_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader } from './PlSheetChrome'
+ import { useTripAddonEnabled } from '../../../../store/tripAddonsStore'
+ import type { BookingExpenseRequest } from '../../../../components/Planner/BookingCostsSection.types'
+ import PlPlaceSearch, { type PlSearchPick } from './PlPlaceSearch'
+@@ -268,7 +268,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+         {sheetPlace && sheetAssignmentId && (
+           <RmpRowHead day={planner.days.find(d => d.id === ctxAssignment?.day_id)}
+             rowsHere={(storedAssignments[String(ctxAssignment?.day_id)] || []).filter(a => a.place?.id === sheetPlace.id).length}
+-            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={FIELD_CLS}>
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={FIELD_AREA_CLS /* RMP: a text box, not a pill (P5 R1, Neon) */} time={form.place_time}>
+             <PlTimeFields
+               planner={planner}
+               startTime={form.place_time}
+diff --git a/client/src/components/Planner/PlaceFormModal.tsx b/client/src/components/Planner/PlaceFormModal.tsx
+index a5cf73b..f45cc5c 100644
+--- a/client/src/components/Planner/PlaceFormModal.tsx
++++ b/client/src/components/Planner/PlaceFormModal.tsx
+@@ -620,7 +620,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+         <div className="mb-3">
+           <RmpDeskRowHead day={S.tripDays.find(d => d.id === S.dayAssignments.find(a => a.id === S.assignmentId)?.day_id)}
+             rowsHere={S.dayAssignments.filter(a => a.day_id === S.dayAssignments.find(x => x.id === S.assignmentId)?.day_id && a.place?.id === place.id).length}
+-            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={INPUT}>
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={INPUT} time={form.place_time}>
+             <TimeSection form={form} handleChange={handleChange} assignmentId={S.assignmentId} dayAssignments={S.dayAssignments}
+               hasTimeError={hasTimeError} endIsLeave={!!props.roadtripActive} tour={props.tour} t={t} />
+           </RmpDeskRowHead>
+diff --git a/client/src/components/Tours/planner/useTourDraftStorage.ts b/client/src/components/Tours/planner/useTourDraftStorage.ts
+index 4912f08..656fa90 100644
+--- a/client/src/components/Tours/planner/useTourDraftStorage.ts
++++ b/client/src/components/Tours/planner/useTourDraftStorage.ts
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useRef } from 'react';
+ import { tourDraftRepo } from '../../../repo/tourDraftRepo';
+ import { draftFromText, type DraftPayload } from './tourPlannerDraft';
++import { rmpHidden } from '../../../rmp/hidden'; // RMP
+ 
+ /**
+  * The planner's draft kept on the account between visits, one per trip, so a
+@@ -27,6 +28,8 @@ export function useTourDraftStorage(tripId: number | string, onRestored: (draft:
+     let cancelled = false;
+     touchedRef.current = false;
+     heldRef.current = true;
++    // RMP: the tour planner is hidden: no draft to read (five 404s a session; P5 R1, Fable F-10).
++    if (rmpHidden('addon:tours')) { heldRef.current = false; return () => { cancelled = true; }; }
+     void tourDraftRepo.read(tripId).then(
+       (text) => {
+         if (cancelled || touchedRef.current) return;
+diff --git a/server/src/db/repositories/Trips.repository.ts b/server/src/db/repositories/Trips.repository.ts
+index 4a73ab6..cda9055 100644
+--- a/server/src/db/repositories/Trips.repository.ts
++++ b/server/src/db/repositories/Trips.repository.ts
+@@ -390,7 +390,9 @@ export class TripsRepository extends TrekRepository<Trips> {
+         eb.selectFrom('places as p').select((eb2) => eb2.fn.countAll<number>().as('c')).whereRef('p.trip_id', '=', 't.id').as('place_count'),
+         eb.case().when('t.user_id', '=', user_id).then(1).else(0).end().as('is_owner'),
+         'u.username as owner_username',
+-        eb.selectFrom('trip_members as tm').select((eb2) => eb2.fn.countAll<number>().as('c')).whereRef('tm.trip_id', '=', 't.id').as('shared_count'),
++        // RMP: the crew besides the owner are the plan's guests; an admin or agent account that set the plan up is a member
++        // but not a person on it (P5 R2, Fable N2, Neon: "6 people" for a crew of five).
++        eb.selectFrom('trip_members as tm').innerJoin('users as tu', 'tu.id', 'tm.user_id').select((eb2) => eb2.fn.countAll<number>().as('c')).whereRef('tm.trip_id', '=', 't.id').where('tu.username', 'like', 'guest-%').as('shared_count'),
+       ]);
+   }
+ 
+diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
+index 1a29157..7883bbd 100644
+--- a/client/src/pages/SharedTripPage.tsx
++++ b/client/src/pages/SharedTripPage.tsx
+@@ -64,7 +64,7 @@ export default function SharedTripPage() {
+ 
+       <main className={`${PAGE_WIDTH} flex-1 pt-5`}>
+         <SharedHero trip={trip} stats={stats} />
+-        <SharedTabBar tabs={tabs} active={activeTab} onChange={setActiveTab} />
++        <SharedTabBar tabs={tabs} active={activeTab} onChange={(id) => { setActiveTab(id); if (window.scrollY > 200) window.scrollTo({ top: 0 }) /* RMP: the picked panel from its top (P5 R3, Sol) */ }} />
+         <div className={tabs.length < 2 ? 'pt-5' : 'pt-2'}>
+           {activeTab === 'plan' && (
+             <SharedPlanView
+diff --git a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
+index e6ed4ac..7ca5bb3 100644
+--- a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
+@@ -13,6 +13,7 @@ import { useAssistantHints } from '../../../../components/Assistant/useAssistant
+ import { useTripOfflineStatus, type TripOfflineState } from '../../../../components/Settings/useTripOfflineStatus'
+ import { useSettingsStore } from '../../../../store/settingsStore'
+ import { rmpFuelPath, rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
++import { useRmpCrewCount } from '../../../../rmp/notePeople' // RMP
+ 
+ /** Demo tile tints per legacy tab id; plugins share the files neutral. */
+ const TILE_COLORS: Record<string, string> = {
+@@ -52,6 +53,7 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+   const is12h = useSettingsStore(s => s.settings.time_format === '12h')
+   const canEditTrip = planner.can('trip_edit', planner.trip)
+   const assistant = useAssistantAsk(planner.tripId)
++  const rmpPeople = useRmpCrewCount(planner.tripId, planner.tripMembers) // RMP: the crew, not the admin
+   // Warnings not shown yet turn the tile's line into a count; the dock gets no dot.
+   const hints = useAssistantHints(planner.tripId, { withStays: false })
+   const [list, setList] = useState<HTMLDivElement | null>(null)
+@@ -71,7 +73,7 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+       return t('mobileTrip.statDocuments', { count: planner.files.filter(f => !f.deleted_at).length })
+     }
+     if (id === 'collab') {
+-      return t('mobileTrip.statPeople', { count: planner.tripMembers.length })
++      return t('mobileTrip.statPeople', { count: rmpPeople })
+     }
+     return null
+   }
+diff --git a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+index 72fea4e..8bdcd45 100644
+--- a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+@@ -36,6 +36,7 @@ import MLinkField from '../../../components/MLinkField';
+ import MSheet from '../../../components/MSheet';
+ import MToggle from '../../../components/MToggle';
+ import MConfirmSheet from '../../settings/MConfirmSheet';
++import { useRmpCrewCount } from '../../../../rmp/notePeople'; // RMP
+ import {
+   SHEET_FIELD as FIELD,
+   INNER_CLS,
+@@ -506,7 +507,7 @@ export default function MTripSettingsSheet({
+     journal: t('trip.journal.title'),
+     addons: t('trip.settings.addons'),
+   };
+-  const people = m.realMembers.length + m.guests.length;
++  const people = useRmpCrewCount(tripId, m.realMembers, m.guests.length); // RMP: the crew, not the admin
+ 
+   return (
+     <>
+diff --git a/client/src/components/Planner/PlacesSidebarHeader.tsx b/client/src/components/Planner/PlacesSidebarHeader.tsx
+index 6b544f1..75f3f41 100644
+--- a/client/src/components/Planner/PlacesSidebarHeader.tsx
++++ b/client/src/components/Planner/PlacesSidebarHeader.tsx
+@@ -98,7 +98,7 @@ export function PlacesHeader(S: SidebarState) {
+       <div className="relative flex items-center gap-1.5">
+         <ShowDropdown {...S} />
+         <CategoryFilter {...S} />
+-        <RatingFilter {...S} />
++        {/* RMP: no star-rating filter; rally venues have no map-search ratings (P5 R3, Fable F3) */}
+         <LocalityFilterDropdown {...S} />
+         <SortDropdown {...S} />
+       </div>
+diff --git a/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx b/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx
+index 1a9a946..664ed75 100644
+--- a/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx
++++ b/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx
+@@ -24,7 +24,7 @@ import MPlacesToursModeSwitch from './MPlacesToursModeSwitch'
+ import MToursSelectionList from './MToursSelectionList'
+ import { useTourListFilters } from '../../../../components/Tours/useTourListFilters'
+ import { filterPool, firstPlannedDayNumbers, plannedPlaceIds } from './placesBrowserModel'
+-import { MCategoryFilterList, MRatingFloorChips, SquareCheck } from './MPlacesFilterControls'
++import { MCategoryFilterList, SquareCheck } from './MPlacesFilterControls'
+ import { countActivePlacesFilters } from '../../../../utils/placesFilter'
+ import { usePlacesPool } from '../../../../components/Planner/usePlacesPool'
+ import { addressWithoutCoordinates } from '../../../../components/Planner/placeCoordinates'
+@@ -290,9 +290,7 @@ export default function MPlacesBrowser({ planner, shell }: MPlacesBrowserProps)
+         {/* ── Rating + category filter panel ── */}
+         {catOpen && (
+           <div className="mt-[6px] overflow-hidden rounded-2xl border border-[color:var(--m-rowbr)] bg-[color:var(--m-glass)]">
+-            <div className="border-b border-[color:var(--m-rowbr)] px-[13px] py-[10px]">
+-              <MRatingFloorChips onPick={() => setSelectedIds(new Set())} />
+-            </div>
++            {/* RMP: no star-rating chips; rally venues have no map-search ratings (P5 R3, Fable F3) */}
+             <MCategoryFilterList categories={categories} places={poolPlaces} />
+           </div>
+         )}
+diff --git a/client/src/components/Files/FileManagerFilesView.tsx b/client/src/components/Files/FileManagerFilesView.tsx
+index d44ef4b..0adddf0 100644
+--- a/client/src/components/Files/FileManagerFilesView.tsx
++++ b/client/src/components/Files/FileManagerFilesView.tsx
+@@ -30,7 +30,7 @@ export function FilesView(S: FileManagerState) {
+             <p style={{ fontSize: 'calc(13px * var(--fs-scale-body, 1))', color: 'var(--text-secondary)', fontWeight: 500, margin: 0 }}>{t('files.dropzone')}</p>
+             <p style={{ fontSize: 'calc(11.5px * var(--fs-scale-caption, 1))', color: 'var(--text-faint)', marginTop: 3 }}>{t('files.dropzoneHint')}</p>
+             <p style={{ fontSize: 'calc(10px * var(--fs-scale-caption, 1))', color: 'var(--text-faint)', marginTop: 6, opacity: 0.7 }}>
+-              {(allowedFileTypes || 'jpg,jpeg,png,gif,webp,heic,pdf,doc,docx,xls,xlsx,txt,csv').toUpperCase().split(',').join(', ')}
++              {(allowedFileTypes || 'jpg,jpeg,png,gif,webp,heic,pdf,doc,docx,xls,xlsx,txt,csv').toUpperCase().split(',').filter(x => !/^PKPASS/.test(x.trim())).join(', ') /* RMP: wallet passes still upload, not listed */}
+             </p>
+             <span className="mt-1.5 inline-block rounded-full bg-surface-card px-2 py-[2px] font-geist font-semibold text-content-faint" style={{ fontSize: 'calc(10px * var(--fs-scale-caption, 1))' }}>{t('files.maxSize', { count: S.maxUploadMb })}</span>
+           </>
+diff --git a/client/src/components/Todo/TodoListPanel.tsx b/client/src/components/Todo/TodoListPanel.tsx
+index 57d75dd..0db9520 100644
+--- a/client/src/components/Todo/TodoListPanel.tsx
++++ b/client/src/components/Todo/TodoListPanel.tsx
+@@ -16,6 +16,7 @@ import { usePluginViewContributions, PluginCardFooter } from '../Plugins/PluginC
+ import EmptyState from '../shared/EmptyState'
+ import NameDialog from '../shared/NameDialog'
+ import { RmpUntickAll } from '../../rmp/untickAll'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ import { DialogButton, DialogFooter, DialogHeader, DialogShell, DialogTile, FooterSpacer, NEUTRAL_TINT } from '../shared/DialogShell'
+ 
+ /** The card the list and the detail pane sit in, the packing list's category card. */
+@@ -213,14 +214,14 @@ export default function TodoListPanel({ tripId, items, addItemSignal = 0 }: { tr
+               onUntick={ids => ids.reduce((p, id) => p.then(() => toggleTodoItem(tripId, id, false)), Promise.resolve() as Promise<unknown>)} />
+           )}
+           {/* Sort order: priority or due date, neither means the manual order */}
+-          <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
++          {!rmpHidden('todo:sort') /* RMP */ && <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
+             <button type="button" aria-pressed={sortByPrio} title={t('todo.priority')} onClick={() => toggleSort('priority')} style={sortSegment(sortByPrio)}>
+               <Flag size={12} />{!isMobile && t('todo.priority')}
+             </button>
+             <button type="button" aria-pressed={sortByDue} title={t('todo.detail.dueDate')} onClick={() => toggleSort('due')} style={sortSegment(sortByDue)}>
+               <Calendar size={12} />{!isMobile && t('todo.detail.dueDate')}
+             </button>
+-          </div>
++          </div>}
+         </div>
+ 
+         {/* Task list */}
+diff --git a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+index 893bdb2..dded51c 100644
+--- a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
++++ b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+@@ -20,6 +20,7 @@ import { TODO_SMART_FILTERS, isTodoOverdue, type TodoSmartFilter } from '../../.
+ import { useTodoView } from '../../../../components/Todo/useTodoList'
+ import MTaskSheet from './MTaskSheet'
+ import { RmpUntickAll } from '../../../../rmp/untickAll'
++import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ import MarkdownText from '../../../../components/shared/MarkdownText'
+ 
+ /**
+@@ -74,7 +75,7 @@ export default function MTodoListTab({ planner }: { planner: TripPlanner }) {
+   const filterCount = (f: TodoSmartFilter) =>
+     f === 'all' ? counts.open : f === 'my' ? counts.my : f === 'overdue' ? counts.overdue : counts.done
+ 
+-  const sortPills = (
++  const sortPills = rmpHidden('todo:sort') ? null : ( // RMP: no priority / due-date sort
+     <>
+       <button
+         type="button"
+diff --git a/client/src/pages/dashboard/useDashboard.ts b/client/src/pages/dashboard/useDashboard.ts
+index 6afd1f1..53e4553 100644
+--- a/client/src/pages/dashboard/useDashboard.ts
++++ b/client/src/pages/dashboard/useDashboard.ts
+@@ -28,6 +28,12 @@ import {
+  * DashboardPage component is a pure wiring container that renders what this
+  * returns. Behaviour is identical to the previous in-component logic.
+  */
++// RMP: setup or admin accounts on a plan are not crew; without guest flags the list stays as it is.
++const rmpCrewOf = <M,>(members: M[], ownerId: unknown): M[] =>
++  (members as { id?: unknown; is_guest?: unknown }[]).some(m => m.is_guest !== undefined)
++    ? members.filter(m => { const x = m as { id?: unknown; is_guest?: unknown }; return !!x.is_guest || x.id === ownerId })
++    : members
++
+ export function useDashboard() {
+   const [trips, setTrips] = useState<DashboardTrip[]>([])
+   const [archivedTrips, setArchivedTrips] = useState<DashboardTrip[]>([])
+@@ -134,7 +140,8 @@ export function useDashboard() {
+     if (!spotlight) { setHeroBundle(null); return }
+     let cancelled = false
+     tripsApi.bundle(spotlight.id)
+-      .then((b: HeroBundle) => { if (!cancelled) setHeroBundle({ members: b.members || [], places: b.places || [] }) })
++      // RMP: the crew avatars are the owner and the guests, as the card's "5 PEOPLE" count (P5 R4, Neon 4).
++      .then((b: HeroBundle) => { if (!cancelled) setHeroBundle({ members: rmpCrewOf(b.members || [], spotlight.user_id), places: b.places || [] }) })
+       .catch(() => { if (!cancelled) setHeroBundle(null) })
+     return () => { cancelled = true }
+   }, [spotlight?.id])
+diff --git a/client/src/components/Packing/packingBringers.ts b/client/src/components/Packing/packingBringers.ts
+index 0550c9d..3367461 100644
+--- a/client/src/components/Packing/packingBringers.ts
++++ b/client/src/components/Packing/packingBringers.ts
+@@ -26,6 +26,7 @@ export function bringersOf(
+   item: {
+     owner_id?: number | null;
+     owner_username?: string | null;
++    is_private?: number | boolean | null;
+     contributors?: { user_id: number; username: string }[] | null;
+   },
+   members: readonly TripMember[]
+@@ -35,7 +36,9 @@ export function bringersOf(
+     return member?.avatar_url ?? member?.avatar ?? null;
+   };
+   const all = [
+-    ...(item.owner_username ? [{ id: item.owner_id ?? null, name: item.owner_username }] : []),
++    // RMP: whoever added a shared list item isn't the one bringing it (a trailer list showed "R" on every item; P5 R4,
++    // Neon 5, Fable F6): only a personal item names its owner; shared items name the people added to them.
++    ...(item.owner_username && item.is_private ? [{ id: item.owner_id ?? null, name: item.owner_username }] : []),
+     ...(item.contributors ?? []).map((c) => ({ id: c.user_id, name: c.username })),
+   ];
+   const bringers: Bringer[] = [];

@@ -1,0 +1,351 @@
+diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
+index f04a6b5..62a973f 100644
+--- a/server/src/nest/reservations/reservations.service.ts
++++ b/server/src/nest/reservations/reservations.service.ts
+@@ -1,4 +1,5 @@
+ import { originColumns } from './reservation-origin.contract';
++import { RMP_NO_DAY_CLAMP, rmpHasDate, rmpNightDate } from '../../rmp/bookingDays'; // RMP
+ import type { AccommodationTimesMeta, BudgetEntry, CreateAccommodation, CreateReservationData, DatedBudgetEntry, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
+ export type { CreateAccommodation, CreateReservationData, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
+ import type { ReservationRow, ReservationTraveler } from './reservation-rows';
+@@ -226,13 +227,17 @@ export class ReservationsService {
+     if (!time) return null;
+     const datePart = time.slice(0, 10);
+     if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
++    // RMP: 00:00-03:59 is filed on the rally day before, when the plan has it (rmp/bookingDays).
++    const rmpNight = rmpNightDate(time);
++    const night = rmpNight ? await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), rmpNight) : null;
++    if (night) return night.id;
+     const exact = await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), datePart);
+     if (exact) return exact.id;
+     // Fallback: clamp to the nearest day in the trip so an imported booking whose
+     // exact date has no day row (or sits just outside the span) still lands on a day.
+     // Skipped by callers (e.g. resyncReservationDays) that must leave a booking whose
+     // date now falls outside the range untouched instead of snapping it to an edge day.
+-    if (!clampToNearest) return null;
++    if (!clampToNearest || RMP_NO_DAY_CLAMP) return null; // RMP: no snapping to the nearest day (rmp/bookingDays)
+     const nearestId = await this.reservationsRepo.findNearestDayId(this.rowIdNum(tripId), datePart);
+     return nearestId ?? null;
+   }
+@@ -648,6 +653,10 @@ export class ReservationsService {
+     if (resolvedEndDayId == null && resolvedType !== 'hotel' && reservation_end_time) {
+       resolvedEndDayId = await this.resolveDayIdFromTime(tripId, reservation_end_time);
+     }
++    // RMP: a stand-alone dated booking is filed by its own date (rally night included), not a stale day the form
++    // posted (P5 R4, Sol 9); one linked to a plan row keeps that row's day.
++    if (resolvedType !== 'hotel' && !assignment_id && rmpHasDate(reservation_time)) resolvedDayId = await this.resolveDayIdFromTime(tripId, reservation_time as string);
++    if (resolvedType !== 'hotel' && !assignment_id && rmpHasDate(reservation_end_time)) resolvedEndDayId = await this.resolveDayIdFromTime(tripId, reservation_end_time as string);
+ 
+     resolvedDayId = await this.resolvedOrNull('days', resolvedDayId);
+     resolvedEndDayId = await this.resolvedOrNull('days', resolvedEndDayId);
+@@ -885,13 +894,15 @@ export class ReservationsService {
+     if (day_id == null && resolvedType !== 'hotel') {
+       nextDayId = await this.resolveDayIdFromTime(tripId, nextReservationTime);
+     }
+-    if (nextDayId == null && day_id === undefined) nextDayId = current.day_id ?? null;
++    // RMP: a full date outside the event clears the stored day (rmp/bookingDays rmpHasDate).
++    if (nextDayId == null && day_id === undefined && !(reservation_time !== undefined && rmpHasDate(nextReservationTime))) nextDayId = current.day_id ?? null;
+ 
+     let nextEndDayId: number | null = end_day_id === undefined ? (current.end_day_id ?? null) : end_day_id;
+     if (end_day_id === undefined && reservation_end_time !== undefined && resolvedType !== 'hotel') {
+       // A cleared end time clears the end day; a new one moves it unless it is time-only.
++      const resolvedEnd = nextReservationEndTime ? await this.resolveDayIdFromTime(tripId, nextReservationEndTime) : null;
+       nextEndDayId = nextReservationEndTime
+-        ? ((await this.resolveDayIdFromTime(tripId, nextReservationEndTime)) ?? nextEndDayId)
++        ? (resolvedEnd ?? (rmpHasDate(nextReservationEndTime) ? null : nextEndDayId)) // RMP: same for the end
+         : null;
+     }
+ 
+diff --git a/server/tests/unit/nest/reservations.service.test.ts b/server/tests/unit/nest/reservations.service.test.ts
+index 10239e1..3be6474 100644
+--- a/server/tests/unit/nest/reservations.service.test.ts
++++ b/server/tests/unit/nest/reservations.service.test.ts
+@@ -153,10 +153,21 @@ describe('ReservationsService (DI-native, real SQL)', () => {
+       const day2 = await findRow(orm, Days, { trip: trip.id, date: '2030-05-02' }) as { id: number };
+       const { reservation } = await svc.create(String(trip.id), { title: 'Tour', type: 'tour', reservation_time: '2030-05-02T10:00:00' });
+       expect(reservation.day_id).toBe(day2.id);
+-      // Out-of-range time clamps to the nearest day (create path clamps).
+-      const day3 = await findRow(orm, Days, { trip: trip.id, date: '2030-05-03' }) as { id: number };
++      // RMP: 00:00-03:59 is the rally day before, also on the first trip day's own date and the night after the last.
++      const day1 = await findRow(orm, Days, { trip: trip.id, date: '2030-05-01' }) as { id: number };
++      const day3n = await findRow(orm, Days, { trip: trip.id, date: '2030-05-03' }) as { id: number };
++      const { reservation: night } = await svc.create(String(trip.id), { title: 'Night', type: 'tour', reservation_time: '2030-05-03T01:30:00', reservation_end_time: '2030-05-03T03:59:00' });
++      expect(night.day_id).toBe(day2.id);
++      expect(night.end_day_id).toBe(day2.id);
++      const { reservation: four } = await svc.create(String(trip.id), { title: 'Four', type: 'tour', reservation_time: '2030-05-03T04:00:00' });
++      expect(four.day_id).toBe(day3n.id);
++      const { reservation: first } = await svc.create(String(trip.id), { title: 'First', type: 'tour', reservation_time: '2030-05-01T01:30:00' });
++      expect(first.day_id).toBe(day1.id);
++      const { reservation: after } = await svc.create(String(trip.id), { title: 'After', type: 'tour', reservation_time: '2030-05-04T01:30:00' });
++      expect(after.day_id).toBe(day3n.id);
++      // RMP: an out-of-range date belongs to no day (an entry paid before the event keeps its own date).
+       const { reservation: clamped } = await svc.create(String(trip.id), { title: 'Late', type: 'tour', reservation_time: '2030-06-20T10:00:00' });
+-      expect(clamped.day_id).toBe(day3.id);
++      expect(clamped.day_id).toBeNull();
+     });
+ 
+     it('RESV-SVC-004: auto-creates the accommodation for a hotel with create_accommodation', async () => {
+diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
+index 87e0811..da77cef 100644
+--- a/client/src/components/Planner/ReservationModal.tsx
++++ b/client/src/components/Planner/ReservationModal.tsx
+@@ -1,4 +1,6 @@
+ import { useEffect, useRef, useMemo, useId } from 'react'
++import { rmpCrewMembers } from '../../rmp/notePeople' // RMP
++import { rmpBookingZoneHint } from '../../rmp/bookingClock' // RMP
+ import { useParams } from 'react-router'
+ import { useTripStore } from '../../store/tripStore'
+ import { useTripAddonEnabled } from '../../store/tripAddonsStore'
+@@ -264,7 +266,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+               <CustomDatePicker
+                 value={startDate}
+                 onChange={setStartDate}
+-                min={tripDateRange.min}
++                // RMP: an entry, a permit or a registration is often booked weeks before the trip; the date the chief
++                // types is kept, not reverted (field test 4, B6). Days on the plan still come from the trip.
+                 max={tripDateRange.max}
+               />
+             </EditorField>
+@@ -278,7 +281,6 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+               <CustomDatePicker
+                 value={form.end_date}
+                 onChange={d => set('end_date', d || '')}
+-                min={tripDateRange.min}
+                 max={tripDateRange.max}
+               />
+             </EditorField>
+@@ -312,6 +314,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+           <EditorField label={t('reservations.locationAddress')}>
+             <AddressInput value={form.location} onChange={v => set('location', v)}
+               placeholder={t('reservations.locationPlaceholder')} className={INPUT} />
++            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time)}</div>}
+           </EditorField>
+         </div>
+       )}
+@@ -385,7 +388,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+             placeholder={t('reservations.confirmationPlaceholder')} className={INPUT} />
+         </EditorField>
+         <EditorField label={t('reservations.travelers.label')}>
+-          <TravelerPicker tripMembers={tripMembers} selectedIds={travelerIds} onToggle={toggleTraveler} />
++          <TravelerPicker tripMembers={rmpCrewMembers(tripMembers, tripId, travelerIds)} selectedIds={travelerIds} onToggle={toggleTraveler} />
+         </EditorField>
+       </div>
+ 
+diff --git a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
+index 93576f0..3adbca2 100644
+--- a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
+@@ -10,6 +10,8 @@ import CustomTimePicker from '../../../../components/shared/CustomTimePicker'
+ import { Eyebrow, FIELD_CLS, FORM_PAIR_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader, SheetDateField } from './PlSheetChrome'
+ import MBookingFilesCosts from './MBookingFilesCosts'
+ import { expenseRequestAfterSave, travelerIdsOf, filesNeedConnection } from '../../../../components/Planner/bookingFormModel'
++import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
++import { rmpBookingZoneHint } from '../../../../rmp/bookingClock' // RMP
+ import { useBookingFollowUp } from '../../../../components/Planner/useBookingFollowUp'
+ import { useBookingExpenseIntent } from '../../../../components/Planner/useBookingExpenseIntent'
+ import {
+@@ -144,7 +146,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+ 
+   // Restrict non-hotel booking dates to the trip's span (#1662); hotels already
+   // constrain to trip days via their day dropdowns.
+-  const tripMinDate = dateBounds.min
++  // RMP: no lower bound on booking dates (see the date fields below).
+   const tripMaxDate = dateBounds.max
+ 
+   const handleClose = () => {
+@@ -233,7 +235,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+                 <SheetDateField
+                   value={startDate}
+                   onChange={setStartDate}
+-                  min={tripMinDate}
++                  // RMP: an entry or permit booked before the event keeps its date (Panel FT3 R2, Sol).
+                   max={tripMaxDate}
+                 />
+               </div>
+@@ -248,7 +250,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+             <div className="mt-2 flex gap-2">
+               <div className="min-w-0 flex-[1.2]">
+                 <Eyebrow className="mb-[5px] uppercase">{t('reservations.endDate')}</Eyebrow>
+-                <SheetDateField value={form.end_date} onChange={d => set('end_date', d || '')} min={tripMinDate} max={tripMaxDate} />
++                <SheetDateField value={form.end_date} onChange={d => set('end_date', d || '')} max={tripMaxDate} />
+               </div>
+               <div className="min-w-0 flex-1">
+                 <Eyebrow className="mb-[5px] uppercase">{t('reservations.endTime')}</Eyebrow>
+@@ -286,6 +288,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+               placeholder={t('reservations.locationPlaceholder')}
+               className={FIELD_CLS}
+             />
++            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time)}</div>}
+           </>
+         )}
+ 
+@@ -380,7 +383,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+         <MBookingNotes t={t} value={form.notes} onChange={value => set('notes', value)} />
+ 
+         {/* TRAVELERS */}
+-        <MBookingTravelers t={t} tripMembers={tripMembers} selectedIds={travelerIds} onToggle={toggleTraveler} />
++        <MBookingTravelers t={t} tripMembers={rmpCrewMembers(tripMembers, tripId, travelerIds)} selectedIds={travelerIds} onToggle={toggleTraveler} />
+ 
+         {/* LINK TO A STOP IN THE PLAN (#2216) */}
+         {!isHotel && assignmentOptions.length > 0 && (
+diff --git a/client/src/components/Planner/reservationFormModel.ts b/client/src/components/Planner/reservationFormModel.ts
+index 0f5cfb8..d97b0b5 100644
+--- a/client/src/components/Planner/reservationFormModel.ts
++++ b/client/src/components/Planner/reservationFormModel.ts
+@@ -4,6 +4,7 @@ import type { Accommodation, Day, Place, Reservation } from '../../types';
+ import { parseReservationMetadata } from '../../utils/flightLegs';
+ import { resolveDayId } from '../../utils/formatters';
+ import type { BookingReviewDraft } from './parsedItemToDraft';
++import { rmpBookingZones, rmpWallUtc } from '@trek/shared'; // RMP
+ 
+ /**
+  * The booking form both shells edit, the desktop ReservationModal and the phone's
+@@ -159,12 +160,19 @@ type DateFields = Pick<ReservationFields, 'type' | 'reservation_time' | 'reserva
+  * either side the booking is all-day, so an end on the start day is fine and only
+  * the dates are compared (#2107). Hotels hide the date fields, so they never block.
+  */
+-export function isEndBeforeStart(form: DateFields): boolean {
++export function isEndBeforeStart(form: DateFields & { title?: string; location?: string }): boolean {
+   if (form.type === 'hotel' || !form.end_date || !form.reservation_time) return false;
+   const startDate = form.reservation_time.split('T')[0];
+   const startTime = form.reservation_time.split('T')[1] || '';
+   const endTime = form.reservation_end_time || '';
+   if (!startTime || !endTime) return form.end_date < startDate;
++  // RMP: a booking that names two zones (a westbound flight 06:00 ET → 05:55 CT) compares real instants, as the calendar
++  // exports it (P5 R1, Sol: the form refused a valid flight).
++  const zones = rmpBookingZones(form.title, form.location);
++  if (zones.length > 1 && zones[0] !== zones[zones.length - 1]) {
++    const s = rmpWallUtc(zones[0], startDate, startTime), e = rmpWallUtc(zones[zones.length - 1], form.end_date, endTime);
++    if (s != null && e != null) return e <= s;
++  }
+   return `${form.end_date}T${endTime}` <= `${startDate}T${startTime}`;
+ }
+ 
+diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
+index cc170bd..25925f3 100644
+--- a/client/src/components/Planner/bookings/bookingFacts.ts
++++ b/client/src/components/Planner/bookings/bookingFacts.ts
+@@ -3,6 +3,7 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
+ import { getFlightLegs, getTrainLegs, seatCells, usesStationRoute } from '../../../utils/flightLegs'
+ import { safeExternalHref } from '../../../utils/safeUrl'
+ import { bookingDates, daySpan, hotelStayTimes, parseMeta, type AssignmentLookupEntry } from './bookingsModel'
++import { rmpBookingCardTags } from '../../../rmp/bookingClock' // RMP
+ 
+ export interface FactsContext {
+   t: (key: string, params?: Record<string, string | number>) => string
+@@ -91,8 +92,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+   // A stay backed by an accommodation says its times as check-in and check-out;
+   // the time stamped on the booking itself is not what the traveller goes by.
+   const stayBacked = isHotel && !!(r.accommodation_start_day_id || r.accommodation_end_day_id)
++  const rmpTags = rmpBookingCardTags(r) // RMP: each clock's zone, as on the plan (P5 R1, Opus F3)
+   const time = !stayBacked && (startTime || endTime)
+-    ? `${startTime ? formatTime(startTime, locale, timeFormat) : ''}${endTime ? ` → ${formatTime(endTime, locale, timeFormat)}` : ''}`.trim()
++    ? `${startTime ? formatTime(startTime, locale, timeFormat) + (rmpTags[0] ? ` ${rmpTags[0]}` : '') : ''}${endTime ? ` → ${formatTime(endTime, locale, timeFormat)}${rmpTags[1] ? ` ${rmpTags[1]}` : ''}` : ''}`.trim()
+     : null
+ 
+   const hasEndpoints = !!from && !!to
+diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
+index 3b065b8..317834b 100644
+--- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
++++ b/client/src/pages/sharedTrip/SharedBookingsView.tsx
+@@ -79,6 +79,9 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+         {((r as { rmp_people?: string[] }).rmp_people?.length ?? 0) > 0 && (
+           <div className="text-content-muted" style={fs(12, 'body')}>{(r as { rmp_people?: string[] }).rmp_people!.join(', ')}</div>
+         )}
++        {(r as { rmp_code?: string | null }).rmp_code && (
++          <div className="text-content-secondary" style={fs(12.5, 'body')}>Code: <b className="select-all tabular-nums">{(r as { rmp_code?: string }).rmp_code}</b></div>
++        )}
+         <RouteBox type={r.type} facts={facts} />
+         {legs.length > 1 ? (
+           // A stopover booking lists each leg with its own carrier, number and route.
+diff --git a/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx b/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
+index b1b57fe..2679c0b 100644
+--- a/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
++++ b/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
+@@ -13,6 +13,7 @@ import { useReservationCard } from '../../../../components/Planner/bookings/useR
+ import { orderedEndpoints, seatCells } from '../../../../utils/flightLegs'
+ import { filesFor } from '../../../../utils/reservationFiles'
+ import MFlightLiveStrip from '../MFlightLiveStrip'
++import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
+ 
+ /**
+  * Tab 1 — Transporte. Real `planner.reservations` filtered to the 10 transport
+@@ -36,7 +37,7 @@ export default function MTransportsTab({ planner, shell }: MTabScreenProps) {
+     <TabScroller wide="full">
+       {showTravelerFilter && (
+         <TravelerFilterRow
+-          members={planner.tripMembers}
++          members={rmpCrewMembers(planner.tripMembers, planner.tripId) /* RMP: the crew, not an admin who set the plan up */}
+           active={travelerFilter}
+           onToggle={toggleTravelerFilter}
+           onClear={clearTravelerFilter}
+@@ -120,6 +121,8 @@ function TransportCard({ res, planner, shell, canEdit, compact }: {
+   const toggleStatus = async () => {
+     try {
+       await planner.tripActions.toggleReservationStatus(planner.tripId, res.id)
++      // RMP: a one-tap change says what it did, as on desktop (field test 5 B12; P5 R1, Neon).
++      planner.toast.success(`${res.title || 'Booking'}: ${res.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')}. Tap the dot again to undo.`)
+     } catch {
+       planner.toast.error(t('reservations.toast.updateError'))
+     }
+diff --git a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
+index 79e3c6e..3eaaa04 100644
+--- a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
++++ b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
+@@ -16,6 +16,7 @@ import { orderedEndpoints, seatCells } from '../../../../utils/flightLegs'
+ import { filesFor } from '../../../../utils/reservationFiles'
+ import { getNavigationTargets, openNavigationTarget } from '../../../../components/Planner/placeNavigation'
+ import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
++import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
+ 
+ /**
+  * Tab 2 — Buchungen. Real `planner.reservations` filtered to the non-transport
+@@ -39,7 +40,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
+     <TabScroller wide="full">
+       {showTravelerFilter && (
+         <TravelerFilterRow
+-          members={planner.tripMembers}
++          members={rmpCrewMembers(planner.tripMembers, planner.tripId) /* RMP: the crew, not an admin who set the plan up */}
+           active={travelerFilter}
+           onToggle={toggleTravelerFilter}
+           onClear={clearTravelerFilter}
+diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
+index 1bc8c45..4dc6d43 100644
+--- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
++++ b/client/src/mobile/screens/trip/tabs/transportsModel.ts
+@@ -1,6 +1,7 @@
+ import { formatTime, splitReservationDateTime } from '../../../../utils/formatters'
+ import type { Day, Reservation, TranslationFn } from '../../../../types'
+ import { linkedDayDate } from '../../../../components/Planner/bookings/bookingFacts'
++import { rmpBookingCardTags } from '../../../../rmp/bookingClock' // RMP
+ 
+ /**
+  * Transport view-model — the real-data counterpart to the demo's `trsSecs`
+@@ -78,7 +79,12 @@ export function cardWhen(
+   const fmtDate = (date: string) =>
+     new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
+   const dayLabel = (day: Day) => day.title || t('dayplan.dayN', { n: day.day_number })
+-  const timeValue = startDt.time ? timeRange(startDt.time, endDt.time, locale, timeFormat) : '—'
++  // RMP: each clock's zone, as on the desktop card and the share page ("06:00 ET – 06:25 CT"; P5 R2, Fable N1, Neon).
++  const [rmpTs, rmpTe] = rmpBookingCardTags(res)
++  // RMP: a date-only pickup with a timed return shows the return ("→ 08:15 PT"), as the desktop card does (P5 R3, Neon).
++  const timeValue = !startDt.time ? (endDt.time ? `→ ${formatTime(endDt.time, locale, timeFormat)}${rmpTe ? ` ${rmpTe}` : ''}` : '—') : rmpTs || rmpTe
++    ? `${formatTime(startDt.time, locale, timeFormat)}${rmpTs ? ` ${rmpTs}` : ''}${endDt.time ? ` – ${formatTime(endDt.time, locale, timeFormat)}${rmpTe ? ` ${rmpTe}` : ''}` : ''}`
++    : timeRange(startDt.time, endDt.time, locale, timeFormat)
+   const rangeEnd = startDay && endDay && endDay.id !== startDay.id ? endDay : undefined
+   const dayValue = startDay
+     ? `${dayLabel(startDay)}${rangeEnd ? ` – ${dayLabel(rangeEnd)}` : ''}`
+diff --git a/client/src/components/Planner/bookings/bookingParts.tsx b/client/src/components/Planner/bookings/bookingParts.tsx
+index dcc2aff..755a27f 100644
+--- a/client/src/components/Planner/bookings/bookingParts.tsx
++++ b/client/src/components/Planner/bookings/bookingParts.tsx
+@@ -62,7 +62,8 @@ export function WhenFields({ facts }: { facts: BookingFacts }) {
+   const { t } = useTranslation()
+   if (!facts.day && !facts.time) return null
+   return (
+-    <div className={`flex gap-2 ${facts.day?.range ? 'flex-col' : ''}`}>
++    // RMP: a time with zone tags ("06:00 ET → 06:25 CT") gets the full width too, rather than being cut (P5 R3, Sol).
++    <div className={`flex gap-2 ${facts.day?.range || /\b[A-Z]{2,4}\b|zone\?/.test(facts.time ?? '') ? 'flex-col' : ''}`}>
+       {facts.day && (
+         <Field label={t('reservations.date')} className="flex-[1.4]">
+           {facts.day.date ? (
