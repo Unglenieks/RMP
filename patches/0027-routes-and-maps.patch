@@ -1,12 +1,12 @@
 diff --git a/client/src/components/Map/dayRoutePlan.ts b/client/src/components/Map/dayRoutePlan.ts
-index 967b8f7..77118a9 100644
+index 967b8f7..bc615a0 100644
 --- a/client/src/components/Map/dayRoutePlan.ts
 +++ b/client/src/components/Map/dayRoutePlan.ts
 @@ -4,6 +4,7 @@ import { getDayBookendHotels, shouldDrawMorningLeg, shouldDrawEveningLeg, type C
  import { withinDriveRange } from '@trek/shared/roadtrip'
  import type { Accommodation, AssignmentsMap, Day, Place, Reservation } from '../../types'
  import { projectedById, type TourStageStops } from './dayTourProjection'
-+import { rmpIsFlightLike, rmpRouteGroups, rmpSplitAtStages, rmpStageIn, rmpStageOut, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpRouteGroups, rmpSplitAtStages, rmpStageIn, rmpStageOut, rmpStagePasses, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
  
  export const TRANSPORT_TYPES = ['flight', 'train', 'bus', 'car', 'taxi', 'bicycle', 'cruise', 'ferry', 'cable_car', 'transit', 'transport_other']
  
@@ -98,7 +98,7 @@ index 967b8f7..77118a9 100644
      && (!eveningHotel || !lastWay || lastWay.isPlace || withinDriveRange(eveningHotel, lastWay))
    const runsWithHotel: DayRoutePoint[][] = withHotelBookends(
 -    runs,
-+    rmpSplitAtStages(runs, input.places), // RMP: legs to a stage's track start and from its finish
++    rmpSplitAtStages(runs, input.places, (passes => (p: DayRoutePoint) => (p.assignmentId != null ? passes.get(p.assignmentId) : null))(rmpStagePasses(da))), // RMP: legs to a stage's track start and from its finish, per pass
      firstWay,
      lastWay,
      drawMorning ? morningHotel : null,

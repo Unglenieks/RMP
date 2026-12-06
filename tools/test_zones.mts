@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -136,4 +136,10 @@ assert.match(feed, /^\+.*uid\(r\.id, 'res-end'\)/m, 'a date-only booking with a 
 assert.match(feed, /^\+.*rmpRowMixedZones\(zoneRows, day\.date\)/m, 'the feed marks a row read in two zones')
 assert.match(feed, /^\+.*const rmpEndZone = /m, 'a booking end with no zone is read at its own day and travelers (P5 R3, Astra)')
 assert.match(feed, /^\+.*rmpBookingEndUnknown\(/m, 'the feed exports no guessed arrival')
+// P5 R4 (Astra): one written zone covers both ends of a loan or a dispatch, not a flight's arrival.
+assert.equal(rmpBookingEndWritten('Equipment loan', 'Depot (Pacific)', 'other'), 'America/Los_Angeles', 'a sole written zone is the return zone')
+assert.equal(rmpBookingEndWritten('Dispatch', 'Marquette (Eastern)', 'other'), 'America/New_York', 'a dispatch ends in its written zone')
+assert.equal(rmpBookingEndWritten('DL 2387 08:15 (CT)', '', 'other'), null, "a flight's one zone is its departure only")
+assert.equal(rmpBookingEndWritten('UA 1 SEA 07:00 (PT) → MQT 18:05 (ET)', '', 'other'), 'America/New_York', 'the arrival zone of a pair')
+assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone by the shared rule')
 console.log('zones: all checks passed')

@@ -63,29 +63,54 @@ export function rmpStageEndsAt(pt: Pt | null | undefined, places: readonly { lat
 
 /** Where a leg from `a` to `b` is routed: out of a stage from its finish, into a stage to its start. Two rows at the
  *  same stage venue (start and finish control) keep the pins: no drive back from the finish to the start. */
-export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Parameters<typeof rmpStageEndsAt>[1]): [A, B] {
-  if (samePt(a, b)) return [a, b]
+export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Parameters<typeof rmpStageEndsAt>[1], passOf?: (p: A | B) => string | null | undefined): [A, B] {
+  // Two rows at one stage venue: the same pass keeps the pins; the next pass (SS1 → SS2) is the transit from the finish
+  // back to the start.
+  if (samePt(a, b)) {
+    const pa = passOf?.(a), pb = passOf?.(b)
+    if (!(pa && pb && pa !== pb)) return [a, b]
+  }
   const out = rmpStageEndsAt(a, places), into = rmpStageEndsAt(b, places)
   return [out ? { ...a, ...out.end } : a, into ? { ...b, ...into.start } : b]
 }
 
 export type RmpRoutePoint = Pt & { rmpPin?: [number, number] }
 
+/** The stage pass a row is about, from its own text: "TC2 · SS2 Nehalem Divide Reverse II ATC" and "SS2 … · 9.68 mi"
+ *  are pass 2. A stage run several times a day at one venue (SS1/SS2, SS3/SS4) is one pass per number, joined by the
+ *  transit from the finish back to the start (P5 R4, Astra). Null when the row names no stage number. */
+export function rmpStagePass(text: string | null | undefined): string | null {
+  const m = /\bSS\s?0*(\d+)\b/i.exec(String(text ?? ''))
+  return m ? m[1] : null
+}
+/** Each planned row's stage pass by its assignment id, from a day's (or a trip's) rows. */
+export function rmpStagePasses(rows: Iterable<{ id?: number | null; notes?: string | null }>): Map<number, string> {
+  const out = new Map<number, string>()
+  for (const a of rows) { const k = rmpStagePass(a.notes); if (k != null && a.id != null) out.set(Number(a.id), k) }
+  return out
+}
+
 /** A day's route runs split at each stage venue with a track: the run so far ends at the track's start, the next one
  *  begins at its finish (the line itself is drawn by the place-track layer). Rows in a row at the same venue stay
  *  together at the finish. A moved point keeps its pin as `rmpPin`, for `rmpPinLeg`. A part left with one point goes. */
-export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Parameters<typeof rmpStageEndsAt>[1]): (T & { rmpPin?: [number, number] })[][] {
+export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Parameters<typeof rmpStageEndsAt>[1], passOf?: (p: T) => string | null | undefined): (T & { rmpPin?: [number, number] })[][] {
   if (!places || !places.some(p => p.route_geometry)) return runs
   const out: (T & { rmpPin?: [number, number] })[][] = []
   for (const run of runs) {
     let cur: (T & { rmpPin?: [number, number] })[] = []
+    let pass: string | null = null
     for (let i = 0; i < run.length; i++) {
       const p = run[i]
       const ends = rmpStageEndsAt(p, places)
       if (!ends) { cur.push(p); continue }
       const pin: [number, number] = [p.lat, p.lng]
+      const own = passOf?.(p) ?? null
       const prevSame = i > 0 && samePt(run[i - 1], p)
-      if (!prevSame) {
+      // A new pass: arriving at the venue, or the next stage number at it (SS1 → SS2: finish back to the start).
+      const newPass = !prevSame || (own != null && pass != null && own !== pass)
+      if (newPass) pass = own
+      else if (pass == null) pass = own
+      if (newPass) {
         cur.push({ ...p, ...ends.start, rmpPin: pin })
         if (cur.length >= 2) out.push(cur)
         cur = []
@@ -114,15 +139,22 @@ export function rmpPinLeg<S extends { from?: [number, number]; to?: [number, num
   return { ...leg, ...(pa ? { from: pa } : {}), ...(pb ? { to: pb } : {}) }
 }
 
-/** The stage kilometres a day drives (in metres): each run of rows at a stage venue with a track counts its line once. */
-export function rmpDayStageMeters(rows: readonly { route_excluded?: unknown; place?: { lat?: number | null; lng?: number | null } | null }[], places: Parameters<typeof rmpStageEndsAt>[1]): number {
+/** The stage kilometres a day drives (in metres): each pass at a stage venue with a track counts its line once. */
+export function rmpDayStageMeters(rows: readonly { route_excluded?: unknown; notes?: string | null; place?: { lat?: number | null; lng?: number | null } | null }[], places: Parameters<typeof rmpStageEndsAt>[1]): number {
   let m = 0
   let last: Pt | null = null
+  let pass: string | null = null
   for (const a of rows) {
     if (a.route_excluded || a.place?.lat == null || a.place?.lng == null) continue
     const pt = { lat: Number(a.place.lat), lng: Number(a.place.lng) }
     const ends = rmpStageEndsAt(pt, places)
-    if (ends && !(last && samePt(last, pt))) m += ends.meters
+    const own = rmpStagePass(a.notes)
+    const same = !!last && samePt(last, pt)
+    // Each pass counts once: a new venue, or the next stage number at the same one (SS1 and SS2; P5 R4, Astra).
+    const newPass = !same || (own != null && pass != null && own !== pass)
+    if (ends && newPass) m += ends.meters
+    if (newPass) pass = own
+    else if (pass == null) pass = own
     last = pt
   }
   return m

@@ -38,8 +38,10 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
   const short = (z: string) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || z } catch { return z } }
   const sides = rmpBookingZoneSides(title, location)
   if (sides && (sides[0] == null) !== (sides[1] == null)) {
-    const known = (sides[0] ?? sides[1]) as string
-    return `${sides[0] ? 'The end' : 'The start'}'s zone isn't written and its airport isn't known: the calendar uses ${short(known)} for both ends. Write it, e.g. "MSP (Central)".`
+    // The same rule as the calendar, the daily sheet and the crew link (P5 R4, Astra): an unknown arrival is shown as
+    // "?" and left out of the calendar; an unknown departure is read where its travelers are.
+    if (sides[0]) return `The end's zone isn't written and its airport isn't known: the plan shows its arrival as "?" and the calendar leaves it out. Write it, e.g. "MSP (Central)".`
+    return `The start's zone isn't written and its airport isn't known: the calendar reads it where its travelers are; the end is ${short(sides[1] as string)}. Write it, e.g. "MQT (Eastern)".`
   }
   if (zones.length > 1 && zones[0] !== zones[zones.length - 1]) return `Calendar: starts in ${short(zones[0])}, ends in ${short(zones[zones.length - 1])}.`
   if (zones.length) return `Calendar: ${short(zones[0])} at both ends. A flight between zones: write each end's zone or airport, e.g. "MQT (Eastern) → MSP (Central)".`

@@ -143,6 +143,26 @@ describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin es
     expect(rmpDayStageMeters([row(pin), row(pin), row(parc), row(pin)], places)).toBeCloseTo(2 * one)
     expect(rmpDayStageMeters([row(shop), row(parc)], places)).toBe(0)
   })
+  it('treats SS1 and SS2 at one venue as two passes joined by the transit back to the start (P5 R4, Astra)', async () => {
+    const { rmpSplitAtStages, rmpStageLeg, rmpDayStageMeters, rmpStagePass } = await import('./routeGroups')
+    expect(rmpStagePass('TC2 · SS2 Nehalem Divide Reverse II ATC (transit 11.34 mi)')).toBe('2')
+    expect(rmpStagePass('TC2A Regroup In')).toBeNull()
+    const notes = ['TC1 · SS1 ATC', 'SS1 · 9.68 mi', 'TC2 · SS2 ATC', 'SS2 · 9.68 mi']
+    const pts = [shop, ...notes.map((n, i) => ({ ...pin, n, id: i })), parc]
+    const passOf = (p: object) => rmpStagePass((p as { n?: string }).n)
+    const runs = rmpSplitAtStages([pts], places, passOf)
+    // shop → start | finish, finish → start (SS2's transit) | finish, finish → parc
+    expect(runs.map(r => r.map(p => [p.lat, p.lng]))).toEqual([
+      [[45.86, -122.82], [45.92, -123.15]],
+      [[45.97, -123.3], [45.97, -123.3], [45.92, -123.15]],
+      [[45.97, -123.3], [45.97, -123.3], [46.0, -123.4]],
+    ])
+    const [a, b] = rmpStageLeg({ ...pin, n: 'SS1' }, { ...pin, n: 'TC2 · SS2' }, places, passOf)
+    expect([a.lat, b.lat]).toEqual([45.97, 45.92])
+    expect(rmpStageLeg({ ...pin, n: 'TC1 · SS1' }, { ...pin, n: 'SS1' }, places, passOf)[1].lat).toBe(45.9)
+    const one = rmpDayStageMeters([{ place: pin }], places)
+    expect(rmpDayStageMeters([{ place: shop }, ...notes.map(n => ({ place: pin, notes: n })), { place: parc }], places)).toBeCloseTo(2 * one)
+  })
   it('no longer marks a stage leg as an estimate', async () => {
     const { rmpTowSeg } = await import('./tow')
     const seg = { from: [45.86, -122.82], to: [45.9, -123.1], duration: 2820, distance: 39400, durationText: '47 min', drivingText: '47 min', distanceText: '24.5 mi' }

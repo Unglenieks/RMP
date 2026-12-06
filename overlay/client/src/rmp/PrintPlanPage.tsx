@@ -222,11 +222,12 @@ export default function PrintPlanPage() {
   }
   const who = nameResolver(members, assignedIds)
   // Each booking's resolved start/end zones, from the daily sheets' rows.
-  const bookingZoneById = new Map<number, { start?: string; end?: string }>()
+  const bookingZoneById = new Map<number, { start?: string; end?: string; endUnknown?: boolean }>()
   for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations)) {
     if (!r.booking || r.resId == null) continue
     const e = bookingZoneById.get(r.resId) ?? {}
     if (r.resEnd) { if (r.zone) e.end = r.zone } else { if (r.zone) e.start = r.zone; if (r.endZone) e.end = r.endZone }
+    if (r.endUnknown) e.endUnknown = true // the arrival's zone is unknown: "?" as on the day page (P5 R4, Astra)
     bookingZoneById.set(r.resId, e)
   }
   const W = (s: Any) => s?.temp_max != null
@@ -425,8 +426,10 @@ export default function PrintPlanPage() {
             const res = bookingZoneById.get(Number(r.id))
             const bz0 = acc ? [] : rmpBookingZones(r.title, r.location)
             const bz = acc ? [] : [res?.start ?? bz0[0], res?.end ?? bz0[bz0.length - 1] ?? res?.start].filter((z): z is string => !!z)
-            const zAt = (z: string | undefined, when: unknown) => (z && when ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
-            const outDate = `${outDate0}${zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
+            // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
+            const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))
+            const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
+            const outDate = `${outDate0}${res?.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
             return (
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>

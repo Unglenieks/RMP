@@ -415,6 +415,17 @@ export function rmpBookingEndUnknown(title: string | null | undefined, location:
   return rmpIsFlightLike({ type, title, location }) || s[0] != null
 }
 
+/** RMP: the zone a booking writes for its END: the arrival's, when it names two (or an arrow's far side); its one written
+ *  zone, when it names one and is not a flight, train, bus or ferry ("Depot (Pacific)": pickup and return both Pacific;
+ *  P5 R4, Astra); else null (a flight's single zone is its departure; the arrival is resolved or marked unknown). The rule
+ *  the calendar feed shares with the daily sheet, the appendix and the crew link. */
+export function rmpBookingEndWritten(title: string | null | undefined, location: string | null | undefined, type?: string | null): string | null {
+  const named = rmpBookingZones(title, location)
+  if (named.length > 1) return named[named.length - 1]
+  if (named.length === 1 && !rmpIsFlightLike({ type, title, location })) return named[0]
+  return null
+}
+
 /** RMP: whether a text gives one moment in several zones ("20:30 ET / 18:30 MT / 17:30 PT"): at least two clocks each
  *  with its own zone, all the same instant on that date, and no zone named without a clock. */
 export function rmpOneInstant(text: string | null | undefined, date: string): boolean {
