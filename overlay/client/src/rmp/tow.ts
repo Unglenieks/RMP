@@ -8,7 +8,7 @@ import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
 import { placeZone } from './printModel'
-import { zoneFromText } from '@trek/shared'
+import { rmpRowStartUtc, zoneFromText } from '@trek/shared'
 
 const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\b(on|onto) (the |our |a |his |her |their )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car )?trailer\b|\b(depart|leav|head|tow|driv|go|goes|going|arriv|come|bring)\w*\b[^.;]*\bwith (the |our |a )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car |[\w-]+ and (the )?)?trailer\b|\b(hook(ed|s|ing)? up|coupl(e|ed|es|ing))\b[^.;]*\btrailer\b|\btrailer\b[^.;]*\b(hooked( up)?|coupled)\b|\b(depart|leav|head|tow|driv)\w*\b[^.;]*\b[\w-]+ and (the |a )?trailer\b|\b[\w-]+ and (the |a )?trailer (leave|depart|head|to)\b/i
 // "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol); "trailer on the side lot" parks it (FT3 R1, Opus).
@@ -16,7 +16,9 @@ const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\b
 // A trailer left on a lot is parked, unless the same row tows or hitches (Panel FT3 R2, Opus R2-1).
 const PARK = /\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\b(lot|yard|pole|bay)\b|\bhitch lock\b/i
 // The rally car leaving under its own power ends the tow for its people, unless the row tows (Panel FT3 R7, Opus R7-1).
-const OWN = /\b(drive|drives|driving) (the )?(rally |race )?car\b(?![^.;]*\btrailer)|\b\d{2,4} (leaves|drives|departs)\b(?![^.;]*\btrailer)|\bdrive \d{2,4}\b(?![^.;]*\btrailer)/i
+const OWN_SRC = String.raw`\b(drive|drives|driving) (the )?(rally |race )?car\b(?![^.;]*\btrailer)|\b{car} (leaves|drives|departs)\b(?![^.;]*\btrailer)|\bdrive {car}\b(?![^.;]*\btrailer)`
+/** The own-power rule for a plan's car number ("· Car 141" in its title); without one, any number not after a hyphen ("F-250") and not a duration ("Drive 90 min"). */
+const ownRe = (car: string | null) => new RegExp(OWN_SRC.replace(/\{car\}/g, car || String.raw`(?<![\w-])\d{2,4}(?! ?(min|mins|h|hr|hrs|hours|km|mi)\b)`), 'i')
 export const RMP_TOW_FACTOR = 1.25
 
 type Any = Record<string, any>
@@ -26,8 +28,9 @@ const rally = (m: number) => (m < 240 ? m + 1440 : m)
 export const rmpTowText = (t: string) => t.replace(/\s*\[[^\]]*\]\s*$/, '')
 
 /** Which stops (assignment ids) are left while towing, for the people on them. */
-export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, dayNotes: Record<string, Any[]>): Set<number> {
+export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, dayNotes: Record<string, Any[]>, car: string | null = null): Set<number> {
   const out = new Set<number>()
+  const own = ownRe(car)
   // Marks carried from earlier days count from before the day starts (-1).
   let carried: { t: number; on: boolean; who: Set<number> }[] = []
   const sorted = [...days].sort((a, b) => (a.day_number ?? 0) - (b.day_number ?? 0))
@@ -48,7 +51,7 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
     for (const r of rows) {
       if (UNTOW.test(r.text)) marks.push({ t: r.t, on: false, who: r.who })
       else if (TOW.test(r.text)) marks.push({ t: r.t, on: true, who: r.who })
-      else if (OWN.test(r.text) || PARK.test(r.text)) marks.push({ t: r.t, on: false, who: r.who })
+      else if (own.test(r.text) || PARK.test(r.text)) marks.push({ t: r.t, on: false, who: r.who })
     }
     const shares = (a: Set<number>, b: Set<number>) => !a.size || !b.size || [...a].some(w => b.has(w))
     const stateAt = (t: number, who: Set<number>) => {
@@ -92,8 +95,17 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
       // A zone written in the row wins, as on paper and in the feed (Panel FT3 R3, Sol).
       const own = (a: Any) => zoneFromText(String(a.notes || '')) ?? placeZone(a.place)
       const zx = own(x.a) ?? own(y.a), zy = own(y.a) ?? zx
-      const shift = d.date ? zoneOffsetMin(zx, d.date, from) - zoneOffsetMin(zy, d.date, rally(y.t)) : 0
-      out.set(x.a.id, rally(y.t) - from + shift)
+      if (!d.date) { out.set(x.a.id, rally(y.t) - from); continue }
+      // Each end as an instant: on the fall-back night a written "(CST)" picks its 01:10, an untagged clock the first
+      // one, as the calendar does (shared rmpRowStartUtc; Panel FT3 R8, Sol).
+      const inst = (a: Any, rm: number, zone: string | null) => {
+        const day = new Date(`${d.date}T12:00:00Z`); if (rm >= 1440) day.setUTCDate(day.getUTCDate() + 1)
+        const date = day.toISOString().slice(0, 10), m = ((rm % 1440) + 1440) % 1440
+        const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+        const u = rmpRowStartUtc(date, hhmm, zone, String(a.notes || ''))
+        return u != null ? u / 60000 : Date.parse(`${date}T00:00:00Z`) / 60000 + m - zoneOffsetMin(zone, d.date, rm)
+      }
+      out.set(x.a.id, Math.round(inst(y.a, rally(y.t), zy) - inst(x.a, from, zx)))
     }
   }
   return out
@@ -127,7 +139,9 @@ export function useRmpTowing(): Set<number> {
   const days = useTripStore(s => s.days)
   const assignments = useTripStore(s => s.assignments)
   const dayNotes = useTripStore(s => s.dayNotes)
-  return useMemo(() => rmpTowingStops(days as Any[], assignments as Any, dayNotes as Any), [days, assignments, dayNotes])
+  const title = useTripStore(s => s.trip?.title)
+  const car = /\bcar\s+(\d{1,4})\b/i.exec(String(title || ''))?.[1] ?? null
+  return useMemo(() => rmpTowingStops(days as Any[], assignments as Any, dayNotes as Any, car), [days, assignments, dayNotes, car])
 }
 
 const hm = (sec: number) => { const m = Math.round(sec / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min` }

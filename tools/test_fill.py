@@ -374,7 +374,8 @@ check('tow follows the note\'s people', any('towing' in t and 'Shop' in t for _,
 import re as _re
 tow_ts = (pathlib.Path(__file__).parent.parent / 'overlay/client/src/rmp/tow.ts').read_text()
 rules = json.loads((pathlib.Path(__file__).parent / 'fill-rules.json').read_text())['drive_legs']
-js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW', 'PARK', 'OWN')}
+js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW', 'PARK')}
+js['OWN'] = _re.search(r'^const OWN_SRC = String\.raw`(.*)`$', tow_ts, _re.M).group(1)
 check('tow.ts TOW matches fill-rules', js['TOW'] == rules['tow_match'], (js['TOW'], rules['tow_match']))
 check('tow.ts UNTOW matches fill-rules', js['UNTOW'] == rules['untow_match'], (js['UNTOW'], rules['untow_match']))
 check('tow.ts PARK matches fill-rules', js['PARK'] == rules['park_match'], (js['PARK'], rules['park_match']))
@@ -399,7 +400,7 @@ check('drive row has its people', lv and lv[0].get('rmp_people') == [2, 3], lv)
 check('leg too short for the drive is reported', any('Lodge' in t and 'Shop' in t for t in res.get('too_tight', [])), res)
 
 # A trailer left on a lot is parked (Panel FT3 R1, Opus R1-2); hitching at the yard still tows.
-_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I); _pk = _re.compile(rules['park_match'], _re.I); _ow = _re.compile(rules['own_power_match'], _re.I)
+_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I); _pk = _re.compile(rules['park_match'], _re.I); _ow = _re.compile(rules['own_power_match'].replace('{car}', '141'), _re.I)
 def _state(t):  # the order fill and the chips use
     return False if _un.search(t) else True if _tw.search(t) else False if (_pk.search(t) or _ow.search(t)) else None
 for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Arrive Sudbury, trailer in the back lot, hitch lock on', 'Arrive Trois-Rivières; trailer by the light pole',
@@ -417,8 +418,14 @@ for phrase in ['Park the truck and trailer at the hotel', 'Leave the truck and t
     check(f'parked: {phrase}', _state(phrase) is False, phrase)
 for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)',
                'Wash the truck and trailer', 'Border: truck and trailer papers ready', 'Brakes and trailer tyres checked',
-               'Unload tools with the trailer ramps', 'Dinner with the trailer crew', 'Passports for all four and the truck and trailer registrations']:
+               'Unload tools with the trailer ramps', 'Dinner with the trailer crew', 'Passports for all four and the truck and trailer registrations',
+               'F-250 leaves the shop', 'Ram 2500 leaves for service', 'Drive 90 min to the lodge', '250 leaves at 06:00']:  # not car 141: still towing (Opus R8-1)
     check(f'no change: {phrase}', _state(phrase) is None, phrase)
+# With no car number in the title: any number, but not a model ("F-250") or a duration ("Drive 90 min").
+check('tow.ts uses the same no-car fallback as fill', ('String.raw`' + rmp.OWN_NO_CAR + '`') in tow_ts)
+_ow0 = _re.compile(rules['own_power_match'].replace('{car}', rmp.OWN_NO_CAR), _re.I)
+for phrase, want in [('717 leaves HQ', True), ('Drive 717 to parc ferme', True), ('F-250 leaves the shop', False), ('Drive 90 min to Mattawa', False), ('Drive 45 mins', False)]:
+    check(f'own power without a car number: {phrase}', bool(_ow0.search(phrase)) is want, phrase)
 
 # A dinner row for the refuel crew covers them only; the service crew still gets dinner, for its people (Sol, Astra).
 b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
@@ -739,6 +746,21 @@ b = {'places': [hq], 'reservations': [], 'accommodations': [],
 api, res = run(b, {})
 wk = [x for x in api.added if x['text'].endswith('Wake up') and x['time'] < '09:00']
 check('wake stays everyone\'s on a day with an everyone row', wk and not wk[0].get('rmp_people'), wk)
+
+# Sol R8: a tagged arrival "01:10 (CST)" is 07:10Z. A stated 00:40 departure leaves 90 minutes, so an 80-minute drive
+# fits; the computed departure for 30+10 minutes is the first 01:30 (CDT), reported, not saved as 00:30.
+_x, _y = stop('00:00', lodge, 'Late service', who=(2,)), stop('01:10', shop, 'Arrive 01:10 (CST)', who=(2,))
+_ics = (f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261101T000000\r\nEND:VEVENT\r\n"
+        f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART:20261101T071000Z\r\nX-RMP-TZID:America/Chicago\r\nEND:VEVENT\r\n")
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [], '_ics': _ics,
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [{'id': 1001, 'text': 'Depart for the shop', 'time': '00:40', 'rmp_people': '[2]'}], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (4800, 60000)})
+check('tagged CST arrival: a stated 00:40 departure leaves 90 min for an 80 min drive', not any('the plan leaves' in t for t in res.get('too_tight', [])), res.get('too_tight'))
+b['days'][0]['notes_items'] = []
+api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
+check('tagged CST arrival: the computed departure is the first 01:30 (CDT), reported', not any('Leave for Shop' in x['text'] for x in api.added)
+      and any('first 01:30' in t and '(CDT)' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

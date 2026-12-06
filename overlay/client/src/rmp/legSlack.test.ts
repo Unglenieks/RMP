@@ -53,3 +53,15 @@ describe('RMP towing chips', () => {
     expect(out.has(21)).toBe(false)
   })
 })
+
+describe('RMP leg slack on the fall-back night (Sol R8)', () => {
+  const chi = { id: 31, lat: 41.88, lng: -87.63 }
+  it('00:40 to 01:10 (CST) is 90 minutes', () => {
+    const slack = rmpLegSlack([{ id: 14, date: '2026-10-31' }], { '14': [a(40, '00:40', chi, 0), { ...a(41, '01:10', chi, 1), notes: 'Release 01:10 (CST)' }] })
+    expect(slack.get(40)).toBe(90)
+  })
+  it('01:30 (CST) to 02:10 is 40 minutes', () => {
+    const slack = rmpLegSlack([{ id: 15, date: '2026-10-31' }], { '15': [{ ...a(42, '01:30', chi, 0), notes: 'Leave 01:30 (CST)' }, a(43, '02:10', chi, 1)] })
+    expect(slack.get(42)).toBe(40)
+  })
+})

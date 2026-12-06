@@ -986,6 +986,10 @@ def cmd_track(api: Api, args) -> None:
     print(json.dumps(out, ensure_ascii=False))
 
 
+# own_power_match's {car} when the trip title names no car: any number not after a hyphen ("F-250") and not a duration.
+OWN_NO_CAR = r'(?<![\w-])\d{2,4}(?! ?(min|mins|h|hr|hrs|hours|km|mi)\b)'
+
+
 def cmd_fill(api: Api, args) -> None:
     rules = json.loads(pathlib.Path(args.rules or DEFAULT_RULES).read_text())
     trip = find_trip(api, args.trip)
@@ -1041,10 +1045,20 @@ def cmd_fill(api: Api, args) -> None:
             if offs_ and a_['id'] not in zones:  # an older feed: a UTC start without X-RMP-TZID
                 zones[a_['id']] = fixed_zone(offs_[0])
     # Minutes to add to a wall-clock difference from x to y for the real time between them (zone change that day).
+    def row_offset(r, zone, date, t):
+        """The offset a row's clock t (rally minutes) means: its written abbreviation where that names one of the two
+        meanings of a repeated clock, else the first occurrence (as calendars read it) (Panel FT3 R8, Sol)."""
+        cands = {zone_offset(zone, date, t - 180), zone_offset(zone, date, t + 180), zone_offset(zone, date, t)}
+        valid = [o for o in cands if utc_offset_at(zone, date, t - o) == o]
+        offs = explicit_offsets(r.get('text') or r.get('notes'))
+        if len(valid) > 1:
+            return offs[0] if offs and offs[0] in valid else max(valid)
+        return valid[0] if valid else zone_offset(zone, date, t)
+
     def depart_clock(x, y, date, total):
         zx, zy = zones.get(x.get('id')), zones.get(y.get('id'))
         zx, zy = zx or zy, zy or zx
-        arr_utc = rally(y['t']) - zone_offset(zy, date, rally(y['t']))
+        arr_utc = rally(y['t']) - row_offset(y, zy, date, rally(y['t']))
         dep_utc = arr_utc - total
         local = dep_utc + utc_offset_at(zx, date, dep_utc)  # an instant has one offset; a clock time may have two
         # Is this clock time ambiguous that night (it happens twice when the clocks go back)? Then a timed row can't
@@ -1075,14 +1089,14 @@ def cmd_fill(api: Api, args) -> None:
         if len(valid) > 1:
             return None, 'twice'
         o = valid[0] if valid else zone_offset(zx, date, leave)
-        arr_utc = rally(y['t']) - zone_offset(zy, date, rally(y['t']))
+        arr_utc = rally(y['t']) - row_offset(y, zy, date, rally(y['t']))
         return arr_utc - (leave - o), None
 
     # Each end on its own zone at its own dated clock; an end whose zone isn't known takes the other end's.
     def zshift(x, y, date, tx, ty):
         zx, zy = zones.get(x.get('id')), zones.get(y.get('id'))
         zx, zy = zx or zy, zy or zx
-        return zone_offset(zx, date, tx) - zone_offset(zy, date, ty)
+        return row_offset(x, zx, date, tx) - row_offset(y, zy, date, ty)
     who_of: dict[tuple, set] = {}  # (day id, text) → the people a generated row is for (field test 4, B5)
     tow_carry: list = []
     for d in days:
@@ -1242,7 +1256,9 @@ def cmd_fill(api: Api, args) -> None:
             tow_re = re.compile(rules['drive_legs'].get('tow_match', r'$^'), re.I)
             untow_re = re.compile(rules['drive_legs'].get('untow_match', r'$^'), re.I)
             park_re = re.compile(rules['drive_legs'].get('park_match', r'$^'), re.I)
-            own_re = re.compile(rules['drive_legs'].get('own_power_match', r'$^'), re.I)
+            # The plan's own car number ("· Car 141"); without one, any number not after a hyphen and not a duration (Opus R8-1).
+            _car = re.search(r'\bcar\s+(\d{1,4})\b', str(trip.get('title') or ''), re.I)
+            own_re = re.compile(rules['drive_legs'].get('own_power_match', r'$^').replace('{car}', _car.group(1) if _car else OWN_NO_CAR), re.I)
             # A mark applies to its row's people (a note row, with none, to everyone), and the state carries into
             # the next day: the trailer stays hitched overnight until a row drops it.
             tow_marks = [(-1, on, who) for _, on, who in tow_carry]
@@ -1318,7 +1334,7 @@ def cmd_fill(api: Api, args) -> None:
                     if st_offs and len(valid_) > 1 and st_offs[0] in valid_:
                         # A departure written with its abbreviation ("01:30 (CST)") is that instant (Panel FT3 R6, Sol).
                         zy_ = zones.get(y.get('id')) or zones.get(x.get('id'))
-                        room = (rally(y['t']) - zone_offset(zy_, d.get('date'), rally(y['t']))) - (rally(stated[-1]['t']) - st_offs[0])
+                        room = (rally(y['t']) - row_offset(y, zy_, d.get('date'), rally(y['t']))) - (rally(stated[-1]['t']) - st_offs[0])
                     else:
                         room = rally(y['t']) - rally(stated[-1]['t']) + zshift(x, y, d.get('date'), rally(stated[-1]['t']), rally(y['t']))
                     if minutes > room:
@@ -1364,7 +1380,7 @@ def cmd_fill(api: Api, args) -> None:
                     # Said, not acted on: a row after the latest departure is on the road, or the drive doesn't fit
                     # (Panel FT3 R5: Opus's lunch on the way, Astra's radio check at the origin).
                     av_, _w = leave_check(x, y, d.get('date'), max(late))
-                    what = (f"the {minutes} min drive no longer fits" if av_ is None or av_ < minutes else
+                    what = (f"the {minutes} min drive no longer fits" + (f" (it leaves {av_} min)" if av_ is not None else "") if av_ is None or av_ < minutes else
                             f"it leaves {av_} min: the {minutes} min drive fits, without all of the {rules['drive_legs']['buffer_minutes']} min margin")
                     tight.append(f"{d.get('date')} {hhmm(latest)} → {y['place'].get('name', '')}: their row at {hhmm(max(late))} is after the "
                                  f"last time they can leave ({hhmm(deadline)}, or {hhmm(latest)} with the margin); if it is at {x['place'].get('name', '')}, {what}")

@@ -142,19 +142,56 @@ index 02287f6..e32f03a 100644
    const hideOverview = useCallback(() => {
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
+diff --git a/client/src/utils/dayMerge.test.ts b/client/src/utils/dayMerge.test.ts
+index 712b4fd..a041778 100644
+--- a/client/src/utils/dayMerge.test.ts
++++ b/client/src/utils/dayMerge.test.ts
+@@ -870,3 +870,32 @@ describe('getMergedItems: bookings in different time zones (#2929)', () => {
+     expect(items.map(keyOf)).toEqual([17 * 60, 20 * 60 + 20])
+   })
+ })
++
++// RMP: on the fall-back night (Toronto, Sat 31 Oct 2026 → Sun 1 Nov) every row orders by its instant. A bus booking
++// with endpoint zones used to keep TREK's plain clock slot beside the instant keys, about 4 h apart, which put the
++// evening's notes after midnight (Panel FT3 R8, Opus R8-2).
++describe('RMP: a zoned booking on the fall-back night', async () => {
++  const { rmpKnowDays } = await import('../rmp/bookingClock')
++  const DAY = 931
++  rmpKnowDays([{ id: DAY, date: '2026-10-31' }])
++  const SVC = { lat: 47.65, lng: -70.15 }, SS1 = { lat: 47.7, lng: -70.3 }
++  const bus = {
++    id: 1, type: 'bus', day_id: DAY, end_day_id: DAY, title: 'Shuttle bus to SS1',
++    reservation_time: '2026-10-31T12:00', reservation_end_time: '2026-10-31T12:30',
++    metadata: JSON.stringify({ departure_timezone: 'America/Toronto', arrival_timezone: 'America/Toronto' }),
++    endpoints: [
++      { role: 'from', sequence: 0, name: 'Service', code: null, local_time: null, local_date: null, timezone: 'America/Toronto', ...SVC },
++      { role: 'to', sequence: 1, name: 'SS1', code: null, local_time: null, local_date: null, timezone: 'America/Toronto', ...SS1 },
++    ],
++  }
++  const stop = (id: number, time: string) => ({ id, order_index: id, place: { place_time: time, ...SVC } })
++
++  it('keeps the evening notes in the evening, before the night\'s rows', () => {
++    const dayAssignments = [stop(10, '20:45'), stop(11, '22:45'), stop(12, '01:30')]
++    const dayNotes = [{ id: 30, sort_order: 0, time: '18:15', text: 'Dinner' }, { id: 31, sort_order: 1, time: '01:10', text: 'Call home (EST)' }]
++    const items = getMergedItems({ dayAssignments, dayNotes, dayTransports: [bus], dayId: DAY })
++    expect(items.map(i => `${i.type}:${i.data.id}`)).toEqual(['transport:1', 'note:30', 'place:10', 'place:11', 'place:12', 'note:31'])
++    const keys = items.map(chronoKeyOf(items, DAY, getDisplayTimeForDay))
++    expect([...keys].sort((a, b) => (a as number) - (b as number))).toEqual(keys)
++  })
++})
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..efa4dce 100644
+index 33d6b74..1b478e1 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,6 @@
 -import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, zoneFromText } from '@trek/shared'
++import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, zoneFromText } from '@trek/shared'
 +import { rmpBookingKey, rmpDayDate } from '../rmp/bookingClock' // RMP
 +import { placeZone } from '../rmp/printModel' // RMP
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -396,7 +398,20 @@ export function chronoKeyOf(
+@@ -396,7 +398,24 @@ export function chronoKeyOf(
      return parseTimeToMinutes(getDisplayTime(it.data, dayId))
    }
    const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
@@ -163,14 +200,18 @@ index 33d6b74..efa4dce 100644
 +  // by the instant (rmpFallBackShift).
 +  const textOf = (it: MergedItem): string => it.type === 'place' ? String(it.data?.notes ?? '')
 +    : it.type === 'note' ? `${it.data?.text ?? ''} ${it.data?.time ?? ''}` : String(it.data?.title ?? '')
-+  const both = rmpDayHasBothTags(items.map(textOf))
++  // A day whose night is the fall-back one (or that names both CDT and CST) orders by instant (Panel FT3 R8, Astra).
++  const placeZone0 = items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null
++  const both = rmpDayHasBothTags(items.map(textOf)) || rmpIsFallBackNight(placeZone0, rmpDayDate(dayId))
 +  // On a day that names both, every row by its instant in its own zone (its written zone, else its venue's, else the
 +  // day's first venue's), so the repeated hour reads in the order it happens (Panel FT3 R7, Astra).
 +  const zoneOf = (it: MergedItem): string | null => zoneFromText(textOf(it)) ?? (it.type === 'place' ? placeZone(it.data?.place) : null)
 +  const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
 +  const dayDate = both ? rmpDayDate(dayId) : null
 +  const shift = (it: MergedItem, k: number | null) => (k == null || !both || k < 0 ? k : rmpInstantKey(k, textOf(it), zoneOf(it) ?? dayZone, dayDate))
-+  return it => (zoned.has(it) ? (zoned.get(it) as number)
++  // On such a day TREK's zoned clock slots (a booking with endpoint zones and stops near it) would stay plain clock
++  // minutes beside instant keys, about 4 h apart: every row takes the instant key instead (Panel FT3 R8, Opus R8-2).
++  return it => (zoned.has(it) && !both ? (zoned.get(it) as number)
 +    : it.type !== 'place' && it.type !== 'note' ? shift(it, rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId))
 +    : shift(it, rallyMinutes(clockOf(it))))
  }

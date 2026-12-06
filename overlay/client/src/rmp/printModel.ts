@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpRowZones, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -171,8 +171,8 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   ]
   // Untimed rows (a day's note, an untimed award) lead the day instead of trailing after "Bed" (field test 3).
   // On the fall-back night, rows naming CDT and CST print in the order they happen (Panel FT3 R6, Sol).
-  const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what))
   const dayZone = rows.find(r => r.geoZone)?.geoZone ?? null
+  const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(dayZone, day.date)
   const key = (r: Row) => (r.time == null ? -1 : both
     ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, zoneFromText(r.zoneText ?? r.what) ?? r.geoZone ?? dayZone, day.date)
     : rallyKey(r.time))

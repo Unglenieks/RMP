@@ -168,3 +168,43 @@ export function rmpInstantKey(rallyMin: number, text: string | null | undefined,
   const off = w != null && offs.includes(w) ? w : Math.max(...offs)
   return rallyMin - off
 }
+
+/** Whether the night after a rally day is the one the clocks go back in a zone (its 01:30 happens twice). */
+export function rmpIsFallBackNight(zone: string | null | undefined, dayDate: string | null | undefined): boolean {
+  if (!zone || !dayDate) return false
+  const d = new Date(`${dayDate}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)
+  return rmpWallOffsets(zone, d.toISOString().slice(0, 10), '01:30').length > 1
+}
+
+/** The instant (ms) a row starts at on the fall-back night, or null for an ordinary TZID start: its written
+ *  abbreviation where that names one of the two meanings, else the first occurrence of an ambiguous clock (as
+ *  calendars read it). The calendar feed exports such rows in UTC (Panel FT3 R5–R8). */
+export function rmpRowStartUtc(date: string, hhmm: string, zone: string | null | undefined, text: string | null | undefined): number | null {
+  if (!zone) return null
+  const offs = rmpExplicitOffsets(text)
+  let off = offs.length ? rmpWrittenOffsetToUse(offs[0], zone, date, hhmm) : null
+  if (off == null) {
+    const all = rmpWallOffsets(zone, date, hhmm)
+    if (all.length > 1) off = Math.max(...all)
+  }
+  if (off == null) return null
+  const [h, mi] = hhmm.split(':').map(Number)
+  return Date.parse(`${date}T00:00:00Z`) + (h * 60 + mi) * 60000 - off * 60000
+}
+
+/** The end instant of a row that starts at an instant: its own clock's first instant after the start (on its date
+ *  or the next), with the end's written abbreviation when the row writes two; else 15 real minutes. */
+export function rmpRowEndUtc(startMs: number, endClock: string | null | undefined, zone: string | null | undefined, date: string, text: string | null | undefined): number {
+  if (!endClock || !zone) return startMs + 15 * 60000
+  const hhmm = endClock.slice(0, 5)
+  const offs = rmpExplicitOffsets(text)
+  const written = offs.length > 1 ? offs[offs.length - 1] : null
+  const [h, mi] = hhmm.split(':').map(Number)
+  const next = new Date(`${date}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 1)
+  for (const d of [date, next.toISOString().slice(0, 10)]) {
+    const wall = Date.parse(`${d}T00:00:00Z`) + (h * 60 + mi) * 60000
+    const cands = rmpWallOffsets(zone, d, hhmm).filter(o => written == null || o === written).sort((a, b) => b - a)
+    for (const o of cands) if (wall - o * 60000 > startMs) return wall - o * 60000
+  }
+  return startMs + 15 * 60000
+}

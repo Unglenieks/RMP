@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -42,6 +42,21 @@ const order = [['Second call 01:05 (CST)', 65], ['Release spare radio 01:10 (CDT
   .sort((a, b) => k(a[1] as number, a[0] as string) - k(b[1] as number, b[0] as string)).map(r => (r[0] as string).split(' ')[0])
 assert.deepEqual(order, ['Collect', 'Release', 'Second'])
 assert.ok(k(1310 - 1440, 'Dinner') < k(55, 'Collect'), 'evening before the night')
+// Astra R8: one tag only. Untagged 01:50 pickup (first 01:50, 06:50Z) before 01:10 (CST) dispatch (07:10Z).
+assert.equal(rmpIsFallBackNight('America/Chicago', '2026-10-31'), true)
+assert.equal(rmpIsFallBackNight('America/Chicago', '2026-10-30'), false)
+assert.ok(k(110, 'First radio pickup') < k(70, 'Second radio dispatch 01:10 (CST)'))
+// What the feed exports (rmpRowStartUtc/rmpRowEndUtc): zero, one and two abbreviations on Chicago's fall-back night.
+const iso = (ms: number | null) => (ms == null ? null : new Date(ms).toISOString().slice(11, 16))
+const st0 = rmpRowStartUtc('2026-11-01', '01:50', 'America/Chicago', 'First radio pickup')
+assert.equal(iso(st0), '06:50', 'untagged 01:50: first occurrence')
+assert.equal(iso(rmpRowEndUtc(st0!, null, 'America/Chicago', '2026-11-01', 'First radio pickup')), '07:05', '15 real minutes')
+assert.equal(iso(rmpRowStartUtc('2026-11-01', '01:10', 'America/Chicago', 'Dispatch 01:10 (CST)')), '07:10', 'one tag: CST')
+const st2 = rmpRowStartUtc('2026-11-01', '01:50', 'America/Chicago', 'Watch 01:50 (CDT) to 01:10 (CST)')
+assert.equal(iso(rmpRowEndUtc(st2!, '01:10', 'America/Chicago', '2026-11-01', 'Watch 01:50 (CDT) to 01:10 (CST)')), '07:10', 'two tags: 20 minutes')
+assert.equal(rmpRowStartUtc('2026-10-30', '16:30', 'America/Chicago', 'Call home (CST)'), null, 'ordinary day: TZID export')
+assert.equal(rmpRowStartUtc('2026-11-01', '23:50', 'America/Chicago', 'Late watch'), null)
+
 // Opus R7-3 negatives: no shift outside the repeated hour.
 const ny = (m: number, t: string, date: string) => rmpInstantKey(m, t, 'America/New_York', date)
 assert.ok(ny(930, 'Fuel run', '2026-10-30') < ny(960, 'Radio check 16:00 (EDT)', '2026-10-30'), 'Friday 15:30 before 16:00 (EDT), with an EST row that day')
