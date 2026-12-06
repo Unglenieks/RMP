@@ -102,6 +102,20 @@ export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Plac
 
 export type RmpRoutePoint = Pt & { rmpPin?: [number, number] }
 
+/** RMP (P6 R1, Sol 6): a leg's chip while the router works, or when it refused: a stand-in segment with the status as its
+ *  text and no figures (duration 0, so no slack arithmetic; distance 0, so no total grows). `rmpStatus` marks it. */
+export function rmpPlaceholderLegs<P extends Pt & { rmpPin?: [number, number]; isPlace?: boolean }>(run: readonly P[], status: 'pending' | 'unrouted', mode: string, hotelBookendOf?: (a: P, b: P) => string | undefined): Record<string, unknown>[] {
+  const text = status === 'pending' ? 'working out drive times…' : 'no drive time: the router gave no road'
+  const out: Record<string, unknown>[] = []
+  for (let i = 0; i + 1 < run.length; i++) {
+    const a = run[i], b = run[i + 1]
+    const from = a.rmpPin ?? [a.lat, a.lng], to = b.rmpPin ?? [b.lat, b.lng]
+    const hb = hotelBookendOf?.(a, b)
+    out.push({ from, to, mid: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], distance: 0, duration: 0, walkingText: text, drivingText: text, durationText: text, distanceText: '', mode, rmpStatus: status, ...(hb ? { hotelBookend: hb } : {}) })
+  }
+  return out
+}
+
 /** The stage pass a row is about, from its own text: "TC2 · SS2 Nehalem Divide Reverse II ATC" and "SS2 … · 9.68 mi"
  *  are pass 2. A stage run several times a day at one venue (SS1/SS2, SS3/SS4) is one pass per number, joined by the
  *  transit from the finish back to the start (P5 R4, Astra). Null when the row names no stage number. */

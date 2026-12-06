@@ -104,7 +104,7 @@ index 967b8f7..b18b230 100644
      lastWay,
      drawMorning ? morningHotel : null,
 diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/components/Map/TripRouteOverview.tsx
-index d7205af..19e46ca 100644
+index d7205af..86d606e 100644
 --- a/client/src/components/Map/TripRouteOverview.tsx
 +++ b/client/src/components/Map/TripRouteOverview.tsx
 @@ -6,6 +6,7 @@ import { routeModeIcon } from '../Planner/routeModes'
@@ -126,7 +126,7 @@ index d7205af..19e46ca 100644
    return (
      <div
        ref={cardRef}
-@@ -66,17 +71,31 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+@@ -66,17 +71,37 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
      >
        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: '10px 14px 8px' }}>
          <span className="text-content-muted" style={{ fontSize: 'calc(11px * var(--fs-scale-caption, 1))', textTransform: 'uppercase', letterSpacing: 0.4 }}>
@@ -143,6 +143,12 @@ index d7205af..19e46ca 100644
            {overview.loading && <span className="text-content-muted" style={{ fontWeight: 400 }}>{' '}…</span>}
          </span>
        </div>
++      {/* RMP: one legend line for the estimate dash (P6 R1, Fable F4): the same dash on the day's map and the overview. */}
++      {(overview.loading || (overview.unroutedLegs ?? 0) > 0) && (
++        <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-estimate-legend>
++          Dashed line: not routed yet, or the router gave no road (an estimate, straight between the venues).
++        </div>
++      )}
 +      {/* RMP: travel days stay off this card (rmp/overviewDays); selecting one still draws its own route. */}
 +      {rmpEventDaysOnly && (
 +        <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-event-days-note>
@@ -160,7 +166,7 @@ index d7205af..19e46ca 100644
        {/* A leg the router refused stays a straight line and adds nothing to the sum, so
            the total is short by however much road those legs are. Said in words rather than
            left to the reader to notice, because the number is what a fuel estimate starts from. */}
-@@ -118,7 +137,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+@@ -118,7 +143,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
                  />
                )}
                <span className="text-content-muted" style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
@@ -261,10 +267,26 @@ index d406011..962ef9a 100644
            // Without the booked nights: the day already shows each of them as its
            // own pill, and the stop a booking writes for the drive would be that
 diff --git a/client/src/pages/tripPlanner/useTripPlanner.ts b/client/src/pages/tripPlanner/useTripPlanner.ts
-index 02287f6..e32f03a 100644
+index 02287f6..1cdea02 100644
 --- a/client/src/pages/tripPlanner/useTripPlanner.ts
 +++ b/client/src/pages/tripPlanner/useTripPlanner.ts
-@@ -380,7 +380,9 @@ export function useTripPlanner() {
+@@ -73,6 +73,7 @@ import { useMailPrefillLink } from '../../components/MailIngest/useMailPrefillLi
+ import { usePlannerAddons } from './usePlannerAddons'
+ import { RMP_HIDDEN_TABS } from '../../rmp/hidden' // RMP
+ import { useRmpOverview } from '../../rmp/overviewDays' // RMP
++import { rmpRenamePeople } from '../../rmp/people' // RMP
+ 
+ /**
+  * The trip's roster from the server: the owner and the members. Null offline
+@@ -204,6 +205,7 @@ export function useTripPlanner() {
+   const refreshMembers = useCallback(async () => {
+     const roster = await fetchRoster(tripId)
+     if (roster) setTripMembers(roster)
++    if (roster) rmpRenamePeople(roster) // RMP: the loaded rows' and bookings' names follow a guest rename (P6 R1, Neon 2)
+   }, [tripId])
+   // A member added, removed or renamed elsewhere, and the trip going away under us.
+   useTripRosterSync(tripId, refreshMembers)
+@@ -380,7 +382,9 @@ export function useTripPlanner() {
    const [overviewSetAsideFor, setOverviewSetAsideFor] = useState<number | null>(null)
    const overviewShown = overviewRemembered && overviewSetAsideFor !== tripId
    // Road trip mode draws its own overview.
@@ -276,18 +298,18 @@ index 02287f6..e32f03a 100644
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
 diff --git a/client/src/hooks/useRouteCalculation.ts b/client/src/hooks/useRouteCalculation.ts
-index 7c92ef1..d7e8dd1 100644
+index 7c92ef1..3c9653c 100644
 --- a/client/src/hooks/useRouteCalculation.ts
 +++ b/client/src/hooks/useRouteCalculation.ts
 @@ -6,6 +6,7 @@ import { useSettingsStore } from '../store/settingsStore'
  import { useTripAddonEnabled } from '../store/tripAddonsStore'
  import { calculateRouteWithRetries, type RouteProfileKey } from '../components/Map/routeRetry'
  import { buildDayRouteRuns, hotelBookendOf, TRANSPORT_TYPES, type DayRouteInputs } from '../components/Map/dayRoutePlan'
-+import { rmpIsFlightLike, rmpPinLeg } from '../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpPinLeg, rmpPlaceholderLegs } from '../rmp/routeGroups' // RMP
  import { dayViaLookup, foldViaLegs, threadVias, viaKeyOf, viasOnDayLeg } from '../utils/dayRouteVias'
  import { resolveLegMode } from '../components/Planner/legMode'
  import type { RoadtripVia } from '@trek/shared'
-@@ -83,8 +84,10 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+@@ -83,8 +84,12 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
  
      // Draw straight lines immediately for snappiness, then upgrade to the real
      // OSRM (or plugin-provided) road geometry.
@@ -296,10 +318,12 @@ index 7c92ef1..d7e8dd1 100644
      setRoute(straightLines())
 -    setRouteWalking([])
 +    setRouteWalking(straightLines().map(() => true))
++    // RMP: the chips say the drive times are being worked out, instead of showing nothing (P6 R1, Sol 6).
++    setRouteSegments(runsWithHotel.flatMap(run => rmpPlaceholderLegs(run, 'pending', day?.default_transport_mode || profile, hotelBookendOf) as unknown as RouteSegment[]))
  
      const tripId = useTripStore.getState().trip?.id ?? null
      const controller = new AbortController()
-@@ -109,7 +112,9 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+@@ -109,7 +114,9 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
          // leg so concatenated legs don't leave a duplicate at each junction. A switch
          // between walking and riding starts a new polyline at the shared point, so the
          // walked part can be drawn in its own style without a gap (#2532).
@@ -310,7 +334,7 @@ index 7c92ef1..d7e8dd1 100644
            if (polyline.length > 0 && walks !== polylineWalks) {
              const joint = polyline[polyline.length - 1]
              finishPolyline()
-@@ -137,18 +142,19 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+@@ -137,18 +144,20 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
            try {
              // A busy router is waited out rather than left as straight lines until the next edit.
              const r = await calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId })
@@ -330,10 +354,11 @@ index 7c92ef1..d7e8dd1 100644
              // Routing failed for these legs — fall back to straight lines, no times.
 -            pushCoords(straight(), mode === 'walking')
 +            pushCoords(straight(), true) // RMP: an estimate, drawn dashed
++            allLegs.push(...(rmpPlaceholderLegs(chunk, 'unrouted', mode, hotelBookendOf) as unknown as RouteSegment[])) // RMP: the chip says so (P6 R1, Sol 6)
            }
            i = end
          }
-@@ -166,7 +172,7 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+@@ -166,7 +175,7 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
    const transportSignature = useMemo(() => {
      if (!selectedDayId) return ''
      return reservationsForSignature
@@ -343,7 +368,7 @@ index 7c92ef1..d7e8dd1 100644
          const pos = r.day_positions?.[selectedDayId] ?? r.day_positions?.[String(selectedDayId)] ?? r.day_plan_position
          // Include endpoints so adding/moving a departure/arrival location re-routes.
 diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/components/Map/tripRouteGeometry.ts
-index ba4ea2f..fa6c445 100644
+index ba4ea2f..af2b137 100644
 --- a/client/src/components/Map/tripRouteGeometry.ts
 +++ b/client/src/components/Map/tripRouteGeometry.ts
 @@ -1,6 +1,7 @@
@@ -354,7 +379,25 @@ index ba4ea2f..fa6c445 100644
  import { dayViaLookup, foldViaLegs, threadVias, viasOnDayLeg, type DayViaLookup } from '../../utils/dayRouteVias'
  import { projectDayItinerary } from './dayTourProjection'
  import { resolveLegMode } from '../Planner/legMode'
-@@ -63,7 +64,7 @@ export interface TripRouteInputs extends DayRouteInputs {
+@@ -19,6 +20,8 @@ export interface TripOverviewDay {
+   color: { line: string; casing: string }
+   /** One polyline per run of the day, `[lat, lng]`. */
+   lines: [number, number][][]
++  /** RMP: for each entry of `lines`, whether it is a straight estimate (no road from the router yet, or refused). */
++  rmpEstimated?: boolean[]
+   /** Saved Tours are not routed legs and keep their own map style. */
+   tourLines?: [number, number][][]
+   segments: RouteSegment[]
+@@ -41,6 +44,8 @@ export interface TripRouteSummary {
+   lines: [number, number][][]
+   /** The colour of each entry of `lines`, same index. */
+   lineColors: { line: string; casing: string }[]
++  /** RMP: which entries of `lines` are straight estimates, same index (drawn dashed, like the day's own map). */
++  rmpEstimated?: boolean[]
+   segments: RouteSegment[]
+   /** Every drawn coordinate, so a map can frame the whole trip at once. */
+   focusPoints: [number, number][]
+@@ -63,7 +68,7 @@ export interface TripRouteInputs extends DayRouteInputs {
  }
  
  /** A day reduced to the routing requests it needs, in the order they draw. */
@@ -363,7 +406,7 @@ index ba4ea2f..fa6c445 100644
  
  type Answer = { coordinates: [number, number][]; legs: RouteSegment[] } | null
  /** Every leg's answer so far, indexed like the plan: day, run, chunk. */
-@@ -115,6 +116,8 @@ export function planTripRoute(input: TripRouteInputs, profile: RouteProfileKey):
+@@ -115,6 +120,8 @@ export function planTripRoute(input: TripRouteInputs, profile: RouteProfileKey):
        day,
        runs: runs.map(run => chunkRun(run, day.default_transport_mode || profile, day.id, viaLookup)),
        tourLines,
@@ -372,26 +415,48 @@ index ba4ea2f..fa6c445 100644
      }))
  }
  
-@@ -124,7 +127,7 @@ export const emptyAnswers = (plan: TripRoutePlanDay[]): Answer[][][] =>
+@@ -124,15 +131,22 @@ export const emptyAnswers = (plan: TripRoutePlanDay[]): Answer[][][] =>
  
  /** Stitch the routed answers back onto the plan, in the order the days are travelled. */
  export function assembleTripRoute(plan: TripRoutePlanDay[], routed: Answer[][][]): TripOverviewDay[] {
 -  return plan.map(({ day, runs, tourLines }, d) => {
 +  return plan.map(({ day, runs, tourLines, rmpStageM }, d) => {
      const lines: [number, number][][] = []
++    const rmpEstimated: boolean[] = [] // RMP: a straight stretch is an estimate, drawn dashed like the day's own (P6 R1, Sol 3)
      const segments: RouteSegment[] = []
      let unroutedLegs = 0
-@@ -141,7 +144,7 @@ export function assembleTripRoute(plan: TripRoutePlanDay[], routed: Answer[][][]
+     runs.forEach((chunks, r) => {
+-      const polyline: [number, number][] = []
++      let polyline: [number, number][] = []
++      let estimated = false
++      const finish = () => { if (polyline.length >= 2) { lines.push(polyline); rmpEstimated.push(estimated) } }
+       chunks.forEach((chunk, c) => {
+         const answer = routed[d]?.[r]?.[c]
+         if (!answer) unroutedLegs++
++        const isEstimate = !answer || answer.coordinates.length < 2
++        // RMP: a new polyline where a routed stretch meets an estimated one, at the shared point, so each can be styled.
++        if (polyline.length > 0 && isEstimate !== estimated) { const joint = polyline[polyline.length - 1]; finish(); polyline = [joint] }
++        estimated = isEstimate
+         const coords = answer && answer.coordinates.length >= 2 ? answer.coordinates : straight(chunk.points)
+         for (const point of coords) {
+           // Drop the point shared with the previous chunk so concatenated legs
+@@ -141,9 +155,9 @@ export function assembleTripRoute(plan: TripRoutePlanDay[], routed: Answer[][][]
            if (last && last[0] === point[0] && last[1] === point[1]) continue
            polyline.push(point)
          }
 -        if (answer) for (const leg of answer.legs) segments.push({ ...leg, mode: chunk.mode })
 +        if (answer) answer.legs.forEach((leg, k) => segments.push({ ...rmpPinLeg(leg, chunk.points[k], chunk.points[k + 1]), mode: chunk.mode })) // RMP: pins kept
        })
-       if (polyline.length >= 2) lines.push(polyline)
+-      if (polyline.length >= 2) lines.push(polyline)
++      finish()
      })
-@@ -156,7 +159,7 @@ export function assembleTripRoute(plan: TripRoutePlanDay[], routed: Answer[][][]
+     const modes: string[] = []
+     for (const chunk of runs.flat()) if (!modes.includes(chunk.mode)) modes.push(chunk.mode)
+@@ -154,9 +168,10 @@ export function assembleTripRoute(plan: TripRoutePlanDay[], routed: Answer[][][]
+       title: day.title ?? null,
+       color: dayRouteColor(day),
        lines,
++      rmpEstimated, // RMP
        tourLines,
        segments,
 -      distance: segments.reduce((sum, s) => sum + s.distance, 0),
@@ -399,3 +464,37 @@ index ba4ea2f..fa6c445 100644
        duration: segments.reduce((sum, s) => sum + s.duration, 0),
        modes,
        unroutedLegs,
+@@ -170,6 +185,7 @@ export function summariseTripRoute(days: TripOverviewDay[]): TripRouteSummary {
+     days,
+     lines,
+     lineColors: days.flatMap(d => d.lines.map(() => d.color)),
++    rmpEstimated: days.flatMap(d => d.rmpEstimated ?? d.lines.map(() => false)), // RMP
+     segments: days.flatMap(d => d.segments),
+     focusPoints: [...lines.flat(), ...days.flatMap(day => (day.tourLines ?? []).flat())],
+     totalDistance: days.reduce((sum, d) => sum + d.distance, 0),
+diff --git a/client/src/pages/tripPlanner/PlanMapStage.tsx b/client/src/pages/tripPlanner/PlanMapStage.tsx
+index 3be3842..a02b786 100644
+--- a/client/src/pages/tripPlanner/PlanMapStage.tsx
++++ b/client/src/pages/tripPlanner/PlanMapStage.tsx
+@@ -93,7 +93,7 @@ export function PlanMapStage({
+         dayPlaces={dayPlaces}
+         route={roadtripActive ? roadtripMapLines : overviewActive ? tripOverview.lines : compared.route}
+         routeColors={roadtripActive ? roadtripLineColors : overviewActive ? tripOverview.lineColors : compared.routeColors}
+-        routeWalking={roadtripActive || overviewActive ? undefined : compared.routeWalking}
++        routeWalking={roadtripActive ? undefined : overviewActive ? tripOverview.rmpEstimated : compared.routeWalking} // RMP: the overview's estimates dashed too (P6 R1, Sol 3)
+         followSelection={!mapLocked || isMobile}
+         onToggleFollow={isMobile ? undefined : toggleMapLocked}
+         routeVias={roadtripActive ? roadtripMapVias : routeVias}
+diff --git a/client/src/mobile/screens/trip/map/MMapArea.tsx b/client/src/mobile/screens/trip/map/MMapArea.tsx
+index 47ca3ca..01b3227 100644
+--- a/client/src/mobile/screens/trip/map/MMapArea.tsx
++++ b/client/src/mobile/screens/trip/map/MMapArea.tsx
+@@ -394,7 +394,7 @@ export default function MMapArea({ planner, shell }: MMapAreaProps) {
+         dayPlaces={onStage ? undefined : planner.dayPlaces}
+         route={stageMap ? stageMap.lines : planner.overviewActive ? planner.tripOverview.lines : planner.route}
+         routeColors={stageMap ? stageMap.lineColors : planner.overviewActive ? planner.tripOverview.lineColors : undefined}
+-        routeWalking={stageMap || planner.overviewActive ? undefined : planner.routeWalking}
++        routeWalking={stageMap ? undefined : planner.overviewActive ? planner.tripOverview.rmpEstimated : planner.routeWalking} // RMP: the overview's estimates dashed too (P6 R1, Sol 3)
+         accessLines={stageMap ? stageMap.accessLines : undefined}
+         // A hit somebody tapped in the search sheet, a stop shown from its sheet, or the
+         // stations the fuel search is offering take the camera while their day is on

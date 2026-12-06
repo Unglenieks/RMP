@@ -245,7 +245,7 @@ index cc170bd..25925f3 100644
  
    const hasEndpoints = !!from && !!to
 diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
-index 3b065b8..317834b 100644
+index 3b065b8..9189a88 100644
 --- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
 +++ b/client/src/pages/sharedTrip/SharedBookingsView.tsx
 @@ -79,6 +79,9 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
@@ -258,6 +258,15 @@ index 3b065b8..317834b 100644
          <RouteBox type={r.type} facts={facts} />
          {legs.length > 1 ? (
            // A stopover booking lists each leg with its own carrier, number and route.
+@@ -91,7 +94,7 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+           </Block>
+         ) : facts.cells.length > 0 && (
+           <div className="grid grid-cols-3 gap-2">
+-            {facts.cells.map((c, i) => <Field key={i} label={c.label}>{c.value}</Field>)}
++            {facts.cells.map((c, i) => <Field key={i} label={c.label} wrap={/→/.test(String(c.value))}>{c.value}</Field>) /* RMP: a check-in window wraps at 390 px (P6 R1, Sol 8) */}
+           </div>
+         )}
+         {facts.place && <Field label={t('reservations.locationAddress')}>{facts.place}</Field>}
 diff --git a/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx b/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
 index b1b57fe..2679c0b 100644
 --- a/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
@@ -336,9 +345,23 @@ index 1bc8c45..4dc6d43 100644
    const dayValue = startDay
      ? `${dayLabel(startDay)}${rangeEnd ? ` – ${dayLabel(rangeEnd)}` : ''}`
 diff --git a/client/src/components/Planner/bookings/bookingParts.tsx b/client/src/components/Planner/bookings/bookingParts.tsx
-index dcc2aff..c00d4fd 100644
+index dcc2aff..a334c1b 100644
 --- a/client/src/components/Planner/bookings/bookingParts.tsx
 +++ b/client/src/components/Planner/bookings/bookingParts.tsx
+@@ -36,11 +36,11 @@ export function Eyebrow({ children, className = '' }: { children: ReactNode; cla
+ }
+ 
+ /** An uppercase label over a framed value, the field every phone card is made of. */
+-export function Field({ label, children, className = '', tabular = false }: { label: string; children: ReactNode; className?: string; tabular?: boolean }) {
++export function Field({ label, children, className = '', tabular = false, wrap = false }: { label: string; children: ReactNode; className?: string; tabular?: boolean; /** RMP: a two-clock value wraps instead of being cut at phone width (P6 R1, Sol 8) */ wrap?: boolean }) {
+   return (
+     <div className={`min-w-0 ${className}`}>
+       <Eyebrow className="mb-[3px]">{label}</Eyebrow>
+-      <div className={`${BOX} truncate px-[10px] py-[7px] text-center font-semibold text-content ${tabular ? 'tabular-nums' : ''}`} style={fs(12.5, 'body')}>
++      <div className={`${BOX} ${wrap ? 'whitespace-normal break-words' : 'truncate'} px-[10px] py-[7px] text-center font-semibold text-content ${tabular ? 'tabular-nums' : ''}`} style={fs(12.5, 'body')}>
+         {children}
+       </div>
+     </div>
 @@ -62,7 +62,9 @@ export function WhenFields({ facts }: { facts: BookingFacts }) {
    const { t } = useTranslation()
    if (!facts.day && !facts.time) return null
@@ -350,6 +373,15 @@ index dcc2aff..c00d4fd 100644
        {facts.day && (
          <Field label={t('reservations.date')} className="flex-[1.4]">
            {facts.day.date ? (
+@@ -74,7 +76,7 @@ export function WhenFields({ facts }: { facts: BookingFacts }) {
+           ) : facts.day.label}
+         </Field>
+       )}
+-      {facts.time && <Field label={t('reservations.time')} className="flex-1" tabular>{facts.time}</Field>}
++      {facts.time && <Field label={t('reservations.time')} className="flex-1" tabular wrap={/→/.test(facts.time)}>{facts.time}</Field>}
+     </div>
+   )
+ }
 diff --git a/client/src/components/Planner/TravelerPicker.tsx b/client/src/components/Planner/TravelerPicker.tsx
 index 14c75e5..798d243 100644
 --- a/client/src/components/Planner/TravelerPicker.tsx
