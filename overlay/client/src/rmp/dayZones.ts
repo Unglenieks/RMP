@@ -1,12 +1,14 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, zoneAtTime, zoneFromText } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
+import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import { rmpDayDate } from './bookingClock'
 import { rmpRangeTags } from './printClock'
 import { placeZone, zoneShort } from './printModel'
 
+type Any = Record<string, any>
 type DisplayTimeOf = (r: MergedItem['data'], dayId: number) => string | null
 
 /** Minutes of a clock ("01:30", "2026-11-01T01:30"), or null. */
@@ -36,14 +38,20 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
   const whoOf = (it: MergedItem): number[] => it.type === 'place' ? (it.data?.participants || []).map((p: { user_id: number }) => p.user_id) : (() => { // a note's people (day_notes.rmp_people, a JSON array of ids)
     const raw = it.data?.rmp_people; try { const v = Array.isArray(raw) ? raw : typeof raw === 'string' && raw ? JSON.parse(raw) : []; return Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : [] } catch { return [] }
   })()
-  const zs = rmpRowZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })))
+  // The day's rows for the zone rule, and the bookings' ends as places their travelers are at (a flight lands at MSP at
+  // 06:25: "Lunch at MSP" after it is in Central time; P5 R2, Opus N2).
+  const zoneRows = list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) }))
+  const endMin = (r: Any): number | null => { const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(r?.reservation_end_time || '')); if (!m || !civil) return null; const mm = mins(m[2]) as number; return m[1] === civil ? (mm < 240 ? null : mm) : m[1] > civil && mm < 240 ? mm + 1440 : null }
+  const anchors = items.filter(it => it.type === 'transport').flatMap(it => rmpBookingAnchors({ title: it.data?.title, location: it.data?.location, startMin: rallyMinutes(clockOf(it)), endMin: endMin(it.data), who: rmpTravelerIds(it.data) }))
+  const dayRows = [...zoneRows, ...anchors]
+  const zs = rmpRowZones(dayRows).slice(0, zoneRows.length)
   // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
   list.forEach((it, i) => rowZone.set(it, it.data && 'rmp_zone' in it.data ? (it.data.rmp_zone as string | null) : zs[i]))
   // A row whose people are in two zones (P5 R1, Sol); the share page gets it from the server too.
   const mixed = new Map<MergedItem, string[]>()
   const ms = rmpRowMixedZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })))
   list.forEach((it, i) => { const m = it.data && Array.isArray(it.data.rmp_mixed) ? (it.data.rmp_mixed as string[]) : ms[i]; if (m.length > 1) mixed.set(it, m) })
-  return { clockOf, textOf, both, rowZone, civil, mixed }
+  return { clockOf, textOf, both, rowZone, civil, mixed, dayRows }
 }
 
 /** RMP: the zone tag beside each clock on screen (planner, phone timeline, share page), carried on the merged row
@@ -52,7 +60,7 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
  *  between zones, each end's (Panel FT3 R9–R10, Sol, Opus; field test 5, B9). Pure: it sets fields on the rows it is
  *  given, which getMergedItems creates for each call. */
 export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: DisplayTimeOf, transportTimeZone: (r: MergedItem['data'], dayId: number) => string | null): MergedItem[] {
-  const { clockOf, textOf, both, rowZone, civil, mixed } = rmpDayContext(items, dayId, getDisplayTime)
+  const { clockOf, textOf, both, rowZone, civil, mixed, dayRows } = rmpDayContext(items, dayId, getDisplayTime)
   const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const civilOf = (rm: number) => { const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
   const multiZone = !!civil && new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => zoneShort(z as string, civil))).size > 1
@@ -78,8 +86,8 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       // With neither, where the crew is at that time, as the feed reads it (zoneAtTime over the day's place rows; P5 R1,
       // Astra: the PDX rental showed "10:30" untagged beside "10:30 PT").
       const r = it.data, written = rmpBookingZones(r?.title, r?.location)
-      const anchors = items.filter(x => x.type === 'place' && clockOf(x) != null).map(x => [rallyMinutes(clockOf(x)) as number, rowZone.get(x) ?? null] as [number, string | null])
-      const zs = written[0] ?? transportTimeZone(r, dayId) ?? zoneAtTime(rallyMinutes(clockOf(it)), anchors), ze = written[1] ?? written[0] ?? zs
+      // Its travelers' zone at its time, the same rule the printout and the calendar use (P5 R2, Opus N1).
+      const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows), ze = written[1] ?? written[0] ?? r?.rmp_zone_end ?? zs
       const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
       const tagAt = (iso: string, z: string | null): string => {
         const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)

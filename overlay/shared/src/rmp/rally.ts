@@ -355,3 +355,25 @@ export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entri
   return [...seen.values()]
 }
 
+
+/** RMP: a booking's ends as places its travelers are at, for the zone rule (rmpRowZones): a flight's departure in its
+ *  start zone at its start, its arrival in its end zone at its end, when the booking names them (written or airport).
+ *  "Lunch at MSP between flights" is then read where the flyers landed, not where they last had a venue (P5 R2, Opus
+ *  N2). `startMin`/`endMin` are rally minutes on the plan day (null when the end is on another day). */
+export function rmpBookingAnchors(b: { title?: string | null; location?: string | null; startMin: number | null; endMin: number | null; who: number[] }): RmpZoneRow[] {
+  const zones = rmpBookingZones(b.title, b.location)
+  if (!zones.length) return []
+  const out: RmpZoneRow[] = []
+  if (b.startMin != null) out.push({ minutes: b.startMin, text: '', placeZone: zones[0], hasPlace: true, who: b.who })
+  if (b.endMin != null) out.push({ minutes: b.endMin, text: '', placeZone: zones[zones.length - 1], hasPlace: true, who: b.who })
+  return out
+}
+
+/** RMP: the zone a booking with no zone of its own is read in: where its travelers are at its time, by the rule rows
+ *  use (rmpRowZones over the day's place rows and the other bookings' ends). The same on screen, in print and in the
+ *  calendar (P5 R2, Opus N1: a city-names-only flight read MT, Boise and ET on three surfaces). */
+export function rmpTravelerZone(minutes: number | null, who: number[], dayRows: RmpZoneRow[]): string | null {
+  if (minutes == null) return null
+  const zs = rmpRowZones([...dayRows, { minutes, text: '', placeZone: null, hasPlace: false, who }])
+  return zs[zs.length - 1]
+}

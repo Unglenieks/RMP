@@ -220,7 +220,12 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts), before sorting:
   // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
   const zoneRows = rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds }))
-  const zones = rmpRowZones(zoneRows)
+  // A booking's known ends are places its travelers are at, as on screen and in the calendar (P5 R2, Opus N2).
+  const anchors = rows.filter(r => r.booking && r.time && r.zone).flatMap(r => [
+    { minutes: rallyKey(r.time), text: '', placeZone: r.zone as string, hasPlace: true, who: r.whoIds },
+    ...(r.end && r.endZone ? [{ minutes: rallyKey(r.end), text: '', placeZone: r.endZone, hasPlace: true, who: r.whoIds }] : []),
+  ])
+  const zones = rmpRowZones([...zoneRows, ...anchors]).slice(0, zoneRows.length)
   // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
   rmpRowMixedZones(zoneRows).forEach((m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends
   rows.forEach((r, i) => { r.zone = r.booking && r.zone ? r.zone : zones[i]; if (r.booking && !r.endZone) r.endZone = r.zone })

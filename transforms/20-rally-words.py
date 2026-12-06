@@ -305,4 +305,8 @@ replace(EN + 'places.ts', [("'places.details.facts': 'Good to know'", "'places.d
 replace(EN + 'dashboard.ts', [("'dashboard.filter.planned': 'Planned'", "'dashboard.filter.planned': 'Upcoming'"),
                               ("'dashboard.mobile.completed': 'Completed'", "'dashboard.mobile.completed': 'Done'")])
 replace(EN + 'settings.ts', [("'settings.notifyTripInvite': 'Trip invitations'", "'settings.notifyTripInvite': 'Plan invitations'")])
+# P5 R2 (Opus): the last "trip" words on the share options and exports.
+replace(EN + 'dayplan.ts', [("'dayplan.gpxAll': 'Whole trip'", "'dayplan.gpxAll': 'Whole plan'")])
+replace(EN + 'shared.ts', [("'shared.wholeTrip': 'Whole trip'", "'shared.wholeTrip': 'Whole plan'")])
+replace(EN + 'share.ts', [("'share.optTravelOnly': 'Travel & lodging only'", "'share.optTravelOnly': 'Travel and lodging only (no rows or notes)'")])
 print(f'rally words: {count} strings')

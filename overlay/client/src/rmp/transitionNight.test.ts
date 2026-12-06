@@ -270,3 +270,27 @@ describe('a row for people in two zones', () => {
     expect(rmpTimeCell(dinner, day.date, false, 'America/Detroit').map(p => p.text).join('')).toBe('1800 ET/MT')
   })
 })
+
+// P5 R2 (Opus N1/N2): a booking with no zone of its own is read where its travelers are; a flight's known arrival is
+// where its travelers are after it.
+describe('bookings and the travelers zone', () => {
+  const MQT = { lat: 46.35, lng: -87.4 }, BOI = { lat: 43.6, lng: -116.2 }
+  const D6 = 4109
+  const rows = [
+    { id: 111, order_index: 0, notes: 'Airport', participants: [{ user_id: 7 }], place: { id: 211, name: 'MQT', place_time: '05:00', ...MQT } },
+    { id: 112, order_index: 1, notes: 'Client shop', participants: [{ user_id: 11 }], place: { id: 212, name: 'Boise', place_time: '05:30', ...BOI } },
+  ]
+  it('a city-names-only flight is tagged in its travelers zone, not the last venue of the day', () => {
+    useTripStore.setState({ days: [{ id: D6, date: '2026-11-06' }] } as never)
+    const flight = { id: 113, type: 'other', day_id: D6, end_day_id: D6, title: 'DL 4150 Marquette, MI → Minneapolis, MN', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: [{ user_id: 7 }] }
+    const m = getMergedItems({ dayAssignments: rows, dayNotes: [], dayTransports: [flight], dayId: D6 })
+    expect(tagOf(m, 'transport', 113)).toBe('ET')
+  })
+  it('lunch after a flight lands at MSP is in Central time', () => {
+    useTripStore.setState({ days: [{ id: D6, date: '2026-11-06' }] } as never)
+    const flight = { id: 114, type: 'other', day_id: D6, end_day_id: D6, title: 'DL 4150 MQT → MSP', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: [{ user_id: 7 }] }
+    const notes = [{ id: 115, sort_order: 0, time: '07:30', text: 'Breakfast between flights', rmp_people: '[7]' }]
+    const m = getMergedItems({ dayAssignments: rows, dayNotes: notes, dayTransports: [flight], dayId: D6 })
+    expect(tagOf(m, 'note', 115)).toBe('CT')
+  })
+})

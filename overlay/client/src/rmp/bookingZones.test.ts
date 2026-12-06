@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { rmpBookingZones } from '@trek/shared'
 import { isEndBeforeStart } from '../components/Planner/reservationFormModel'
-import { rmpBookingZoneHint } from './bookingClock'
+import { rmpBookingCardTags, rmpBookingZoneHint } from './bookingClock'
 import { rmpIsFlightLike } from './routeGroups'
 
 describe('booking zones', () => {
@@ -24,6 +24,10 @@ describe('booking zones', () => {
   it('the form says which zone each end is read in', () => {
     expect(rmpBookingZoneHint('DL 4150 MQT → MSP', '', '2026-11-06T06:00')).toBe('Calendar: starts in ET, ends in CT.')
     expect(rmpBookingZoneHint('Enterprise', 'garage', '2026-11-06T06:00')).toMatch(/^No zone written/)
+  })
+  it('a card says when a flight end has no zone (P5 R2, Opus N1)', () => {
+    expect(rmpBookingCardTags({ type: 'other', title: 'DL 4150 Marquette, MI → Minneapolis, MN', reservation_time: '2026-11-06T06:00' })).toEqual(['zone?', 'zone?'])
+    expect(rmpBookingCardTags({ type: 'other', title: 'DL 4150 MQT → Minneapolis, MN', reservation_time: '2026-11-06T06:00' })).toEqual(['ET', 'zone?'])
   })
   it('recognises a flight filed as Other, not a rental or a meal', () => {
     expect(rmpIsFlightLike({ type: 'other', title: 'DL 4150 MQT → MSP' })).toBe(true)

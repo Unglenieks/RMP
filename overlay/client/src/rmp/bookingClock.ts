@@ -51,10 +51,13 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
 export function rmpBookingCardTags(r: { title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null }): [string, string] {
   if (r.type === 'hotel') return ['', '']
   const zones = rmpBookingZones(r.title, r.location)
+  // A flight-like booking ("A → B") whose ends name no zone or known airport says so on the card (P5 R2, Opus N1).
+  const sides = rmpBookingZoneSides(r.title, r.location)
+  if (sides && !sides[0] && !sides[1]) return ['zone?', 'zone?']
   if (!zones.length) return ['', '']
   const at = (z: string, iso?: string | null) => {
     const d = /^\d{4}-\d{2}-\d{2}/.test(String(iso || '')) ? String(iso).slice(0, 10) : new Date().toISOString().slice(0, 10)
     try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || '' } catch { return '' }
   }
-  return [at(zones[0], r.reservation_time), at(zones[zones.length - 1], r.reservation_end_time || r.reservation_time)]
+  return [sides && !sides[0] ? 'zone?' : at(zones[0], r.reservation_time), sides && !sides[1] ? 'zone?' : at(zones[zones.length - 1], r.reservation_end_time || r.reservation_time)]
 }

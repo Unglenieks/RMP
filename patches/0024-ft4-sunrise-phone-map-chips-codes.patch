@@ -140,22 +140,6 @@ index 004338a..0942aa8 100644
  /** The link an existing user opens to join as a member (#1143). */
  function InviteLink({ tripId }: { tripId: number }) {
    const { t } = useTranslation()
-diff --git a/client/src/components/Collab/useCollabNotesData.ts b/client/src/components/Collab/useCollabNotesData.ts
-index 1505ef5..5d97a11 100644
---- a/client/src/components/Collab/useCollabNotesData.ts
-+++ b/client/src/components/Collab/useCollabNotesData.ts
-@@ -106,5 +106,10 @@ export function useCollabNotesData<N extends { id: number } = CollabNoteData>({
-     [tripId, toast, t]
-   );
- 
--  return { notes, setNotes, loading, uploadNoteFiles };
-+  // RMP: fill's own "⚙ fill memory" note goes last, after the crew's notes; the chief can still open it to bring a
-+  // dismissed row back (P5 R1, Opus F6).
-+  const rmpNotes = notes.some(n => /^⚙/.test(String((n as { title?: string }).title ?? '')))
-+    ? [...notes].sort((a, b) => Number(/^⚙/.test(String((a as { title?: string }).title ?? ''))) - Number(/^⚙/.test(String((b as { title?: string }).title ?? ''))))
-+    : notes;
-+  return { notes: rmpNotes, setNotes, loading, uploadNoteFiles };
- }
 diff --git a/client/src/components/Packing/usePackingItemActions.ts b/client/src/components/Packing/usePackingItemActions.ts
 index 20ec4c3..8416795 100644
 --- a/client/src/components/Packing/usePackingItemActions.ts
@@ -1262,3 +1246,47 @@ index 6a49f5f..af80d24 100644
              // Dashed and straight on purpose: it shows the order of the day's stops,
              // not the roads between them. A real route would mean sending the
              // itinerary to a third party for every anonymous visitor of a shared
+diff --git a/client/src/components/Collab/CollabNotes.tsx b/client/src/components/Collab/CollabNotes.tsx
+index ab86131..0985244 100644
+--- a/client/src/components/Collab/CollabNotes.tsx
++++ b/client/src/components/Collab/CollabNotes.tsx
+@@ -202,6 +202,9 @@ function useCollabNotes({ tripId, currentUser }: CollabNotesProps) {
+   const sortedNotes = [...notes]
+     .filter(n => activeCategory === null || n.category === activeCategory)
+     .sort((a, b) => {
++      // RMP: fill's own "⚙ fill memory" note goes after the crew's notes (P5 R1/R2, Opus).
++      const rmpA = /^⚙/.test(String(a.title ?? '')), rmpB = /^⚙/.test(String(b.title ?? ''))
++      if (rmpA !== rmpB) return rmpA ? 1 : -1
+       if (a.pinned && !b.pinned) return -1
+       if (!a.pinned && b.pinned) return 1
+       const tA = new Date(a.updated_at || a.created_at || 0).getTime()
+diff --git a/client/src/components/Collab/collabModel.ts b/client/src/components/Collab/collabModel.ts
+index 0754d89..2373302 100644
+--- a/client/src/components/Collab/collabModel.ts
++++ b/client/src/components/Collab/collabModel.ts
+@@ -212,6 +212,9 @@ export function sortNotes(notes: CollabNoteData[], activeCategory: string | null
+     .filter((n) => activeCategory === null || n.category === activeCategory)
+     .slice()
+     .sort((a, b) => {
++      // RMP: fill's own "⚙ fill memory" note goes after the crew's notes (P5 R1/R2, Opus).
++      const rmpA = /^⚙/.test(String(a.title ?? '')), rmpB = /^⚙/.test(String(b.title ?? ''))
++      if (rmpA !== rmpB) return rmpA ? 1 : -1;
+       if (a.pinned && !b.pinned) return -1;
+       if (!a.pinned && b.pinned) return 1;
+       const tA = new Date(a.updated_at || a.created_at).getTime();
+diff --git a/client/src/components/Planner/DayHeadPills.tsx b/client/src/components/Planner/DayHeadPills.tsx
+index 0766390..c0595d4 100644
+--- a/client/src/components/Planner/DayHeadPills.tsx
++++ b/client/src/components/Planner/DayHeadPills.tsx
+@@ -34,7 +34,10 @@ export function DayHeadPills({
+       {stays.map((acc) => {
+         const isCheckIn = acc.start_day_id === dayId;
+         const isCheckOut = acc.end_day_id === dayId;
+-        const accName = acc.place_name || acc.reservation_title || '';
++        // RMP: three rooms at one hotel show their own booking titles ("… · room 1 (crew)"), not the hotel three times
++        // (field test 5 F7; P5 R2, Opus).
++        const rmpSameHotel = stays.filter(s => s.place_name && s.place_name === acc.place_name).length > 1;
++        const accName = (rmpSameHotel && acc.reservation_title) || acc.place_name || acc.reservation_title || '';
+         // The state is said in words as well as colour: check-in green,
+         // check-out red, a stay in between quiet.
+         const state = isCheckOut && !isCheckIn ? t('day.checkOut') : isCheckIn ? t('day.checkIn') : null;
