@@ -2,7 +2,7 @@
 // the row writes ("01:10 (CST)"), else the first, as the calendar feed exports it ("0150 +1 CDT"); a range naming a tag
 // at each end prints each after its own clock ("0130 +1 EDT–0115 EST") (Panel FT3 R6–R9, Sol, Astra, Opus).
 // Elsewhere a row outside the plan's zone shows its zone ("1600 ET").
-import { rmpOccurrenceTag } from '@trek/shared'
+import { rmpOccurrenceTag, rmpRowEndUtc, rmpRowStartUtc, rmpWallOffsets } from '@trek/shared'
 import { hhmm, isNextDay, zoneShort } from './printModel'
 
 type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string }
@@ -19,6 +19,24 @@ function resolvedTag(r: CellRow, date: string): string {
   return rmpOccurrenceTag(isNextDay(r.time) ? nextDate(date) : date, hm, r.zone, r.zoneText ?? r.what)
 }
 
+const shortAt = (zone: string, ms: number) => {
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(ms)).find(x => x.type === 'timeZoneName')?.value || '' } catch { return '' }
+}
+const colon = (t: string | null | undefined) => hhmm(t).replace(/^(\d\d)(\d\d)$/, '$1:$2')
+
+/** The start and end abbreviations of a range when either clock is in the repeated hour, else null. */
+function rangeTags(r: CellRow, date: string): [string, string] | null {
+  const zone = r.zone as string, text = r.zoneText ?? r.what
+  const sd = isNextDay(r.time) ? nextDate(date) : date, s = colon(r.time)
+  const ed = isNextDay(r.end) ? nextDate(date) : date, e = colon(r.end)
+  if (!/^\d\d:\d\d$/.test(s) || !/^\d\d:\d\d$/.test(e)) return null
+  if (rmpWallOffsets(zone, sd, s).length < 2 && rmpWallOffsets(zone, ed, e).length < 2) return null
+  const offs = rmpWallOffsets(zone, sd, s)
+  const start = rmpRowStartUtc(sd, s, zone, text) ?? (offs.length ? Date.parse(`${sd}T${s}:00Z`) - offs[0] * 60000 : null)
+  if (start == null) return null
+  return [shortAt(zone, start), shortAt(zone, rmpRowEndUtc(start, e, zone, sd, text))]
+}
+
 /** The time cell of a print row on a day (`fallBack`: the night the clocks go back, or a day naming both tags). */
 export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZone: string | null): CellPart[] {
   if (!r.time) return []
@@ -26,6 +44,12 @@ export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZo
   const w = writtenTags(r)
   if (fallBack && r.end && w.length > 1 && w[0] !== w[1]) {
     return [...parts, { text: ` ${w[0]}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${w[w.length - 1]}`, tz: true }]
+  }
+  // A range on that night whose start or end is in the repeated hour: each clock with its own occurrence, the end as
+  // the feed ends it (rmpRowEndUtc): "0150 +1 CDT–0110 CST", "0130 +1 CDT–0215 CST" (Panel FT3 R9, Opus R9-1).
+  if (fallBack && r.end && r.zone) {
+    const ends = rangeTags(r, date)
+    if (ends) return [...parts, { text: ` ${ends[0]}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${ends[1]}`, tz: true }]
   }
   if (r.end) parts.push({ text: `–${hhmm(r.end)}` })
   const tag = fallBack ? (w[0] || resolvedTag(r, date)) : ''

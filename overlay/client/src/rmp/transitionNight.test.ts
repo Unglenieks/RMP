@@ -101,6 +101,13 @@ describe('printed time cells on the fall-back night', () => {
     const r = { time: '01:30', end: '01:15', zone: 'America/Chicago', what: 'Watch 01:30 (CDT) to 01:15 (CST)' }
     expect(rmpTimeCell(r, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1 CDT–0115 CST')
   })
+  it('an untagged range across the change tags each end as the feed reads it (Opus R9-1)', () => {
+    const cell = (time: string, end: string) => rmpTimeCell({ time, end, zone: 'America/Chicago', what: 'Watch' }, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')
+    expect(cell('01:50', '01:10')).toBe('0150 +1 CDT–0110 CST')
+    expect(cell('01:30', '02:15')).toBe('0130 +1 CDT–0215 CST')
+    expect(cell('00:45', '01:20')).toBe('0045 +1 CDT–0120 CDT')
+    expect(cell('22:00', '23:00')).toBe('2200–2300')
+  })
   it('an ordinary day prints no occurrence', () => {
     const r = { time: '01:30', zone: 'America/Chicago', what: 'Radio check' }
     expect(rmpTimeCell(r, '2026-10-24', false, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1')
