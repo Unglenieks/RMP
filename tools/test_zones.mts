@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpFallBackShift, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -36,8 +36,17 @@ assert.deepEqual(rmpExplicitOffsets('Watch 01:30 (CDT) to 02:30 (CST)'), [-300, 
 // Fall-back night: a day naming both CDT and CST orders those rows by instant; a summer CDT row is left alone.
 const both = rmpDayHasBothTags(['Radio check 01:50 (CDT)', 'Release 01:10 (CST)'])
 assert.equal(both, true)
-assert.ok(1440 + 110 + rmpFallBackShift('Radio check 01:50 (CDT)', both) < 1440 + 70 + rmpFallBackShift('Release 01:10 (CST)', both))
-assert.equal(rmpFallBackShift('Call 09:00 (CDT)', rmpDayHasBothTags(['Call 09:00 (CDT)'])), 0)
+// Astra R7: 00:55 collect (untagged, CDT), 01:10 CDT release, 01:05 CST second call — the order they happen.
+const k = (m: number, t: string) => rmpInstantKey(1440 + m, t, 'America/Chicago', '2026-10-31')
+const order = [['Second call 01:05 (CST)', 65], ['Release spare radio 01:10 (CDT)', 70], ['Collect spare radio', 55]]
+  .sort((a, b) => k(a[1] as number, a[0] as string) - k(b[1] as number, b[0] as string)).map(r => (r[0] as string).split(' ')[0])
+assert.deepEqual(order, ['Collect', 'Release', 'Second'])
+assert.ok(k(1310 - 1440, 'Dinner') < k(55, 'Collect'), 'evening before the night')
+// Opus R7-3 negatives: no shift outside the repeated hour.
+const ny = (m: number, t: string, date: string) => rmpInstantKey(m, t, 'America/New_York', date)
+assert.ok(ny(930, 'Fuel run', '2026-10-30') < ny(960, 'Radio check 16:00 (EDT)', '2026-10-30'), 'Friday 15:30 before 16:00 (EDT), with an EST row that day')
+assert.ok(ny(1440 + 45, 'Fuel top-up', '2026-10-31') < ny(1440 + 90, 'Radio 01:30 (EDT)', '2026-10-31'), '00:45 before 01:30 (EDT)')
+assert.ok(ny(1440 + 90, 'Release 01:30 (EST)', '2026-10-31') < ny(1440 + 135, 'Call', '2026-10-31'), '01:30 (EST) before 02:15')
 
 // A written abbreviation decides the instant only in the repeated hour (Opus R6-1): Oct 30 rows keep their zone.
 assert.equal(rmpWrittenOffsetToUse(-300, 'America/New_York', '2026-10-30', '09:00'), null, '09:00 EST in October is Eastern')

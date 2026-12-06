@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpFallBackShift, rmpRowZones } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -172,7 +172,10 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // Untimed rows (a day's note, an untimed award) lead the day instead of trailing after "Bed" (field test 3).
   // On the fall-back night, rows naming CDT and CST print in the order they happen (Panel FT3 R6, Sol).
   const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what))
-  const key = (r: Row) => (r.time == null ? -1 : rallyKey(r.time) + rmpFallBackShift(r.zoneText ?? r.what, both))
+  const dayZone = rows.find(r => r.geoZone)?.geoZone ?? null
+  const key = (r: Row) => (r.time == null ? -1 : both
+    ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, zoneFromText(r.zoneText ?? r.what) ?? r.geoZone ?? dayZone, day.date)
+    : rallyKey(r.time))
   const sorted = rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
   // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts).
   const zones = rmpRowZones(sorted.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where })))

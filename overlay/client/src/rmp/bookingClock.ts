@@ -10,12 +10,12 @@ const known = new Map<number, string>()
 export function rmpKnowDays(days: { id: number; date?: string | null }[] | null | undefined): void {
   for (const d of days || []) if (d.date) known.set(d.id, d.date)
 }
-const dayDate = (dayId: number | null | undefined) =>
+export const rmpDayDate = (dayId: number | null | undefined): string | null =>
   dayId == null ? null : ((useTripStore.getState().days || []) as { id: number; date?: string | null }[]).find(d => d.id === dayId)?.date ?? known.get(dayId) ?? null
 
 /** Whether a booking's time is on the night after its plan day. */
 export function rmpBookingNextDay(raw: string | null | undefined, clock: string | null | undefined, dayId: number | null | undefined): boolean {
-  const own = dateOf(raw), day = dayDate(dayId)
+  const own = dateOf(raw), day = rmpDayDate(dayId)
   if (own && day) return own > day
   return isAfterMidnight(clock)
 }
@@ -23,7 +23,7 @@ export function rmpBookingNextDay(raw: string | null | undefined, clock: string 
 /** The minutes a booking orders by on its plan day. */
 export function rmpBookingKey(raw: string | null | undefined, minutes: number | null, dayId: number | null | undefined): number | null {
   if (minutes == null) return null
-  const own = dateOf(raw), day = dayDate(dayId)
+  const own = dateOf(raw), day = rmpDayDate(dayId)
   // Early on the plan day's own date: below zero, because the shared sorter (chronoOrder) applies the rally rule
   // again to anything 00:00-03:59 (Panel FT3 R6, Sol: it came out after 22:45).
   if (own && day) return own > day ? minutes + 1440 : minutes < 240 ? minutes - 1440 : minutes

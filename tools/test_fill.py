@@ -374,10 +374,11 @@ check('tow follows the note\'s people', any('towing' in t and 'Shop' in t for _,
 import re as _re
 tow_ts = (pathlib.Path(__file__).parent.parent / 'overlay/client/src/rmp/tow.ts').read_text()
 rules = json.loads((pathlib.Path(__file__).parent / 'fill-rules.json').read_text())['drive_legs']
-js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW', 'PARK')}
+js = {k: _re.search(rf'^const {k} = /(.*)/i$', tow_ts, _re.M).group(1) for k in ('TOW', 'UNTOW', 'PARK', 'OWN')}
 check('tow.ts TOW matches fill-rules', js['TOW'] == rules['tow_match'], (js['TOW'], rules['tow_match']))
 check('tow.ts UNTOW matches fill-rules', js['UNTOW'] == rules['untow_match'], (js['UNTOW'], rules['untow_match']))
 check('tow.ts PARK matches fill-rules', js['PARK'] == rules['park_match'], (js['PARK'], rules['park_match']))
+check('tow.ts OWN matches fill-rules', js['OWN'] == rules['own_power_match'], (js['OWN'], rules['own_power_match']))
 
 # Field test 4, B5: dinner on a travel day that ends early; a check-in row for the stay's travelers; a drive for its
 # people; F1: a leg the plan leaves too little time for is reported.
@@ -398,16 +399,17 @@ check('drive row has its people', lv and lv[0].get('rmp_people') == [2, 3], lv)
 check('leg too short for the drive is reported', any('Lodge' in t and 'Shop' in t for t in res.get('too_tight', [])), res)
 
 # A trailer left on a lot is parked (Panel FT3 R1, Opus R1-2); hitching at the yard still tows.
-_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I); _pk = _re.compile(rules['park_match'], _re.I)
+_un = _re.compile(rules['untow_match'], _re.I); _tw = _re.compile(rules['tow_match'], _re.I); _pk = _re.compile(rules['park_match'], _re.I); _ow = _re.compile(rules['own_power_match'], _re.I)
 def _state(t):  # the order fill and the chips use
-    return False if _un.search(t) else True if _tw.search(t) else False if _pk.search(t) else None
+    return False if _un.search(t) else True if _tw.search(t) else False if (_pk.search(t) or _ow.search(t)) else None
 for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Arrive Sudbury, trailer in the back lot, hitch lock on', 'Arrive Trois-Rivières; trailer by the light pole',
                'Drive 717 over, no trailer', 'Unhitch at service']:
     check(f'parked: {phrase}', _state(phrase) is False, phrase)
 for phrase in ['Hitch the trailer, crew departs towing', 'Hitch trailer in the hotel lot, depart', 'Pick up the trailer at the storage yard, depart towing',
                "Tech, slot 10:20: 141 on Andrew's trailer", 'Depart Marquette towing',
                'Load 141 onto the trailer, depart', 'Leave the shop with the trailer', 'Truck and trailer leave', 'Hook up the trailer',
-               'Trailer hooked up, lights checked', 'Drive the truck and trailer to the lodge', 'F-250 and trailer to La Malbaie', 'Go to service with the trailer', 'Arrive with the trailer', '141 on their trailer', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
+               'Trailer hooked up, lights checked', 'Drive the truck and trailer to the lodge', 'Drive the rally car onto the trailer, then depart towing', 'F-250 leaves for La Malbaie towing 141', 'Hitch up; Ram 2500 leaves for service towing 141',
+               'Tow rig 250 leaves HQ with the trailer', '2500 departs with the trailer', 'Drive 141 onto the trailer, strap down', 'Drive the car onto the trailer', 'F-250 and trailer to La Malbaie', 'Go to service with the trailer', 'Arrive with the trailer', '141 on their trailer', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
     check(f'towing: {phrase}', _state(phrase) is True, phrase)
 for phrase in ['Park the truck and trailer at the hotel', 'Leave the truck and trailer at service; crew walk to HQ',
                'Leaving the truck and trailer at service', 'Leaves the truck and trailer at the hotel',
@@ -610,7 +612,7 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
               {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
 api, res = run(b, {('Lodge', 'Shop'): (3600, 50000)})
 check('a crew row after the latest departure is reported, the departure kept on time', any(x['time'] == '12:50' for x in api.added if 'Leave for Shop' in x['text'])
-      and any('13:50 is after the latest departure' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
+      and any('13:50 is after the last time they can leave' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
 _x, _y = stop('23:30', lodge, 'Lodge', who=(1,)), stop('02:30', shop, 'Arrive', who=(1,))
 b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
      '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Toronto:20261031T233000\r\nEND:VEVENT\r\n"
@@ -620,7 +622,7 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
               {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
 api, res = run(b, {('Lodge', 'Shop'): (9000, 150000)})
 check('a note on the road after the latest departure moves nothing (Opus R5-1)', any(x['time'] == '00:50' for x in api.added if 'Leave for Shop' in x['text'])
-      and any('after the latest departure' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
+      and any('after the last time they can leave' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
 
 # After a shared competitive control the crew splits: each is busy through their own next control (Astra R5).
 b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
@@ -716,6 +718,27 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
 api, res = run(b, {('Lodge', 'Shop'): (3600, 50000)})
 check('a row within the margin moves the departure and says the margin is short (Astra R6, Sol R6)', any(x['time'] == '12:55' for x in api.added if 'Leave for Shop' in x['text'])
       and any('leaves 65 min' in t and '5 of the 10 min margin' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
+
+# A tagged origin exported in UTC still carries its zone (X-RMP-TZID): the leg is worked in Chicago time, and the
+# departure the repeated hour needs (the second 01:30) is reported with its abbreviation, not saved as 02:30 (Sol R7).
+_x, _y = stop('01:10', lodge, 'Release 01:10 (CDT)', who=(2,)), stop('02:10', shop, 'Arrive 02:10 (CST)', who=(2,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART:20261101T061000Z\r\nX-RMP-TZID:America/Chicago\r\nEND:VEVENT\r\n"
+             f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART:20261101T081000Z\r\nX-RMP-TZID:America/Chicago\r\nEND:VEVENT\r\n",
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
+check('tagged UTC origin keeps its zone; the second 01:30 is reported, not saved as 02:30',
+      not any('Leave for Shop' in x['text'] for x in api.added) and any('second 01:30' in t and '(CST)' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
+
+# A day with an everyone row is not one group: wake stays everyone's (Opus R7-4).
+b = {'places': [hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [{'id': 999, 'text': 'Team briefing', 'time': '07:30'}],
+               'assignments': [stop('09:00', hq, 'Recce', who=(2, 3))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': [stop('09:00', hq, 'Recce', who=(2, 3))]}]}
+api, res = run(b, {})
+wk = [x for x in api.added if x['text'].endswith('Wake up') and x['time'] < '09:00']
+check('wake stays everyone\'s on a day with an everyone row', wk and not wk[0].get('rmp_people'), wk)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

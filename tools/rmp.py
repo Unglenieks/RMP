@@ -382,7 +382,7 @@ def stop_zones(api, tid) -> dict[int, str]:
     out = {}
     for ev in ics.split('BEGIN:VEVENT')[1:]:
         u = re.search(r'^UID:trek-assign-(\d+)@', ev, re.M)
-        z = re.search(r'^DTSTART;TZID=([^:\r\n]+):', ev, re.M)
+        z = re.search(r'^DTSTART;TZID=([^:\r\n]+):', ev, re.M) or re.search(r'^X-RMP-TZID:([^\r\n]+)', ev, re.M)
         if u and z:
             out[int(u.group(1))] = z.group(1)
     return out
@@ -1038,7 +1038,7 @@ def cmd_fill(api: Api, args) -> None:
     for d_ in days:
         for a_ in d_.get('assignments', []):
             offs_ = explicit_offsets(a_.get('notes'))
-            if offs_ and a_['id'] not in zones:  # exported in UTC (the repeated hour): no TZID to read
+            if offs_ and a_['id'] not in zones:  # an older feed: a UTC start without X-RMP-TZID
                 zones[a_['id']] = fixed_zone(offs_[0])
     # Minutes to add to a wall-clock difference from x to y for the real time between them (zone change that day).
     def depart_clock(x, y, date, total):
@@ -1096,8 +1096,10 @@ def cmd_fill(api: Api, args) -> None:
             w = max(0, first['t'] - rules['wake']['minutes_before_first'])
             wake_at[d['id']] = w
             plan[d['id']].append((w, rules['wake']['text']))
-            sets_ = {frozenset(r['who']) for r in rs if r['who']}
-            if len(sets_) == 1:  # everyone on the day's rows is the same group: wake is theirs (Panel FT3 R6, Sol)
+            sets_ = {frozenset(r['who']) for r in rs}
+            # Every row that day is for the same group (a row with nobody named is everyone's): wake is theirs
+            # (Panel FT3 R6, Sol; R7, Opus R7-4).
+            if len(sets_) == 1 and next(iter(sets_)):
                 who_of[(d['id'], rules['wake']['text'])] = set(next(iter(sets_)))
         span = (rally(rs[0]['t']), rally(rs[-1]['t']))
         gap = rules.get('meal_gap', {'before': 20, 'after': 40, 'step': 15})
@@ -1240,6 +1242,7 @@ def cmd_fill(api: Api, args) -> None:
             tow_re = re.compile(rules['drive_legs'].get('tow_match', r'$^'), re.I)
             untow_re = re.compile(rules['drive_legs'].get('untow_match', r'$^'), re.I)
             park_re = re.compile(rules['drive_legs'].get('park_match', r'$^'), re.I)
+            own_re = re.compile(rules['drive_legs'].get('own_power_match', r'$^'), re.I)
             # A mark applies to its row's people (a note row, with none, to everyone), and the state carries into
             # the next day: the trailer stays hitched overnight until a row drops it.
             tow_marks = [(-1, on, who) for _, on, who in tow_carry]
@@ -1249,7 +1252,7 @@ def cmd_fill(api: Api, args) -> None:
                     tow_marks.append((rally(r['t']), False, r.get('who') or set()))
                 elif tow_re.search(words):
                     tow_marks.append((rally(r['t']), True, r.get('who') or set()))
-                elif park_re.search(words):  # left on a lot, and the row doesn't tow (Panel FT3 R2, Opus R2-1)
+                elif park_re.search(words) or own_re.search(words):  # left on a lot, or the car under its own power; the row doesn't tow (Opus R2-1, R7-1)
                     tow_marks.append((rally(r['t']), False, r.get('who') or set()))
             tow_carry = tow_marks
 
@@ -1364,7 +1367,7 @@ def cmd_fill(api: Api, args) -> None:
                     what = (f"the {minutes} min drive no longer fits" if av_ is None or av_ < minutes else
                             f"it leaves {av_} min: the {minutes} min drive fits, without all of the {rules['drive_legs']['buffer_minutes']} min margin")
                     tight.append(f"{d.get('date')} {hhmm(latest)} → {y['place'].get('name', '')}: their row at {hhmm(max(late))} is after the "
-                                 f"latest departure ({hhmm(latest)}); if it is at {x['place'].get('name', '')}, {what}")
+                                 f"last time they can leave ({hhmm(deadline)}, or {hhmm(latest)} with the margin); if it is at {x['place'].get('name', '')}, {what}")
                 # The crew's last known place was hours ago and they have rows of their own since: where they leave
                 # from isn't known, so the leg is reported, not guessed (Panel FT3 R5, Opus R5-2).
                 last_seen = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
@@ -1419,8 +1422,8 @@ def cmd_fill(api: Api, args) -> None:
             # across a clock change the night is an hour longer or shorter (Panel FT3 R1, Astra).
             text = f"Bed (up at {hhmm(wake_at[days[i + 1]['id']])})"
         plan[d['id']].append((bed_r % 1440, text))
-        sets_ = {frozenset(r['who']) for r in rs if r['who']}
-        if len(sets_) == 1:
+        sets_ = {frozenset(r['who']) for r in rs}
+        if len(sets_) == 1 and next(iter(sets_)):
             who_of[(d['id'], text)] = set(next(iter(sets_)))
     if rules['bookings']['enabled']:
         day_by_id = {d['id']: d for d in days}

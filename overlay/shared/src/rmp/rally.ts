@@ -118,13 +118,7 @@ export function rmpExplicitOffsets(text: string | null | undefined): number[] {
   return [...String(text || '').matchAll(re)].map(m => hours[m[1] || m[2]] * 60)
 }
 
-/** On the night the clocks go back, a day whose rows name both the daylight and the standard abbreviation ("01:50
- *  (CDT) radio check", "01:10 (CST) release") orders them by the instant: a daylight row counts an hour earlier
- *  (Panel FT3 R6, Sol). Only on such a day: a summer "(CDT)" row elsewhere sorts by its clock as before. */
-export function rmpFallBackShift(text: string | null | undefined, dayHasBoth: boolean): number {
-  if (!dayHasBoth) return 0
-  return /\((EDT|CDT|MDT|PDT|AKDT)\)|\d{1,2}:\d{2}\s*(EDT|CDT|MDT|PDT|AKDT)\b/.test(String(text || '')) ? -60 : 0
-}
+/** Whether a day's rows name both a daylight and a standard abbreviation (the fall-back night, written out). */
 export function rmpDayHasBothTags(texts: (string | null | undefined)[]): boolean {
   const all = texts.join(' ')
   return /\b(EDT|CDT|MDT|PDT|AKDT)\b/.test(all) && /\b(EST|CST|MST|PST|AKST)\b/.test(all)
@@ -155,4 +149,22 @@ export function rmpWrittenOffsetToUse(written: number | null | undefined, zone: 
   if (written == null || !zone) return null
   const offs = rmpWallOffsets(zone, date, hhmm)
   return offs.length > 1 && offs.includes(written) ? written : null
+}
+
+/** A row's place in time on a rally day, for ordering the fall-back night: rally minutes made comparable across the
+ *  repeated hour by the row's own offset there (its written abbreviation where it names one of the two, else the first
+ *  occurrence, as calendars read an untagged time). The same zone for every row keeps ordinary rows in clock order
+ *  (Panel FT3 R7, Astra: 00:55 collect before 01:10 CDT release before 01:05 CST call). */
+export function rmpInstantKey(rallyMin: number, text: string | null | undefined, zone: string | null | undefined, dayDate: string | null | undefined): number {
+  if (!zone || !dayDate) return rallyMin
+  const d = new Date(`${dayDate}T12:00:00Z`)
+  if (rallyMin >= 1440) d.setUTCDate(d.getUTCDate() + 1)
+  const date = d.toISOString().slice(0, 10)
+  const m = ((rallyMin % 1440) + 1440) % 1440
+  const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  const offs = rmpWallOffsets(zone, date, hhmm)
+  if (!offs.length) return rallyMin
+  const w = rmpExplicitOffsets(text)[0]
+  const off = w != null && offs.includes(w) ? w : Math.max(...offs)
+  return rallyMin - off
 }

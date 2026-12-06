@@ -3,6 +3,7 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
+import { rmpDayHasBothTags } from '@trek/shared' // RMP
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
@@ -55,6 +56,8 @@ function Header({ trip, rev, section }: { trip: Any; rev: string; section: strin
     </div>
   )
 }
+
+const writtenTag = (r: { zoneText?: string; what: string }) => /\b(EDT|EST|CDT|CST|MDT|MST|PDT|PST|AKDT|AKST)\b/.exec(r.zoneText ?? r.what)?.[1] ?? ''
 
 export default function PrintPlanPage() {
   const { id } = useParams()
@@ -357,6 +360,8 @@ export default function PrintPlanPage() {
       {/* One schedule page per day */}
       {model.days.map(d => {
         const rows = dayRows(d, model.placeById, who).filter(keepRow)
+        // On the fall-back night written out, a tagged row shows its own CDT or CST in the time cell (Panel FT3 R7, Sol).
+        const bothTags = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what))
         return (
           <section className="rmp-page" key={d.id}>
             <Header trip={trip} rev={rev} section={fmtDate(d.date, { weekday: 'long' })} />
@@ -371,7 +376,7 @@ export default function PrintPlanPage() {
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && r.zone && (!model.zone || zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date)) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
+                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.end ? `–${hhmm(r.end)}` : ''}{r.time && bothTags && writtenTag(r) ? <span className="rmp-tz"> {writtenTag(r)}</span> : r.time && r.zone && (!model.zone || zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date)) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>
