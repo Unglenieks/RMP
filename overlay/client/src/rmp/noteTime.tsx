@@ -24,6 +24,16 @@ export function rmpJoinNote(clock: string, detail: string): string {
 }
 
 /** "930", "0930", "9:30", "9.30", "21h30" → "09:30" / "21:30"; '' for empty; null when not a clock. */
+/** A note's time line for display: "+1" and the zone tag go right after its clock, before any detail text ("18:00 ET
+ *  Marquette crew eat…", not "…Mountain time. ET"; P5 R1, Neon). */
+export function rmpNoteTimeLine(value: string | null | undefined, tag?: string | null): string {
+  const v = String(value ?? '')
+  const clock = rmpNoteClock(v)
+  if (!clock) return v
+  const detail = rmpNoteDetail(v)
+  return `${clock}${isAfterMidnight(clock) ? ' +1' : ''}${tag ? ` ${tag}` : ''}${detail ? ` ${detail}` : ''}`
+}
+
 export function rmpParseClock(input: string): string | null {
   const s = input.trim()
   if (!s) return ''

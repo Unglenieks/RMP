@@ -152,7 +152,7 @@ replace(EN + 'settings.ts', [
 # The share link's Chat (hidden in RMP) carries the crew brief instead (rmp/SharedBrief.tsx).
 replace(EN + 'share.ts', [
     ("'share.permPacking': 'Packing'", "'share.permPacking': 'Trailer load'"),
-    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people; its Add to calendar appears once the calendar link is on under Plan → Export)'"),  # field test 5, F3
+    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people; its Add to calendar appears once the Calendar link below is on)'"),  # field test 5, F3
 ])
 replace(EN + 'shared.ts', [
     ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer'"),
@@ -289,4 +289,12 @@ replace(EN + 'settings.ts', [("'settings.startPageActiveTrip': 'Active trip'", "
                              ("'settings.compactUnplanned': 'Compact markers for unplanned places'", "'settings.compactUnplanned': 'Compact markers for venues not on a day'")])
 replace(EN + 'places.ts', [("'places.filterByRating': 'Filter by rating'", "'places.filterByRating': 'Filter by rating (from the map search)'")])
 replace(EN + 'share.ts', [("'share.optHideImages': 'Without photos'", "'share.optHideImages': 'Without venue photos'")])
+# P5 R1 (Opus F8, Neon 14): "trip" in the settings a chief opens.
+replace(EN + 'dashboard.ts', [("'dashboard.editTrip': 'Edit Trip'", "'dashboard.editTrip': 'Edit plan'")])
+replace(EN + 'share.ts', [("Create a link anyone can use to view this trip without logging in.", "Create a link anyone can use to view this plan without logging in.")])
+replace(EN + 'trip.ts', [("'trip.invite.linkTitle': 'Trip invite link'", "'trip.invite.linkTitle': 'Plan invite link'"),
+                         ("'trip.settings.title': 'Trip settings'", "'trip.settings.title': 'Plan settings'"),
+                         ("'trip.settings.peopleHint': 'Who is on this trip, and the guests without an account.'", "'trip.settings.peopleHint': 'Who is on this plan, and the crew without an account.'"),
+                         ("'trip.settings.addonsHint': 'Switch features on or off for this trip only. It applies to everyone on the trip.'", "'trip.settings.addonsHint': 'Switch features on or off for this plan only. It applies to everyone on the plan.'")])
+replace(EN + 'settings.ts', [("on the trip map to find fuel, parts, tires, food and more nearby", "on the plan map to find fuel, parts, tires, food and more nearby")])
 print(f'rally words: {count} strings')

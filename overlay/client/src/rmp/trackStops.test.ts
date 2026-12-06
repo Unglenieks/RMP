@@ -36,7 +36,8 @@ describe('RMP one line per group', () => {
   it('draws the flyers and the tow crew apart, both ending at the hotel', () => {
     const runs = runsOf([row(1, 11, fly), row(2, 12, tow), row(3, 13, tow), row(4, 14, fly), row(5, 15, fly), row(6, 16, [...fly, ...tow])])
     const ids = runs.map(r => r.map(p => ps.find(x => x.lat === p.lat)!.id))
-    expect(ids).toEqual([[11, 14, 15, 16], [12, 13, 16]])
+    // Marquette to Portland is no drive (over 1,300 km): the flyers' line starts at PDX (P5 R1, Neon).
+    expect(ids).toEqual([[14, 15, 16], [12, 13, 16]])
   })
   it('keeps one line on a day where neighbouring rows share someone', () => {
     const runs = runsOf([row(1, 14, fly), row(2, 15, [7]), row(3, 16, [...fly, ...tow])])

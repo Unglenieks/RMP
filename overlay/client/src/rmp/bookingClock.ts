@@ -40,3 +40,16 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
   if (zones.length) return `Calendar: ${short(zones[0])} at both ends. A flight between zones: write each end's zone or airport, e.g. "MQT (Eastern) → MSP (Central)".`
   return 'No zone written: the calendar reads it where the crew is that day. A flight or a trip between zones: write each end\'s zone or airport, e.g. "MQT (Eastern) → MSP (Central)".'
 }
+
+/** The zone tags beside a booking's two clocks on the booking cards (share Bookings tab, phone and desktop cards), from
+ *  the zones it writes or the airports it names: "06:00 ET → 06:25 CT" (P5 R1, Opus F3). Empty when none is known. */
+export function rmpBookingCardTags(r: { title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null }): [string, string] {
+  if (r.type === 'hotel') return ['', '']
+  const zones = rmpBookingZones(r.title, r.location)
+  if (!zones.length) return ['', '']
+  const at = (z: string, iso?: string | null) => {
+    const d = /^\d{4}-\d{2}-\d{2}/.test(String(iso || '')) ? String(iso).slice(0, 10) : new Date().toISOString().slice(0, 10)
+    try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || '' } catch { return '' }
+  }
+  return [at(zones[0], r.reservation_time), at(zones[zones.length - 1], r.reservation_end_time || r.reservation_time)]
+}
