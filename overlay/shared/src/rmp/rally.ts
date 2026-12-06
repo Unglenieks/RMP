@@ -102,3 +102,13 @@ export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
   const anchors: [number, string | null][] = rows.filter(r => r.hasPlace && r.minutes != null).map(r => [r.minutes as number, r.placeZone])
   return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, anchors)))
 }
+
+/** The fixed UTC offset (minutes) a row names when it writes a daylight or standard abbreviation itself ("01:30 (CST)"
+ *  is -360, "(CDT)" -300); null for a generic "CT" or none. On the night the clocks go back such a row means one of
+ *  the two 01:30s, and the calendar exports exactly that instant (Panel FT3 R5, Sol). */
+export function rmpExplicitOffset(text: string | null | undefined): number | null {
+  const m = /\((EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\b/.exec(String(text || ''))
+  if (!m) return null
+  const hours: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8 }
+  return hours[m[1] || m[2]] * 60
+}

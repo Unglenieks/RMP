@@ -400,9 +400,10 @@ for phrase in ['Arrive Domaine Le Riviera; trailer on the side lot, unload', 'Ar
 for phrase in ['Hitch the trailer, crew departs towing', 'Hitch trailer in the hotel lot, depart', 'Pick up the trailer at the storage yard, depart towing',
                "Tech, slot 10:20: 141 on Andrew's trailer", 'Depart Marquette towing',
                'Load 141 onto the trailer, depart', 'Leave the shop with the trailer', 'Truck and trailer leave', 'Hook up the trailer',
-               'Trailer hooked up, lights checked', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
+               'Trailer hooked up, lights checked', 'Drive the truck and trailer to the lodge', 'F-250 and trailer to La Malbaie', 'Go to service with the trailer', 'Arrive with the trailer', '141 on their trailer', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
     check(f'towing: {phrase}', _state(phrase) is True, phrase)
-for phrase in ['Park the truck and trailer at the hotel', 'Leave the truck and trailer at service; crew walk to HQ']:
+for phrase in ['Park the truck and trailer at the hotel', 'Leave the truck and trailer at service; crew walk to HQ',
+               'Leaving the truck and trailer at service', 'Leaves the truck and trailer at the hotel']:
     check(f'parked: {phrase}', _state(phrase) is False, phrase)
 for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)',
                'Wash the truck and trailer', 'Border: truck and trailer papers ready', 'Brakes and trailer tyres checked',
@@ -496,9 +497,12 @@ _x = stop('10:25', lodge, 'Diesel and driver swap', who=(2,)) | {'assignment_end
 b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
      'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-27', 'notes_items': [], 'assignments': [_x, stop('16:30', shop, 'Arrive Kanata', who=(2,))]},
               {'id': 2, 'day_number': 2, 'date': '2026-10-28', 'notes_items': [], 'assignments': []}]}
-api, res = run(b, {('Lodge', 'Shop'): (3600, 60000)})
+api, res = run(b, {('Lodge', 'Shop'): (18000, 400000)})
 lv = [x for x in api.added if 'Leave for Shop' in x['text']]
 check('leave a stop with an end time when it ends', lv and lv[0]['time'] == '10:55', lv)
+api, res = run(b, {('Lodge', 'Shop'): (3600, 60000)})
+lv = [x for x in api.added if 'Leave for Shop' in x['text']]
+check('a stop that ended hours before the drive is not left at its end (Opus R5-2)', lv and lv[0]['time'] == '15:20', lv)
 
 # No dinner row at all, one person busy through the window (or on a booking): the free one still eats (Astra R3).
 b = {'places': [service, hq], 'accommodations': [],
@@ -590,6 +594,103 @@ b = {'places': [service, hq], 'accommodations': [],
 api, res = run(b, {})
 meals = [(x['time'], x['text'][2:], x.get('rmp_people')) for x in api.added if x['text'][2:] in ('Lunch', 'Dinner')]
 check('no ⚙ meal for drivers between controls', not any(p and 1 in p for _, _, p in meals) and not any(t in ('12:30', '18:30') and not p for t, _, p in meals), meals)
+
+# A departure moved to the crew's later note is checked again (Panel FT3 R5, Astra).
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [{'id': 990, 'text': 'Radio check', 'time': '13:50', 'rmp_people': '[1]'}],
+               'assignments': [stop('08:00', lodge, 'Lodge', who=(1,)), stop('14:00', shop, 'Shop', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (3600, 50000)})
+check('a crew row after the latest departure is reported, the departure kept on time', any(x['time'] == '12:50' for x in api.added if 'Leave for Shop' in x['text'])
+      and any('13:50 is after the latest departure' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
+_x, _y = stop('23:30', lodge, 'Lodge', who=(1,)), stop('02:30', shop, 'Arrive', who=(1,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Toronto:20261031T233000\r\nEND:VEVENT\r\n"
+             f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART;TZID=America/Toronto:20261101T023000\r\nEND:VEVENT\r\n",
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [{'id': 991, 'text': 'Load the car', 'time': '01:25', 'rmp_people': '[1]'}],
+               'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (9000, 150000)})
+check('a note on the road after the latest departure moves nothing (Opus R5-1)', any(x['time'] == '00:50' for x in api.added if 'Leave for Shop' in x['text'])
+      and any('after the latest departure' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
+
+# After a shared competitive control the crew splits: each is busy through their own next control (Astra R5).
+b = {'places': [service, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('08:00', service, 'Service open', who=(1, 2)), stop('09:30', hq, 'SS1 start', who=(1, 2)), stop('10:00', hq, 'TC2', who=(2,)),
+                               stop('15:00', hq, 'TC3', who=(1,)), stop('20:00', service, 'Service closes', who=(1, 2))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': [stop('08:00', service, 'Service', who=(1, 2))]}]}
+api, res = run(b, {})
+lunch = [(x['time'], x.get('rmp_people')) for x in api.added if x['text'].endswith(' Lunch')]
+check('no team lunch while one person is still competing; the free one eats', lunch and all(p == [2] for _, p in lunch), lunch)
+
+# An unassigned control between two of a crew's stops is a barrier; an unassigned row is no one's departure (Sol R5).
+b = {'places': [hq, lodge, service], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('09:00', hq, 'HQ', who=(1,)), stop('12:00', service, 'TC5', who=()), stop('18:00', lodge, 'Lodge', who=(1,)),
+                               stop('19:00', service, 'Service park opens', who=()), stop('22:00', hq, 'HQ late', who=(2,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('HQ', 'Lodge'): (3600, 50000), ('Service', 'HQ'): (3600, 50000)})
+legs = [x['text'] for x in api.added if 'Leave for' in x['text']]
+check('no leg across an unassigned control, none from an unassigned row', not legs, legs)
+# A booking with an undated start and a dated end gets its end filed (Sol R5).
+_b4 = {'days': [{'id': 1, 'date': '2026-10-31'}], 'reservations': [{'id': 13, 'type': 'other', 'reservation_time': '09:00', 'reservation_end_time': '2026-10-31T10:00', 'day_id': 1, 'end_day_id': None}]}
+bad = rmp.misfiled_bookings(_b4)
+_p = _Put(); rmp.refile_bookings(_p, 1, bad)
+check('end-only booking gets its end day, start link kept', _p.puts and _p.puts[0]['day_id'] == 1 and _p.puts[0].get('end_day_id') == 1, _p.puts)
+
+# Opus R5-1: lunch on the way doesn't hold a long tow back; a note before the latest departure still does.
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-27', 'notes_items': [{'id': 995, 'text': 'Lunch at Pembroke', 'time': '12:15', 'rmp_people': '[1]'},
+                                                                              {'id': 996, 'text': 'Call the hotel', 'time': '11:00', 'rmp_people': '[1]'}],
+               'assignments': [stop('10:25', lodge, 'Diesel and driver swap', who=(1,)) | {'assignment_end_time': '10:55'}, stop('16:30', shop, 'Arrive Kanata', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-28', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (17340, 400000)})
+lv = [x['time'] for x in api.added if 'Leave for Shop' in x['text']]
+check('a long tow leaves after the call, not after lunch on the road', lv == ['11:00'], (lv, res.get('too_tight')))
+
+# The service crew's TC-coded service rows don't cost them their lunch (Opus R5-4).
+b = {'places': [service], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [],
+               'assignments': [stop('08:00', service, 'TC3A Service A (crew)', who=(3,)), stop('15:00', service, 'TC3B Service A (crew)', who=(3,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': [stop('08:00', service, 'Service', who=(3,))]}]}
+api, res = run(b, {})
+check('crew with TC-coded service rows still get lunch', any(x['text'].endswith(' Lunch') for x in api.added), api.added)
+
+# Golden replay of field test 4's finished car plan (Rallye de Charlevoix 2026, car 141; names replaced by roles):
+# every ⚙ row fill writes, checked against tools/fixtures/charlevoix-car141.golden.json, so a fill rule change shows
+# its effect on a real plan (Panel FT3 R5, Opus). Drive times: straight line × 1.25 at 80 km/h. To accept a reviewed
+# change: RMP_GOLDEN_WRITE=1 python3 tools/test_fill.py
+import copy, os as _os
+_fx = pathlib.Path(__file__).parent / 'fixtures'
+_plan = json.loads((_fx / 'charlevoix-car141.json').read_text())
+def _drive(a, b_):
+    km = rmp.track_km([[float(a['lat']), float(a['lng'])], [float(b_['lat']), float(b_['lng'])]]) * 1.25
+    return (km / 80 * 3600, km * 1000) if km > 0.05 else None
+rmp.drive = _drive
+_g = copy.deepcopy(_plan)
+api = Fake(_g)
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_fill(api, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
+_date = {d['id']: d['date'] for d in _g['days']}
+_rows = sorted((_date[next(d['id'] for d in _g['days'] if any(n is x for n in d.get('notes_items', [])))], x['time'], x['text'])
+               for d in _g['days'] for x in d.get('notes_items', []) if str(x.get('text', '')).startswith(AUTO))
+_people = {(b_['time'], b_['text']): b_.get('rmp_people') for b_ in api.added}
+_golden = [[d, t, x, _people.get((t, x))] for d, t, x in _rows]
+_gf = _fx / 'charlevoix-car141.golden.json'
+if _os.environ.get('RMP_GOLDEN_WRITE'):
+    _gf.write_text(json.dumps(_golden, ensure_ascii=False, indent=0) + '\n')
+check('golden: run-4 car plan ⚙ rows unchanged', _gf.exists() and json.loads(_gf.read_text()) == json.loads(json.dumps(_golden)),
+      [r for r in _golden if r not in (json.loads(_gf.read_text()) if _gf.exists() else [])][:6])
+_tue = [r for r in _golden if r[0] == '2026-10-27' and 'Leave for Brookstreet' in r[2]]
+check('golden: Tuesday tow leaves Mattawa when the stop ends (10:55)', _tue and _tue[0][1] == '10:55', _tue)
+_drivers = {m['id'] for m in _plan['members'] if m['username'] in ('Driver', 'Co-driver')}
+_sat = [r for r in _golden if r[0] == '2026-10-31' and r[2][2:] in ('Lunch', 'Dinner') and (not r[3] or set(r[3]) & _drivers)]
+check('golden: no ⚙ meal for the drivers on the rally Saturday', not _sat, _sat)
+api2 = Fake(_g)
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_fill(api2, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
+check('golden: a second fill changes nothing', not api2.added, api2.added[:3])
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

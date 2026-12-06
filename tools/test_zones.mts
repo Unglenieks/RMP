@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpExplicitOffset, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -26,6 +26,12 @@ assert.deepEqual(z, [ET, ET, CT, CT])
 z = rmpRowZones([place(8 * 60, 'HQ', CT), note(9 * 60, 'Call home 09:00 ET'), note(null, 'Bring the jugs')])
 assert.deepEqual(z, [CT, ET, null])
 
+// A row that writes its daylight/standard abbreviation is an exact instant (the second 01:30 on fall-back night).
+assert.equal(rmpExplicitOffset('Leave for Shop 01:30 (CST)'), -360)
+assert.equal(rmpExplicitOffset('01:30 CDT leave'), -300)
+assert.equal(rmpExplicitOffset('Call 09:00 (CT)'), null)
+assert.equal(rmpExplicitOffset('Costs: 5 EST'), null)
+
 // Both surfaces call it (a regression would quietly re-split them).
 const print = readFileSync(new URL('../overlay/client/src/rmp/printModel.ts', import.meta.url), 'utf8')
 assert.match(print, /rmpRowZones\(/, 'printModel uses rmpRowZones')
@@ -33,4 +39,5 @@ assert.doesNotMatch(print, /zoneAtTime\(/, 'printModel has no zone rule of its o
 const dir = new URL('../patches/', import.meta.url)
 const feed = readdirSync(dir).filter(f => f.endsWith('.patch')).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n')
 assert.match(feed, /^\+.*rmpRowZones\(zoneRows\)/m, 'the calendar feed uses rmpRowZones')
+assert.match(feed, /^\+.*rmpExplicitOffset\(text\)/m, 'the calendar feed exports a written offset as UTC')
 console.log('zones: all checks passed')

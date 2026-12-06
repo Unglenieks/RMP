@@ -142,6 +142,28 @@ index 02287f6..e32f03a 100644
    const hideOverview = useCallback(() => {
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
+diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
+index 33d6b74..19ffd49 100644
+--- a/client/src/utils/dayMerge.ts
++++ b/client/src/utils/dayMerge.ts
+@@ -1,4 +1,5 @@
+ import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
++import { rmpBookingKey } from '../rmp/bookingClock' // RMP
+ import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
+ // `orderedEndpoints` is the geometry order's single source of truth, in the module
+ // that documents the multi-leg model. Sorting endpoints a second time here is how
+@@ -396,7 +397,10 @@ export function chronoKeyOf(
+     return parseTimeToMinutes(getDisplayTime(it.data, dayId))
+   }
+   const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
+-  return it => (zoned.has(it) ? (zoned.get(it) as number) : rallyMinutes(clockOf(it))) // RMP: rally day
++  // RMP: rally day; a booking by its own date (rmp/bookingClock).
++  return it => (zoned.has(it) ? (zoned.get(it) as number)
++    : it.type !== 'place' && it.type !== 'note' ? rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId)
++    : rallyMinutes(clockOf(it)))
+ }
+ 
+ /**
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
 index f04a6b5..ea502be 100644
 --- a/server/src/nest/reservations/reservations.service.ts
