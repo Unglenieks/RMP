@@ -1178,5 +1178,120 @@ for km_, warn in ((15.6, False), (38.9, True)):
           and bool(_o.get('warning')) == warn and (not warn or '4 runs match' in _o['warning']) and (warn or '4 runs match' in _o.get('fuel_note', '')), _o)
     pathlib.Path(_f.name).unlink()
 
+# ── P5 R2 ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Sol 4: a place-less row alone ("Saturday brief at the hotel" on Friday evening, naming Crew 3) doesn't put someone
+# there for a ⚙ dinner, bed or breakfast. A venue row of theirs that day, or a stay that night, does.
+def brief_bundle(on_venue=False, stay=False, brief='Saturday brief at the hotel: recce plan, service setup'):
+    b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+         'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06',
+                   'notes_items': [{'id': 9101, 'text': brief, 'time': '19:30', 'rmp_people': '[1,2,3]'}],
+                   'assignments': [stop('08:00', lodge, 'Load', who=(1, 2)),
+                                   stop('16:30', lodge, 'Walk-around', who=(1, 2, 3) if on_venue else (1, 2))]},
+                  {'id': 2, 'day_number': 2, 'date': '2026-11-07', 'notes_items': [],
+                   'assignments': [stop('08:00', shop, 'Service', who=(1, 2, 3)), stop('16:00', shop, 'Debrief', who=(1, 2, 3))]}]}
+    if stay:
+        b['accommodations'] = [{'id': 1, 'place_name': 'Lodge', 'place_id': lodge['id'], 'start_day_id': 1, 'end_day_id': 2, 'check_in': '15:00', 'check_out': '11:00'}]
+        b['reservations'] = [{'id': 1, 'type': 'hotel', 'accommodation_id': 1, 'travelers': [{'user_id': 3}]}]
+    return b
+_mb = lambda d1: [(r[1].split(' (')[0], r[2]) for r in d1 if r[1].startswith(('Dinner', 'Bed'))]
+b = brief_bundle()
+api, res, err = run_err(b, {})
+d1 = auto_people(b, 1)
+check('Sol R2-4: a place-less brief alone gives Crew 3 no Friday dinner or bed', _mb(d1) == [('Dinner', [1, 2]), ('Bed', [1, 2])], d1)
+b = brief_bundle(on_venue=True)
+api, res, err = run_err(b, {})
+d1 = auto_people(b, 1)
+check('Sol R2-4: on the 16:30 walk-around (a venue row) Crew 3 gets Friday dinner and bed', _mb(d1) == [('Dinner', [1, 2, 3]), ('Bed', [1, 2, 3])], d1)
+b = brief_bundle(stay=True)
+api, res, err = run_err(b, {})
+d1 = auto_people(b, 1)
+check('Sol R2-4: a stay that night places Crew 3 named only on the brief', _mb(d1) == [('Dinner', [1, 2, 3]), ('Bed', [1, 2, 3])], d1)
+b = brief_bundle(on_venue=False, stay=False, brief='Saturday brief, Crew 3 by phone')
+api, res, err = run_err(b, {})
+check('Sol R2-4: the remote wording still places nobody', not any(3 in r[2] for r in auto_people(b, 1)), auto_people(b, 1))
+b = brief_bundle(on_venue=True, brief='Saturday brief, Crew 3 by phone')
+api, res, err = run_err(b, {})
+check('Sol R2-4: a venue row still places someone also named on a call', _mb(auto_people(b, 1)) == [('Dinner', [1, 2, 3]), ('Bed', [1, 2, 3])], auto_people(b, 1))
+# A day with no venue row at all: its place-less rows are all fill knows, so they keep their people.
+b = {'places': [lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'assignments': [],
+               'notes_items': [{'id': 9201, 'text': 'Pack bags at home', 'time': '10:00', 'rmp_people': '[1,2]'},
+                               {'id': 9202, 'text': 'Pre-event briefing', 'time': '17:00', 'rmp_people': '[1,2]'}]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-07', 'notes_items': [], 'assignments': [stop('08:00', lodge, 'Service', who=(1, 2))]}]}
+api, res, err = run_err(b, {})
+check('Sol R2-4: a day of place-less rows only keeps its dinner and bed for their people', _mb(auto_people(b, 1)) == [('Dinner', [1, 2]), ('Bed', [1, 2])], auto_people(b, 1))
+# Breakfast: someone whose only morning row is a place-less brief gets none, unless a stay had them the night before.
+def bf_bundle(stay):
+    b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+         'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'notes_items': [], 'assignments': [stop('16:00', lodge, 'Walk-around', who=(1, 2))]},
+                  {'id': 2, 'day_number': 2, 'date': '2026-11-07',
+                   'notes_items': [{'id': 9301, 'text': 'Morning brief: start order', 'time': '07:30', 'rmp_people': '[1,2,3]'}],
+                   'assignments': [stop('09:00', shop, 'Service', who=(1, 2))]},
+                  {'id': 3, 'day_number': 3, 'date': '2026-11-08', 'notes_items': [], 'assignments': [stop('09:00', shop, 'Service', who=(1, 2, 3))]}]}
+    if stay:
+        b['accommodations'] = [{'id': 1, 'place_name': 'Lodge', 'place_id': lodge['id'], 'start_day_id': 1, 'end_day_id': 3, 'check_in': '15:00', 'check_out': '11:00'}]
+        b['reservations'] = [{'id': 1, 'type': 'hotel', 'accommodation_id': 1, 'travelers': [{'user_id': 3}]}]
+    return b
+b = bf_bundle(False)
+api, res, err = run_err(b, {})
+d2 = auto_people(b, 2)
+check('Sol R2-4: no Saturday breakfast, lunch or dinner for someone only on a place-less brief', not any(3 in r[2] for r in d2 if r[1].split(' on the road')[0] in ('Breakfast', 'Lunch', 'Dinner')), d2)
+b = bf_bundle(True)
+api, res, err = run_err(b, {})
+d2 = auto_people(b, 2)
+check('Sol R2-4: a stay the night before gives them breakfast', any(r[1] == 'Breakfast' and 3 in r[2] for r in d2), d2)
+# The field-test plans: Crew 3 is on Friday's walk-around there, which places him; off it, the brief alone doesn't.
+for _f in ('nagle-car669-first.json', 'nagle-car669-reviewed.json'):
+    for _off in (False, True):
+        b = json.loads((_fx / _f).read_text())
+        if _off:
+            for d in b['days']:
+                for a in d['assignments']:
+                    if a['notes'].startswith('Walk-around'):
+                        a['participants'] = [x for x in a['participants'] if x['user_id'] != 10]
+        api, res, err = run_err(b, drive_fn=_drive)
+        fri = auto_people(b, 7)
+        has10 = any(10 in r[2] for r in fri if r[1].startswith(('Dinner', 'Bed')))
+        check(f'Sol R2-4: {_f} Friday dinner/bed for Crew 3 {"off" if _off else "on"} the walk-around', has10 is (not _off), fri)
+
+# Opus N3: check repeats the drive legs fill found too tight, from fill's memory note (check can't route).
+def tight_bundle(t2='10:30'):
+    return {'places': [lodge, shop], 'reservations': [], 'accommodations': [], 'members': [],
+            'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'notes_items': [],
+                      'assignments': [stop('10:00', lodge, 'Load', who=(2,)), stop(t2, shop, 'Shop appointment', who=(2,))]}]}
+def check_out(b):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rmp.cmd_check(Fake(b), SimpleNamespace(trip='1', fix=False, plan=None))
+    return out.getvalue()
+_drv = {('Lodge', 'Shop'): (3600, 60000)}
+b = tight_bundle()
+check('Opus N3: check before any fill says so', 'last fill reported: no fill yet' in check_out(b), check_out(b))
+api, res, err = run_err(b, _drv)
+mem = next(n for n in b['_collab'] if n['title'] == '⚙ fill memory')
+rep = rmp.memory_report(mem['content'])
+check('Opus N3: fill stores its too-tight lines in its memory note', rep is not None and rep[1] == res['too_tight'] and len(rep[1]) == 1
+      and _re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC', rep[0]), (rep, res['too_tight']))
+check('Opus N3: the report lines are not memory rows', len(rmp.memory_lines(mem['content'])) == res['added'] + res['kept']
+      and not any('drive takes' in ln for ln in rmp.memory_lines(mem['content'])), mem['content'])
+_o = check_out(b)
+check('Opus N3: check prints what the last fill reported, with its date', f'last fill reported (since {rep[0]}): 1 drive leg(s) too tight' in _o
+      and f'TOO TIGHT: {res["too_tight"][0]}' in _o, _o)
+mem['content'] = mem['content'].replace(rep[0], '2026-01-01 00:00 UTC')
+api, res, err = run_err(b, _drv)
+check('Opus N3: an unchanged re-run writes nothing and keeps the report\'s date', getattr(api, 'writes', 0) == 0
+      and rmp.memory_report(mem['content'])[0] == '2026-01-01 00:00 UTC', (getattr(api, 'writes', 0), mem['content']))
+next(a for a in b['days'][0]['assignments'] if a['notes'] == 'Shop appointment')['assignment_time'] = '12:00'
+api, res, err = run_err(b, _drv)
+rep2 = rmp.memory_report(mem['content'])
+check('Opus N3: a changed report replaces the old one, dated again', rep2 is not None and rep2[1] == ['none'] and rep2[0] != '2026-01-01 00:00 UTC'
+      and mem['content'].count(rmp.TIGHT_HEAD) == 1 and 'drive takes' not in mem['content'], mem['content'])
+check('Opus N3: check says the last fill found nothing too tight', 'no drive leg too tight' in check_out(b), check_out(b))
+# A memory note from before this report (rows, no report): check says the report is missing, not "no fill yet".
+mem['content'] = mem['content'].split('\n' + rmp.TIGHT_HEAD)[0]
+check('Opus N3: a memory note without a report says to run fill', 'no report stored' in check_out(b), check_out(b))
+check('Opus N3: memory_lines ignores report lines that start with a date', rmp.memory_lines(
+    rmp.memory_text({'2026-11-06 07:00 Wake up | 2'}, ('2026-12-06 10:00 UTC', ['2026-11-06 10:00 Lodge → 10:30 Shop: the drive takes 60 min']))) == {'2026-11-06 07:00 Wake up | 2'})
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

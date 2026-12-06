@@ -22,6 +22,7 @@ TRIP is a trip id or an exact trip title.
 from __future__ import annotations
 
 import argparse
+import datetime
 import http.cookiejar
 import json
 import math
@@ -1062,7 +1063,11 @@ OWN_NO_CAR = r'(?!x)x'
 MEMORY_HEAD = ("Rows `rmp fill` proposed on its last run: date, time, row, the ids of its people. A ⚙ row deleted from the "
                "plan stays deleted while fill would propose exactly that row again; a change in the plan that changes the row "
                "(another time, text or people) proposes it again. Delete a line here to let fill add that row back. "
-               "fill rewrites this note.")
+               "Under the \"last fill: too tight\" line at the end: the drive legs fill's last run found too tight, which `rmp check` repeats "
+               "(fill replaces that part when its report changes). fill rewrites this note.")
+# The too-tight report fill keeps under this line of its memory note, for `rmp check` (P5 R2, Opus N3): check can't
+# work out drive times itself (it needs routing), so it repeats what the last fill found. Not memory rows.
+TIGHT_HEAD = '# last fill: too tight'
 
 
 def fill_memory_title(rules_path=None) -> str | None:
@@ -1077,7 +1082,25 @@ def memory_note(notes: list, title: str | None) -> dict | None:
 
 
 def memory_lines(content: str | None) -> set[str]:
-    return {ln.strip() for ln in str(content or '').splitlines() if re.match(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2} ', ln.strip())}
+    rows_part = str(content or '').split('\n' + TIGHT_HEAD)[0]
+    return {ln.strip() for ln in rows_part.splitlines() if re.match(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2} ', ln.strip())}
+
+
+def memory_report(content: str | None) -> tuple[str, list[str]] | None:
+    """(when, lines) of the too-tight report the last fill stored in its memory note; None when there is none."""
+    head, _, rest = str(content or '').partition('\n' + TIGHT_HEAD)
+    if not _:
+        return None
+    first, _, body = rest.partition('\n')
+    when = re.sub(r'^\W*(since\s*)?', '', first).strip()
+    return when, [ln.strip()[2:].strip() for ln in body.splitlines() if ln.strip().startswith('- ')]
+
+
+def report_lines(tight: list[str], failures: list[str]) -> list[str]:
+    out = [' '.join(t.split()) for t in tight]
+    if failures:
+        out.append(f"(routing failed for {len(failures)} leg(s): those legs weren't checked)")
+    return out or ['none']
 
 
 def memory_line(date: str | None, t: str, text: str, ids) -> str:
@@ -1091,9 +1114,12 @@ def memory_parts(line: str) -> tuple[str, str, str]:
     return line[:10], line[11:16], re.sub(r'\s*\|[\d,\s]*$', '', line[17:]).strip()
 
 
-def memory_text(lines) -> str:
+def memory_text(lines, report: tuple[str, list[str]] | None = None) -> str:
     order = lambda ln: (ln[:10], rally(mins(ln[11:16])) or 0, ln[17:])
-    return MEMORY_HEAD + '\n\n' + '\n'.join(sorted(lines, key=order)) + '\n'
+    text = MEMORY_HEAD + '\n\n' + '\n'.join(sorted(lines, key=order)) + '\n'
+    if report:
+        text += f"\n{TIGHT_HEAD} · since {report[0]}\n" + ''.join(f'- {ln}\n' for ln in report[1])
+    return text
 
 
 def cmd_fill(api: Api, args) -> None:
@@ -1369,6 +1395,24 @@ def cmd_fill(api: Api, args) -> None:
             for j in range(s_ + 1, e_ + 1):
                 lodged_before[days[j]['id']] |= trav
 
+    # A place-less row alone doesn't put someone there for a meal or bed (P5 R2, Sol 4: "Saturday brief at the hotel"
+    # on Friday evening named Crew 3, whose room starts Saturday, and gave him a Friday dinner and a 22:15 bed). On a day
+    # with venue rows, a person is there if a venue row names them, or one of the plan's stays has them that night. A day
+    # with no venue row at all keeps its place-less rows' people (nothing else says where anyone is). Calls ("by phone")
+    # place nobody either way; rows naming nobody are everyone's, as before.
+    venue_team = {did: set().union(*(r['who'] for r in rs_ if r['kind'] == 'stop')) for did, rs_ in day_rows.items()}
+    has_venue = {did: any(r['kind'] == 'stop' for r in rs_) for did, rs_ in day_rows.items()}
+
+    def placed(did, before: bool, after: bool) -> set:
+        """The people of day did's team its rows place: before / after say which night's stay counts (the night before
+        the day, for breakfast; the night after, for dinner and bed)."""
+        if not has_venue[did]:
+            return set(team_day[did])
+        i_ = day_idx[did]
+        stays = (lodged_before[did] if before else set()) | \
+                (lodged_before[days[i_ + 1]['id']] if after and i_ + 1 < len(days) else set())
+        return team_day[did] & (venue_team[did] | stays)
+
     # Flights, trains, buses and ferries on a day: (start, end, people; empty = everyone), in its rally minutes. A booking
     # of such a type, an Other booking that reads as one ("DL 4150 MQT 06:00 → MSP 06:25"; the flight type stays
     # hidden), or a row naming a flight and its time ("At MQT for DL 4150 06:00") (field test 5, B4).
@@ -1498,8 +1542,15 @@ def cmd_fill(api: Api, args) -> None:
             """The people of base this meal is for (field test 5, B6): there by then, not home yet; breakfast not for
             people already up from an early start, nor for people who arrive from elsewhere for their first row."""
             out = set()
+            # Breakfast: a stay the night before counts; dinner (from 15:00): the night after; lunch: either.
+            if not meal.get('time'):
+                there = placed(d['id'], True, False)
+            elif rally(mins(meal['time'])) >= 15 * 60:
+                there = placed(d['id'], False, True)
+            else:
+                there = placed(d['id'], True, True)
             for person in base:
-                if person not in pres:
+                if person not in pres or person not in there:
                     continue
                 f_, l_ = pres[person]
                 if meal.get('time'):
@@ -1902,7 +1953,8 @@ def cmd_fill(api: Api, args) -> None:
             # Everyone else: bed before the next day's wake-up, if they are on the next day's rows at all. Only people
             # with a row that day or a stay that night: someone who first appears on a later day isn't put to bed here
             # (P5 R1, Neon 3b, Sol 4).
-            q = ((team | lodged_before[nxt]) if team else team) - set(ewake) - covered
+            # Not someone whose only row that day is place-less, with no stay that night (P5 R2, Sol 4).
+            q = ((placed(d['id'], False, True) | lodged_before[nxt]) if team else team) - set(ewake) - covered
             if team_day[nxt]:
                 q &= team_day[nxt]
             if q or not team:
@@ -2067,7 +2119,13 @@ def cmd_fill(api: Api, args) -> None:
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t, **({'rmp_people': ids} if ids else {})})
         added += 1
     if mem_title:
-        content = memory_text(set(line_of.values()))
+        # The too-tight report for `rmp check`, dated by the run that first reported it: an unchanged report keeps its
+        # date, so a re-run that changes nothing writes nothing (P5 R2, Opus N3).
+        rep = report_lines(tight, failures)
+        old_rep = memory_report(mem.get('content') if mem else None)
+        if not old_rep or old_rep[1] != rep:
+            old_rep = (datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), rep)
+        content = memory_text(set(line_of.values()), old_rep)
         if mem is None:
             api.call('POST', f'/trips/{tid}/collab/notes', {'title': mem_title, 'content': content})
         elif str(mem.get('content') or '') != content:
@@ -2249,6 +2307,17 @@ def cmd_check(api: Api, args) -> None:
                 if (lambda dt, tm, tx: (dt, tm, tx.lower()))(*memory_parts(ln)) not in on_plan]
         print(f"  ⚙ dismissed {len(gone)}: row(s) fill proposed and the chief deleted; fill won't add them again"
               f" (delete a line in the {mem_title!r} note to bring that row back)")
+    # What the last fill reported about drive times: check can't route, so it repeats fill (P5 R2, Opus N3).
+    rep = memory_report(mem.get('content')) if mem else None
+    if rep is None:
+        print("  last fill reported: " + ("no report stored (filled by an older rmp fill; run rmp fill)" if mem and memory_lines(mem.get('content'))
+                                          else "no fill yet (rmp fill checks the drive times)"))
+    elif rep[1] == ['none']:
+        print(f"  last fill reported (since {rep[0]}): no drive leg too tight")
+    else:
+        print(f"  last fill reported (since {rep[0]}): {sum(1 for ln in rep[1] if not ln.startswith('('))} drive leg(s) too tight")
+        for ln in rep[1]:
+            print(f"    {ln}" if ln.startswith('(') else f"    TOO TIGHT: {ln}")
     for d in legacy:
         print(f"  DAY NOTE: {d['date']} has a day note the app can't edit (rmp check --fix moves it into a row)")
     for did, n, text, ids in tags:
