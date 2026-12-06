@@ -106,3 +106,34 @@ describe('printed time cells on the fall-back night', () => {
     expect(rmpTimeCell(r, '2026-10-24', false, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1')
   })
 })
+
+// A booking's own endpoint zone on that night: a Detroit shuttle at the first 01:10 (05:10Z) comes before a 00:50
+// check in Chicago (05:50Z) (Panel FT3 R9, Sol: it took the first venue's zone).
+describe('a zoned booking in another zone on the fall-back night', () => {
+  it('sorts by its endpoint zone', () => {
+    useTripStore.setState({ days: [{ id: DAY, date: '2026-10-31' }] } as never)
+    const shuttle = {
+      id: 7, type: 'bus', day_id: DAY, end_day_id: DAY, title: 'Shuttle',
+      reservation_time: '2026-11-01T01:10', reservation_end_time: '2026-11-01T01:40',
+      metadata: JSON.stringify({ departure_timezone: 'America/Detroit', arrival_timezone: 'America/Detroit' }),
+    }
+    const check = { id: 8, order_index: 0, notes: 'Radio check', place: { id: 108, name: 'Venue 8', place_time: '00:50', ...CHI } }
+    const merged = getMergedItems({ dayAssignments: [check], dayNotes: [], dayTransports: [shuttle], dayId: DAY })
+    expect(merged.map(i => `${i.type}:${i.data.id}`)).toEqual(['transport:7', 'place:8'])
+  })
+})
+
+// The occurrence on screen: the order code records it, the planner, phone and share rows print it beside the clock.
+describe('on-screen occurrence tags', () => {
+  it('records CDT/CST for repeated clocks and nothing for others', async () => {
+    const { rmpOcc } = await import('./occurrence')
+    useTripStore.setState({ days: [{ id: DAY, date: '2026-10-31' }] } as never)
+    const d = day(fixtures.both)
+    getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
+    expect([rmpOcc('n', 1), rmpOcc('n', 4), rmpOcc('n', 3), rmpOcc('a', 5)]).toEqual(['', ' CDT', ' CST', ''])
+    // An ordinary night clears them.
+    useTripStore.setState({ days: [{ id: DAY, date: '2026-10-24' }] } as never)
+    getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
+    expect([rmpOcc('n', 4), rmpOcc('n', 3)]).toEqual(['', ''])
+  })
+})

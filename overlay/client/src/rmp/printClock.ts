@@ -2,7 +2,7 @@
 // the row writes ("01:10 (CST)"), else the first, as the calendar feed exports it ("0150 +1 CDT"); a range naming a tag
 // at each end prints each after its own clock ("0130 +1 EDT–0115 EST") (Panel FT3 R6–R9, Sol, Astra, Opus).
 // Elsewhere a row outside the plan's zone shows its zone ("1600 ET").
-import { rmpRowStartUtc, rmpWallOffsets } from '@trek/shared'
+import { rmpOccurrenceTag } from '@trek/shared'
 import { hhmm, isNextDay, zoneShort } from './printModel'
 
 type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string }
@@ -16,12 +16,7 @@ const nextDate = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTC
 /** The occurrence an untagged clock in the repeated hour resolves to in the row's zone, or ''. */
 function resolvedTag(r: CellRow, date: string): string {
   const hm = hhmm(r.time).replace(/^(\d\d)(\d\d)$/, '$1:$2')
-  if (!r.zone || !/^\d\d:\d\d$/.test(hm)) return ''
-  const civil = isNextDay(r.time) ? nextDate(date) : date
-  if (rmpWallOffsets(r.zone, civil, hm).length < 2) return ''
-  const at = rmpRowStartUtc(civil, hm, r.zone, r.zoneText ?? r.what)
-  if (at == null) return ''
-  try { return new Intl.DateTimeFormat('en-US', { timeZone: r.zone, timeZoneName: 'short' }).formatToParts(new Date(at)).find(x => x.type === 'timeZoneName')?.value || '' } catch { return '' }
+  return rmpOccurrenceTag(isNextDay(r.time) ? nextDate(date) : date, hm, r.zone, r.zoneText ?? r.what)
 }
 
 /** The time cell of a print row on a day (`fallBack`: the night the clocks go back, or a day naming both tags). */

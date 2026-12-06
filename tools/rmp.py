@@ -1055,6 +1055,24 @@ def cmd_fill(api: Api, args) -> None:
             return offs[0] if offs and offs[0] in valid else max(valid)
         return valid[0] if valid else zone_offset(zone, date, t)
 
+    def end_utc(x, date):
+        """A stop's end as real minutes (UTC-based, like row_offset), or None: its clock's first instant after the start,
+        with the end's written abbreviation when the row writes two ("01:50 CDT to 01:35 CST"), as the feed exports
+        it (Panel FT3 R9, Sol: the service ended at 07:35Z, not at 01:50)."""
+        zx = zones.get(x.get('id'))
+        if x.get('end') is None or not zx:
+            return None
+        s = rally(x['t']) - row_offset(x, zx, date, rally(x['t']))
+        offs = explicit_offsets(x.get('text') or x.get('notes'))
+        written = offs[-1] if len(offs) > 1 else None
+        for e in (rally(x['end']), rally(x['end']) + 1440):
+            cands = {zone_offset(zx, date, e - 180), zone_offset(zx, date, e + 180), zone_offset(zx, date, e)}
+            valid = sorted((o for o in cands if utc_offset_at(zx, date, e - o) == o and (written is None or o == written)), reverse=True)
+            for o in valid:
+                if e - o > s:
+                    return e - o
+        return None
+
     def depart_clock(x, y, date, total):
         zx, zy = zones.get(x.get('id')), zones.get(y.get('id'))
         zx, zy = zx or zy, zy or zx
@@ -1345,6 +1363,16 @@ def cmd_fill(api: Api, args) -> None:
                 # Worked back from the arrival in real minutes, then put on the departure's clock: arriving 09:20
                 # Eastern after 40 min is leaving 07:40 Central; arriving 02:10 CST after 40 is 01:30 CST, the second
                 # 01:30 of a fall-back night (Panel FT3 R3, Sol).
+                # A stop that ends in the repeated hour: the drive from its real end (Panel FT3 R9, Sol).
+                eu = end_utc(x, d.get('date'))
+                if eu is not None:
+                    zy_ = zones.get(y.get('id')) or zones.get(x.get('id'))
+                    room_ = rally(y['t']) - row_offset(y, zy_, d.get('date'), rally(y['t'])) - eu
+                    if minutes > room_:
+                        tight.append(f"{d.get('date')} {hhmm(x['end'])} {x['place'].get('name', '')} (end) → {hhmm(y['t'])} "
+                                     f"{y['place'].get('name', '')}: the drive takes {minutes} min{' towing' if factor != 1.0 else ''}, "
+                                     f"the plan leaves {room_}")
+                        continue
                 leave, clock_change = depart_clock(x, y, d.get('date'), minutes + rules['drive_legs']['buffer_minutes'])
                 start = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
                 if leave <= start:

@@ -8,7 +8,7 @@ import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
 import { carNumber, placeZone } from './printModel'
-import { rmpRowStartUtc, zoneFromText } from '@trek/shared'
+import { rmpRowEndUtc, rmpRowStartUtc, zoneFromText } from '@trek/shared'
 
 const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\b(on|onto) (the |our |a |his |her |their )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car )?trailer\b|\b(depart|leav|head|tow|driv|go|goes|going|arriv|come|bring)\w*\b[^.;]*\bwith (the |our |a )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car |[\w-]+ and (the )?)?trailer\b|\b(hook(ed|s|ing)? up|coupl(e|ed|es|ing))\b[^.;]*\btrailer\b|\btrailer\b[^.;]*\b(hooked( up)?|coupled)\b|\b(depart|leav|head|tow|driv)\w*\b[^.;]*\b[\w-]+ and (the |a )?trailer\b|\b[\w-]+ and (the |a )?trailer (leave|depart|head|to)\b/i
 // "Drive 717 over, no trailer" is not towing (Panel FT2 R5, Sol); "trailer on the side lot" parks it (FT3 R1, Opus).
@@ -105,7 +105,15 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
         const u = rmpRowStartUtc(date, hhmm, zone, String(a.notes || ''))
         return u != null ? u / 60000 : Date.parse(`${date}T00:00:00Z`) / 60000 + m - zoneOffsetMin(zone, d.date, rm)
       }
-      out.set(x.a.id, Math.round(inst(y.a, rally(y.t), zy) - inst(x.a, from, zx)))
+      // The origin's end as the feed reads it: its clock's first instant after the start, with a written end tag
+      // (shared rmpRowEndUtc), so a service ending at the second 01:10 leaves from 07:10Z (Panel FT3 R9, Sol).
+      let leave = inst(x.a, from, zx)
+      if (x.e != null && zx) {
+        const s = inst(x.a, rally(x.t), zx), sd = new Date(`${d.date}T12:00:00Z`); if (rally(x.t) >= 1440) sd.setUTCDate(sd.getUTCDate() + 1)
+        const em = ((x.e % 1440) + 1440) % 1440
+        leave = rmpRowEndUtc(s * 60000, `${String(Math.floor(em / 60)).padStart(2, '0')}:${String(em % 60).padStart(2, '0')}`, zx, sd.toISOString().slice(0, 10), String(x.a.notes || '')) / 60000
+      }
+      out.set(x.a.id, Math.round(inst(y.a, rally(y.t), zy) - leave))
     }
   }
   return out

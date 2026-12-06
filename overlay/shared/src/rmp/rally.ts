@@ -208,3 +208,13 @@ export function rmpRowEndUtc(startMs: number, endClock: string | null | undefine
   }
   return startMs + 15 * 60000
 }
+
+/** The abbreviation a clock in the repeated hour means ("CDT" or "CST"), as the calendar exports it: the one the row
+ *  writes, else the first occurrence; '' for a clock that happens once (Panel FT3 R9, Sol: print, planner, phone and
+ *  share show it beside the clock). `date` is the clock's own civil date. */
+export function rmpOccurrenceTag(date: string, hhmm: string, zone: string | null | undefined, text: string | null | undefined): string {
+  if (!zone || !/^\d\d:\d\d$/.test(hhmm) || rmpWallOffsets(zone, date, hhmm).length < 2) return ''
+  const at = rmpRowStartUtc(date, hhmm, zone, text)
+  if (at == null) return ''
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(at)).find(x => x.type === 'timeZoneName')?.value || '' } catch { return '' }
+}

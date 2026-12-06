@@ -180,18 +180,19 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..94c2741 100644
+index 33d6b74..06d5031 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
-@@ -1,4 +1,6 @@
+@@ -1,4 +1,7 @@
 -import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, rmpRowZones, zoneFromText } from '@trek/shared'
++import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowZones, zoneFromText } from '@trek/shared'
 +import { rmpBookingKey, rmpDayDate } from '../rmp/bookingClock' // RMP
 +import { placeZone } from '../rmp/printModel' // RMP
++import { rmpSetOccurrence } from '../rmp/occurrence' // RMP
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -396,7 +398,32 @@ export function chronoKeyOf(
+@@ -396,7 +399,45 @@ export function chronoKeyOf(
      return parseTimeToMinutes(getDisplayTime(it.data, dayId))
    }
    const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
@@ -212,6 +213,19 @@ index 33d6b74..94c2741 100644
 +    const list = items.filter(it => it.type === 'place' || it.type === 'note')
 +    const zs = rmpRowZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place' })))
 +    list.forEach((it, i) => rowZone.set(it, zs[i]))
++  }
++  // The occurrence each row's clock means, shown beside it on screen (rmp/occurrence; Panel FT3 R9, Sol).
++  const civil = rmpDayDate(dayId)
++  for (const it of items) {
++    if (it.type !== 'place' && it.type !== 'note') continue
++    let tag = ''
++    const rm = rallyMinutes(clockOf(it))
++    if (both && civil && rm != null) {
++      const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1)
++      const m = rm % 1440, hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
++      tag = rmpOccurrenceTag(d.toISOString().slice(0, 10), hm, rowZone.get(it) ?? zoneFromText(textOf(it)), textOf(it))
++    }
++    rmpSetOccurrence(it.type === 'place' ? 'a' : 'n', it.data?.id, tag)
 +  }
 +  const zoneOf = (it: MergedItem): string | null => rowZone.get(it) ?? zoneFromText(textOf(it)) ?? (it.type === 'place' ? placeZone(it.data?.place) : (it.type !== 'note' ? transportTimeZone(it.data, dayId) : null))
 +  const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
@@ -371,3 +385,120 @@ index 10239e1..3be6474 100644
      });
  
      it('RESV-SVC-004: auto-creates the accommodation for a hotel with create_accommodation', async () => {
+diff --git a/client/src/components/Planner/DayPlanPlaceSubline.tsx b/client/src/components/Planner/DayPlanPlaceSubline.tsx
+index 51b1e7d..5abaee7 100644
+--- a/client/src/components/Planner/DayPlanPlaceSubline.tsx
++++ b/client/src/components/Planner/DayPlanPlaceSubline.tsx
+@@ -15,6 +15,7 @@ import { formatPlannedTourDuration, plannedTotalText, type TourPlannedTimes } fr
+ import { WalkProgressPill } from '../Tours/walk/WalkStations';
+ import { TimePill } from './planParts';
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
++import { rmpOcc } from '../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
+ 
+ type DayRowTourTimes = TourPlannedTimes & { tour?: TourListItem };
+ 
+@@ -134,7 +135,7 @@ export function DayPlanPlaceSubline({
+       )}
+       {place.place_time && !dayRowTour && (
+         <TimePill quiet>
+-          {formatTime(place.place_time, locale, timeFormat)}{isAfterMidnight(place.place_time) ? ' +1' : ''}
++          {formatTime(place.place_time, locale, timeFormat)}{isAfterMidnight(place.place_time) ? ' +1' : ''}{rmpOcc('a', assignmentId)}
+           {place.end_time ? ` – ${formatTime(place.end_time, locale, timeFormat)}` : ''}
+         </TimePill>
+       )}
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index 128e30d..067bd96 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -95,6 +95,7 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
+ import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
+ import { rmpHidden } from '../../rmp/hidden' // RMP
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
++import { rmpOcc } from '../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
+ import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
+ import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
+ 
+@@ -2476,7 +2477,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 {/* A link in a note goes to its own tab, and remarkBreaks
+                                     keeps a single newline a line break — people write notes
+                                     as lines, not as Markdown paragraphs. */}
+-                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{isAfterMidnight(note.time) ? `${note.time} +1` : note.time}</Markdown>
++                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{(isAfterMidnight(note.time) ? `${note.time} +1` : note.time) + rmpOcc('n', note.id)}</Markdown>
+                               </div>
+                             )}
+                             <RmpNotePeopleLine note={note} tripId={tripId} className="mt-0.5 text-[11px] text-content-faint" />
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+index 6273a54..fe99fb6 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+@@ -30,6 +30,7 @@ import { MPlanFlightLine } from '../MFlightLiveStrip'
+ import { RmpRowPeople } from '../../../../rmp/rowContext'
+ import { RmpNotePeopleLine } from '../../../../rmp/notePeople'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
++import { rmpOcc } from '../../../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
+ 
+ /**
+  * The five row types of the mobile day timeline (place / manual transport /
+@@ -152,7 +153,7 @@ export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReserv
+   const { t } = chrome
+   const place = assignment.place
+   const CatIcon = getCategoryIcon(place?.category?.icon)
+-  const time = fmtTime(place?.place_time, chrome)
++  const time = fmtTime(place?.place_time, chrome) + (place?.place_time ? rmpOcc('a', assignment.id) : '')
+   const blurCodes = useBlurBookingCodes()
+   // One line per booking on the stop (#2201). A single one keeps the bare
+   // status line it always had; once there are several, the title tells them
+@@ -590,7 +591,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
+   const skin = noteSurface(note.color)
+   // The time column is a free detail line; only a leading HH:MM is a real time.
+   const { time: noteTime, detail } = splitNoteTime(note.time)
+-  const time = noteTime ? fmtTime(noteTime, chrome) : ''
++  const time = noteTime ? fmtTime(noteTime, chrome) + rmpOcc('n', note.id) : ''
+   const [title, ...rest] = note.text.split('\n')
+   const titleExtra = rest.join('\n').trim()
+ 
+diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
+index 0afe1f7..a89426d 100644
+--- a/client/src/pages/sharedTrip/SharedDayCard.tsx
++++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
+@@ -19,6 +19,7 @@ import { SharedPlaceDetails, type SharedPlaceLike } from './SharedPlaceDetails'
+ import { spanLabelKey, transportFacts, type SharedTransport } from './sharedTripModel'
+ import { rmpSharedRowNotes } from '../../rmp/SharedBrief'
+ import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
++import { rmpOcc } from '../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
+ 
+ const DAY_HEAD_SELECTED = 'color-mix(in srgb, var(--accent) 12%, transparent)'
+ 
+@@ -103,6 +104,7 @@ export function SharedDayCard(p: SharedDayCardProps) {
+                 <PlaceRow
+                   key={`p-${item.data.id}`}
+                   place={item.data.place}
++                  occ={rmpOcc('a', item.data.id)}
+                   notes={rmpSharedRowNotes(item.data.notes, (item.data as { rmp_people?: string[] }).rmp_people)}
+                   number={p.stopNumber[item.data.id]}
+                   category={p.categories.find(c => c.id === item.data.place.category_id) ?? item.data.place.category ?? null}
+@@ -141,13 +143,13 @@ export interface PlaceRowProps {
+   category: { color?: string | null; icon?: string | null } | null
+ }
+ 
+-export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
++export function PlaceRow({ place, notes, number, category, occ = '' }: PlaceRowProps & { occ?: string }) {
+   const { locale } = useTranslation()
+   const timeFormat = useSettingsStore(s => s.settings.time_format)
+   const color = safeHexColor(category?.color, '#6366f1')
+   const CatIcon = getCategoryIcon(category?.icon)
+   const time = place.place_time
+-    ? `${formatTime(place.place_time, locale, timeFormat)}${isAfterMidnight(place.place_time) ? ' +1' : ''}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}` : ''}`
++    ? `${formatTime(place.place_time, locale, timeFormat)}${isAfterMidnight(place.place_time) ? ' +1' : ''}${occ}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}` : ''}`
+     : null
+   return (
+     <div className="flex items-start gap-2.5 rounded-xl px-2 py-2">
+@@ -228,7 +230,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
+         )}
+         {(time || detail) && (
+           <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
+-            {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}</TimePill>}
++            {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}{rmpOcc('n', note.id)}</TimePill>}
+             {detail && (
+               <div data-testid="shared-note-detail" className="collab-note-md min-w-0 flex-1 basis-40 text-content-muted [overflow-wrap:anywhere]" style={{ ...fs(11.5, 'body'), lineHeight: 1.4 }}>
+                 <SafeMarkdown>{detail}</SafeMarkdown>

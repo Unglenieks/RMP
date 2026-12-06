@@ -65,3 +65,17 @@ describe('RMP leg slack on the fall-back night (Sol R8)', () => {
     expect(slack.get(42)).toBe(40)
   })
 })
+
+describe('RMP leg slack from a service that ends in the repeated hour (Sol R9)', () => {
+  const chi = { id: 32, lat: 41.88, lng: -87.63 }
+  it('01:50 CDT to 01:35 CST, then 02:10: 35 minutes from the real end', () => {
+    const svc = { ...a(50, '01:50', chi, 0), assignment_end_time: '01:35', notes: 'Trailer service 01:50 CDT to 01:35 CST' }
+    const slack = rmpLegSlack([{ id: 16, date: '2026-10-31' }], { '16': [svc, a(51, '02:10', chi, 1)] })
+    expect(slack.get(50)).toBe(35)
+  })
+  it('an ordinary end still counts from the end', () => {
+    const svc = { ...a(52, '10:00', chi, 0), assignment_end_time: '10:30' }
+    const slack = rmpLegSlack([{ id: 17, date: '2026-10-24' }], { '17': [svc, a(53, '11:00', chi, 1)] })
+    expect(slack.get(52)).toBe(30)
+  })
+})

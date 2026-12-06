@@ -762,5 +762,19 @@ api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
 check('tagged CST arrival: the computed departure is the first 01:30 (CDT), reported', not any('Leave for Shop' in x['text'] for x in api.added)
       and any('first 01:30' in t and '(CDT)' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
 
+# Sol R9: a service "01:50 CDT to 01:35 CST" ends at 07:35Z; arriving 02:10 CST (08:10Z) leaves 35 real minutes, so a
+# 50-minute drive is reported (it read the end clock 01:35 as before the start and drove from 01:50). 30 minutes fits.
+_x = stop('01:50', lodge, 'Trailer service 01:50 CDT to 01:35 CST', who=(2,)); _x['assignment_end_time'] = '01:35'
+_y = stop('02:10', shop, 'Unload', who=(2,))
+_ics = (f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART:20261101T065000Z\r\nDTEND:20261101T073500Z\r\nX-RMP-TZID:America/Chicago\r\nEND:VEVENT\r\n"
+        f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261101T021000\r\nEND:VEVENT\r\n")
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [], '_ics': _ics,
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (3000, 40000)})
+check('service ending at the second 01:35: a 50 min drive in 35 real minutes is reported', any('(end)' in t and 'leaves 35' in t for t in res.get('too_tight', [])), res.get('too_tight'))
+api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
+check('service ending at the second 01:35: a 30 min drive fits', not any('(end)' in t for t in res.get('too_tight', [])), res.get('too_tight'))
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)
