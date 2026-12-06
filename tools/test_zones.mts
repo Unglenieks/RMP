@@ -67,6 +67,15 @@ assert.equal(rmpWrittenOffsetFor('Watch (CDT) until (CST)', '01:15', 'end'), -36
   assert.deepEqual(rmpRowMixedZones([nw(18 * 60, 'Dinner at home 18:00 Marquette crew eat on Eastern time, Boise crew on Mountain time.', [7, 9, 11, 12])]).map(m => m.sort()), [[ET, 'America/Denver'].sort()])
 }
 
+// P5 R3 (Sol): one call in three zones is one instant; flight ends ordered by instant.
+{
+  const call = nw(20 * 60 + 30, 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', [7, 9, 11, 12])
+  assert.deepEqual(rmpRowMixedZones([call], '2026-11-05'), [[]], 'one instant in three zones is not a split row')
+  const { zoneAtTime } = await import('../overlay/shared/src/rmp/rally.ts')
+  assert.equal(zoneAtTime(6 * 60 + 5, [[6 * 60, ET], [5 * 60 + 55, CT]], '2026-11-06'), CT, 'after a westbound arrival, by instant')
+  assert.equal(zoneAtTime(6 * 60 + 5, [[6 * 60, ET], [5 * 60 + 55, CT]]), ET, 'without a date: wall minutes (unchanged)')
+}
+
 // A row that writes its daylight/standard abbreviation is an exact instant (the second 01:30 on fall-back night).
 assert.equal(rmpExplicitOffset('Leave for Shop 01:30 (CST)'), -360)
 assert.equal(rmpExplicitOffset('01:30 CDT leave'), -300)
@@ -119,11 +128,12 @@ assert.match(print, /rmpRowZones\(/, 'printModel uses rmpRowZones')
 assert.doesNotMatch(print, /zoneAtTime\(/, 'printModel has no zone rule of its own')
 const dir = new URL('../patches/', import.meta.url)
 const feed = readdirSync(dir).filter(f => f.endsWith('.patch')).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n')
-assert.match(feed, /^\+.*rmpRowZones\(zoneRows\)/m, 'the calendar feed uses rmpRowZones')
+assert.match(feed, /^\+.*rmpRowZones\(\[\.\.\.zoneRows/m, 'the calendar feed uses rmpRowZones')
 assert.match(feed, /^\+.*rmpWrittenOffsetFor\(text, /m, 'the calendar feed exports a written offset as UTC, per clock')
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
 assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
 assert.match(feed, /^\+.*uid\(r\.id, 'res-end'\)/m, 'a date-only booking with a timed end gets its own end event in the feed (P5 R2, Astra)')
-assert.match(feed, /^\+.*rmpRowMixedZones\(zoneRows\)/m, 'the feed marks a row read in two zones')
+assert.match(feed, /^\+.*rmpRowMixedZones\(zoneRows, day\.date\)/m, 'the feed marks a row read in two zones')
 assert.match(feed, /^\+.*const rmpEndZone = /m, 'a booking end with no zone is read at its own day and travelers (P5 R3, Astra)')
+assert.match(feed, /^\+.*rmpBookingEndUnknown\(/m, 'the feed exports no guessed arrival')
 console.log('zones: all checks passed')

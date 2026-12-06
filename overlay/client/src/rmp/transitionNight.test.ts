@@ -294,6 +294,13 @@ describe('bookings and the travelers zone', () => {
     const m = getMergedItems({ dayAssignments: rows, dayNotes: [], dayTransports: [flight], dayId: D6 })
     expect(tagOf(m, 'transport', 113)).toBe('ET')
   })
+  it('after a westbound flight that lands "before" it leaves, a reminder at the arrival airport is Central (P5 R3, Sol)', () => {
+    useTripStore.setState({ days: [{ id: D6, date: '2026-11-06' }] } as never)
+    const flight = { id: 116, type: 'other', day_id: D6, end_day_id: D6, title: 'DL 4150 MQT 06:00 (ET) → MSP 05:55 (CT)', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T05:55', travelers: [{ user_id: 7 }] }
+    const notes = [{ id: 117, sort_order: 0, time: '06:05', text: 'Text the shop from MSP', rmp_people: '[7]' }]
+    const m = getMergedItems({ dayAssignments: rows, dayNotes: notes, dayTransports: [flight], dayId: D6 })
+    expect(tagOf(m, 'note', 117)).toBe('CT')
+  })
   it('lunch after a flight lands at MSP is in Central time', () => {
     useTripStore.setState({ days: [{ id: D6, date: '2026-11-06' }] } as never)
     const flight = { id: 114, type: 'other', day_id: D6, end_day_id: D6, title: 'DL 4150 MQT → MSP', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: [{ user_id: 7 }] }

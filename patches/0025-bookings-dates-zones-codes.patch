@@ -331,3 +331,17 @@ index 1bc8c45..21cb826 100644
    const rangeEnd = startDay && endDay && endDay.id !== startDay.id ? endDay : undefined
    const dayValue = startDay
      ? `${dayLabel(startDay)}${rangeEnd ? ` – ${dayLabel(rangeEnd)}` : ''}`
+diff --git a/client/src/components/Planner/bookings/bookingParts.tsx b/client/src/components/Planner/bookings/bookingParts.tsx
+index dcc2aff..755a27f 100644
+--- a/client/src/components/Planner/bookings/bookingParts.tsx
++++ b/client/src/components/Planner/bookings/bookingParts.tsx
+@@ -62,7 +62,8 @@ export function WhenFields({ facts }: { facts: BookingFacts }) {
+   const { t } = useTranslation()
+   if (!facts.day && !facts.time) return null
+   return (
+-    <div className={`flex gap-2 ${facts.day?.range ? 'flex-col' : ''}`}>
++    // RMP: a time with zone tags ("06:00 ET → 06:25 CT") gets the full width too, rather than being cut (P5 R3, Sol).
++    <div className={`flex gap-2 ${facts.day?.range || /\b[A-Z]{2,4}\b|zone\?/.test(facts.time ?? '') ? 'flex-col' : ''}`}>
+       {facts.day && (
+         <Field label={t('reservations.date')} className="flex-[1.4]">
+           {facts.day.date ? (

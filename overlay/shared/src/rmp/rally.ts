@@ -65,12 +65,33 @@ export function zoneFromText(text: string | null | undefined): string | null {
  * The zone a place-less row happens in: the zone of the place row at or before it that day
  * (where the crew is), else the next place row after it. Stops are [rally minutes, zone].
  */
-export function zoneAtTime(minutes: number | null, stops: [number, string | null][]): string | null {
+export function zoneAtTime(minutes: number | null, stops: [number, string | null][], date?: string | null): string | null {
   const known = stops.filter((s): s is [number, string] => s[1] != null).sort((a, b) => a[0] - b[0]);
   if (!known.length) return null;
   if (minutes == null) return known[0][1];
+  if (date) {
+    // RMP: with the day's date, by instant, not wall minutes: after a westbound flight (06:00 ET → 05:55 CT) a 06:05
+    // reminder at the arrival airport is Central (P5 R3, Sol). The latest stop whose instant is at or before the row's,
+    // reading the row's clock in that stop's zone.
+    const off = (z: string) => rmpZoneOffsetMin(z, date)
+    const byInstant = [...known].sort((a, b) => (a[0] - off(a[1])) - (b[0] - off(b[1])))
+    for (let i = byInstant.length - 1; i >= 0; i--) {
+      const [m, z] = byInstant[i]
+      if (minutes - off(z) >= m - off(z)) return z
+    }
+    return byInstant[0][1]
+  }
   const before = known.filter(s => s[0] <= minutes);
   return before.length ? before[before.length - 1][1] : known[0][1];
+}
+
+/** A zone's UTC offset in minutes at midday on a date (America/Chicago in November: -360); 0 when unknown. */
+export function rmpZoneOffsetMin(zone: string, date: string): number {
+  try {
+    const n = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(new Date(`${date}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value || ''
+    const m = /GMT([+-]\d{1,2})(?::(\d{2}))?/.exec(n)
+    return m ? Number(m[1]) * 60 + Math.sign(Number(m[1])) * Number(m[2] || 0) : 0
+  } catch { return 0 }
 }
 
 /** Every zone written in a text, in order ("SEA 07:00 (PT) → MQT 18:05 (ET)" → [Los_Angeles, New_York]):
@@ -101,7 +122,7 @@ export interface RmpZoneRow { minutes: number | null; text: string; placeZone: s
  * by coordinates. A zone written on a place
  * row covers that row only: it never leaks into the rows after it. An untimed place-less row has no zone.
  */
-export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
+export function rmpRowZones(rows: RmpZoneRow[], date?: string | null): (string | null)[] {
   const places = rows.filter(r => r.hasPlace && r.minutes != null)
   const anchorsOf = (list: RmpZoneRow[]): [number, string | null][] => list.map(r => [r.minutes as number, r.placeZone])
   const all = anchorsOf(places)
@@ -112,24 +133,27 @@ export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
     const own = places.filter(p => !p.who?.length || p.who.some(u => who.includes(u)))
     return own.some(p => p.who?.length) ? anchorsOf(own) : all
   }
-  return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, mine(r.who))))
+  return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, mine(r.who), date)))
 }
 
 /** For each row: the zones its people are in when they are in more than one (a "Dinner at home" for the Marquette crew
  *  and the Boise crew: [Detroit, Boise]), else []. Such a row reads one clock in two zones; the screen and printout say
  *  so ("ET/MT") so the chief can split it (P5 R1, Sol). A zone written in the row decides it. */
-export function rmpRowMixedZones(rows: RmpZoneRow[]): string[][] {
+export function rmpRowMixedZones(rows: RmpZoneRow[], date?: string | null): string[][] {
   const places = rows.filter(r => r.hasPlace && r.minutes != null && r.who?.length)
   return rows.map(r => {
     // A row whose text names two zones ("Marquette crew eat on Eastern time, Boise crew on Mountain time") is one clock
     // in two zones however its people are set (P5 R2, Sol); one written zone decides it.
     const named = [...new Set(zonesFromText(r.text))]
+    // One call written in each zone ("20:30 ET / 18:30 MT / 17:30 PT") is one instant, not a split instruction
+    // (P5 R3, Sol): every zone named with a clock, all the same moment.
+    if (r.minutes != null && named.length > 1 && date && rmpOneInstant(r.text, date)) return []
     if (r.minutes != null && named.length > 1) return named
     if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || named.length) return []
     const zones = new Set<string>()
     for (const u of r.who) {
       const own = places.filter(p => p.who!.includes(u)).map(p => [p.minutes as number, p.placeZone] as [number, string | null])
-      const z = own.length ? zoneAtTime(r.minutes, own) : null
+      const z = own.length ? zoneAtTime(r.minutes, own, date) : null
       if (z) zones.add(z)
     }
     return zones.size > 1 ? [...zones] : []
@@ -361,19 +385,42 @@ export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entri
  *  "Lunch at MSP between flights" is then read where the flyers landed, not where they last had a venue (P5 R2, Opus
  *  N2). `startMin`/`endMin` are rally minutes on the plan day (null when the end is on another day). */
 export function rmpBookingAnchors(b: { title?: string | null; location?: string | null; startMin: number | null; endMin: number | null; who: number[] }): RmpZoneRow[] {
-  const zones = rmpBookingZones(b.title, b.location)
+  // An end the booking doesn't name (an unknown airport) anchors nobody: its zone would only be a guess (P5 R3, Sol).
+  const sides = rmpBookingZoneSides(b.title, b.location)
+  const zones = sides ? [sides[0], sides[1]] : rmpBookingZones(b.title, b.location)
   if (!zones.length) return []
   const out: RmpZoneRow[] = []
-  if (b.startMin != null) out.push({ minutes: b.startMin, text: '', placeZone: zones[0], hasPlace: true, who: b.who })
-  if (b.endMin != null) out.push({ minutes: b.endMin, text: '', placeZone: zones[zones.length - 1], hasPlace: true, who: b.who })
+  const zs = zones[0] ?? null, ze = zones[zones.length - 1] ?? null
+  if (b.startMin != null && zs) out.push({ minutes: b.startMin, text: '', placeZone: zs, hasPlace: true, who: b.who })
+  if (b.endMin != null && ze) out.push({ minutes: b.endMin, text: '', placeZone: ze, hasPlace: true, who: b.who })
   return out
 }
 
 /** RMP: the zone a booking with no zone of its own is read in: where its travelers are at its time, by the rule rows
  *  use (rmpRowZones over the day's place rows and the other bookings' ends). The same on screen, in print and in the
  *  calendar (P5 R2, Opus N1: a city-names-only flight read MT, Boise and ET on three surfaces). */
-export function rmpTravelerZone(minutes: number | null, who: number[], dayRows: RmpZoneRow[]): string | null {
+export function rmpTravelerZone(minutes: number | null, who: number[], dayRows: RmpZoneRow[], date?: string | null): string | null {
   if (minutes == null) return null
-  const zs = rmpRowZones([...dayRows, { minutes, text: '', placeZone: null, hasPlace: false, who }])
+  const zs = rmpRowZones([...dayRows, { minutes, text: '', placeZone: null, hasPlace: false, who }], date)
   return zs[zs.length - 1]
+}
+
+/** RMP: whether a booking written with an arrow leaves one end's zone unknown (no zone written, no known airport): the
+ *  calendar then exports no arrival time it would have to guess (P5 R3, Sol). */
+export function rmpBookingEndUnknown(title: string | null | undefined, location: string | null | undefined): boolean {
+  const s = rmpBookingZoneSides(title, location)
+  return !!s && (s[0] == null) !== (s[1] == null)
+}
+
+/** RMP: whether a text gives one moment in several zones ("20:30 ET / 18:30 MT / 17:30 PT"): at least two clocks each
+ *  with its own zone, all the same instant on that date, and no zone named without a clock. */
+export function rmpOneInstant(text: string | null | undefined, date: string): boolean {
+  const s = String(text ?? '')
+  const pairs = [...s.matchAll(/\b(\d{1,2}):(\d{2})\s*\(?\b(AKST|AKDT|AKT|EST|EDT|ET|CST|CDT|CT|MST|MDT|MT|PST|PDT|PT)\b\)?/g)]
+  if (pairs.length < 2) return false
+  const zoneOf: Record<string, string> = { E: 'America/New_York', C: 'America/Chicago', M: 'America/Denver', P: 'America/Los_Angeles', A: 'America/Anchorage' }
+  const instants = pairs.map(m => { const z = zoneOf[m[3][0]]; return z == null ? NaN : Number(m[1]) * 60 + Number(m[2]) - rmpZoneOffsetMin(z, date) })
+  if (instants.some(Number.isNaN)) return false
+  const norm = (x: number) => ((x % 1440) + 1440) % 1440
+  return instants.every(x => norm(x) === norm(instants[0])) && zonesFromText(s).length === pairs.length
 }

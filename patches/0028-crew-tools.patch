@@ -206,3 +206,16 @@ index 4a73ab6..cda9055 100644
        ]);
    }
  
+diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
+index 1a29157..7883bbd 100644
+--- a/client/src/pages/SharedTripPage.tsx
++++ b/client/src/pages/SharedTripPage.tsx
+@@ -64,7 +64,7 @@ export default function SharedTripPage() {
+ 
+       <main className={`${PAGE_WIDTH} flex-1 pt-5`}>
+         <SharedHero trip={trip} stats={stats} />
+-        <SharedTabBar tabs={tabs} active={activeTab} onChange={setActiveTab} />
++        <SharedTabBar tabs={tabs} active={activeTab} onChange={(id) => { setActiveTab(id); if (window.scrollY > 200) window.scrollTo({ top: 0 }) /* RMP: the picked panel from its top (P5 R3, Sol) */ }} />
+         <div className={tabs.length < 2 ? 'pt-5' : 'pt-2'}>
+           {activeTab === 'plan' && (
+             <SharedPlanView

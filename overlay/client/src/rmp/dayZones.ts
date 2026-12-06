@@ -44,12 +44,12 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
   const endMin = (r: Any): number | null => { const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(r?.reservation_end_time || '')); if (!m || !civil) return null; const mm = mins(m[2]) as number; return m[1] === civil ? (mm < 240 ? null : mm) : m[1] > civil && mm < 240 ? mm + 1440 : null }
   const anchors = items.filter(it => it.type === 'transport').flatMap(it => rmpBookingAnchors({ title: it.data?.title, location: it.data?.location, startMin: rallyMinutes(clockOf(it)), endMin: endMin(it.data), who: rmpTravelerIds(it.data) }))
   const dayRows = [...zoneRows, ...anchors]
-  const zs = rmpRowZones(dayRows).slice(0, zoneRows.length)
+  const zs = rmpRowZones(dayRows, civil).slice(0, zoneRows.length)
   // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
   list.forEach((it, i) => rowZone.set(it, it.data && 'rmp_zone' in it.data ? (it.data.rmp_zone as string | null) : zs[i]))
   // A row whose people are in two zones (P5 R1, Sol); the share page gets it from the server too.
   const mixed = new Map<MergedItem, string[]>()
-  const ms = rmpRowMixedZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })))
+  const ms = rmpRowMixedZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })), civil)
   list.forEach((it, i) => { const m = it.data && Array.isArray(it.data.rmp_mixed) ? (it.data.rmp_mixed as string[]) : ms[i]; if (m.length > 1) mixed.set(it, m) })
   return { clockOf, textOf, both, rowZone, civil, mixed, dayRows }
 }
@@ -87,7 +87,7 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       // Astra: the PDX rental showed "10:30" untagged beside "10:30 PT").
       const r = it.data, written = rmpBookingZones(r?.title, r?.location)
       // Its travelers' zone at its time, the same rule the printout and the calendar use (P5 R2, Opus N1).
-      const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows), ze = written[1] ?? written[0] ?? r?.rmp_zone_end ?? zs
+      const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows, civil), ze = written[1] ?? written[0] ?? r?.rmp_zone_end ?? zs
       const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
       const tagAt = (iso: string, z: string | null): string => {
         const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
