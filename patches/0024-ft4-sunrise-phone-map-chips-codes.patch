@@ -277,10 +277,45 @@ index 79e3c6e..3eaaa04 100644
            onToggle={toggleTravelerFilter}
            onClear={clearTravelerFilter}
 diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
-index d406011..2a89062 100644
+index d406011..90edb0e 100644
 --- a/client/src/pages/sharedTrip/SharedPlanView.tsx
 +++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
-@@ -90,6 +90,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -5,6 +5,7 @@ import { SharedDayCard } from './SharedDayCard'
+ import { SharedMap, type MapPlace } from './SharedMap'
+ import { SharedUnplannedCard } from './SharedUnplannedCard'
+ import { dayHasEntries, stopNumbers, unplannedPlaces } from './sharedTripModel'
++import { rmpTooFarToDrive } from '../../rmp/routeGroups' // RMP
+ 
+ interface Assignment {
+   id: number
+@@ -69,9 +70,15 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+   // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
+   // The line follows every visit in order, a return to service or a stage's second pass included; only the markers
+   // are drawn once per venue (Panel FT3 R2, Astra). Back-to-back rows at one venue are one point.
+-  const dayLine = dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded)
+-    .map(a => a.place).filter((p): p is MapPlace => !!p?.lat && !!p?.lng)
+-    .filter((p, i, all) => i === 0 || all[i - 1].id !== p.id)
++  // RMP: one line per path when the day splits into groups (rmp_paths from the server), broken where two venues are too
++  // far apart to drive between (a flight): no dashed line across the country (P5 R2, Sol).
++  const lineRows = dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded && !!a.place?.lat && !!a.place?.lng)
++  const pathIds = [...new Set(lineRows.flatMap(a => (a as { rmp_paths?: number[] }).rmp_paths ?? []))]
++  const toLine = (rows: Assignment[]) => rows.map(a => a.place as MapPlace).filter((p, i, all) => i === 0 || all[i - 1].id !== p.id)
++  const dayLines = (pathIds.length ? pathIds.map(id => toLine(lineRows.filter(a => ((a as { rmp_paths?: number[] }).rmp_paths ?? [id]).includes(id)))) : [toLine(lineRows)])
++    .flatMap(line => line.reduce<MapPlace[][]>((segs, p) => { const last = segs[segs.length - 1]; const prev = last?.[last.length - 1]; if (!last || (prev && rmpTooFarToDrive(prev, p))) segs.push([p]); else last.push(p); return segs }, []))
++    .filter(seg => seg.length > 1)
++  const dayLine = dayLines.flat()
+ 
+   return (
+     <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+@@ -80,6 +87,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+         <SharedMap
+           places={mapPlaces}
+           line={dayLine}
++          lines={dayLines}
+           tracks={located(selectedDay ? dayAssignments : Object.values(assignments).flat())}
+           orderByPlace={selectedNumbers.byPlace}
+           cartoApiKey={data.cartoApiKey}
+@@ -90,6 +98,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
        </div>
  
        <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-1">
@@ -790,7 +825,7 @@ index 10239e1..3be6474 100644
  
      it('RESV-SVC-004: auto-creates the accommodation for a hotel with create_accommodation', async () => {
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..33c1635 100644
+index 128e30d..c5d7a2b 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,6 +95,8 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
@@ -844,7 +879,28 @@ index 128e30d..33c1635 100644
  
        // Hotel bookend legs: the drive from the day's accommodation to the first located
        // waypoint of the day (morning) and from the last one back to it (evening). Only when
-@@ -2005,7 +2017,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1962,6 +1974,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                             {canEditDays && !dragDisabled && <div className="dp-grip flex flex-none cursor-grab items-center text-content-faint opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-40">
+                               <GripVertical size={13} strokeWidth={1.8} />
+                             </div>}
++                            {/* RMP: route Optimize is hidden, so a row lock does nothing: the avatar without the lock (P5 R2, Sol). */}
++                            {rmpHidden('optimize') && !isLocked ? (
++                              <span className="relative flex flex-none rounded-full">
++                                {dayRowTour ? <TourDayRowAvatar tour={dayRowTour} size={32} /> : <PlaceAvatar place={place} category={cat} size={32} />}
++                              </span>
++                            ) : (
+                             <Tooltip label={isLocked ? t('planner.clickToUnlock') : t('planner.keepPosition')} placement="right">
+                               <button
+                                 type="button"
+@@ -1982,6 +2000,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 )}
+                               </button>
+                             </Tooltip>
++                            )}
+                             <div style={{ flex: 1, minWidth: 0 }}>
+                               <div className="flex min-w-0 items-center gap-1.5">
+                                 {!dayRowTour && cat && (() => {
+@@ -2005,7 +2024,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                    </Tooltip>
                                  )}
                                </div>
@@ -853,7 +909,7 @@ index 128e30d..33c1635 100644
                                {/* TIME-02: the tour's end runs past the start of the day's next timed item. */}
                                {dayRowTour && <TourOverrunLine overrun={dayItemOverrun(merged, idx, day.id, tourOfPlace)} />}
                                {assignment.notes && (
-@@ -2289,8 +2301,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2289,8 +2308,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  // What the time pill actually says: a day in the middle of a
                                  // span has no time of its own, and an empty pill is noise.
                                  const timeText = [
@@ -864,7 +920,7 @@ index 128e30d..33c1635 100644
                                  ].filter(Boolean).join(' ')
                                  // The zone a leg's time is read in. Written out it took the width
                                  // the route needs, so it is a globe that names it on hover.
-@@ -2365,7 +2377,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2365,7 +2384,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                            {daySchedule.byReservation[day.id]?.[res.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
                            {routeLegs[day.id]?.[res.id] && (() => {
                              const nextPlaceId = merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
@@ -876,7 +932,7 @@ index 128e30d..33c1635 100644
                              return canEditDays && nextPlaceId != null ? (
                                <Tooltip label={t('dayplan.transportMode.change')} placement="top">
                                  <div role="button" tabIndex={0}  onClick={e => openIncomingLegModeMenu(e, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id])} onKeyDown={e => openLegMenuByKey(e, m => openIncomingLegModeMenu(m, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
-@@ -2476,7 +2491,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2476,7 +2498,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  {/* A link in a note goes to its own tab, and remarkBreaks
                                      keeps a single newline a line break — people write notes
                                      as lines, not as Markdown paragraphs. */}
@@ -1103,10 +1159,26 @@ index a5cf73b..f45cc5c 100644
                hasTimeError={hasTimeError} endIsLeave={!!props.roadtripActive} tour={props.tour} t={t} />
            </RmpDeskRowHead>
 diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/components/Map/TripRouteOverview.tsx
-index d7205af..ffc5681 100644
+index d7205af..72ac907 100644
 --- a/client/src/components/Map/TripRouteOverview.tsx
 +++ b/client/src/components/Map/TripRouteOverview.tsx
-@@ -71,7 +71,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+@@ -6,6 +6,7 @@ import { routeModeIcon } from '../Planner/routeModes'
+ import { routeDistanceLabel } from './tripRouteLabels'
+ import type { TripRouteOverview as Overview } from './useTripRouteOverview'
+ import type { DistanceUnit } from '../../types'
++import { useTripStore } from '../../store/tripStore' // RMP
+ 
+ export const TRIP_OVERVIEW_MAX_WIDTH = 320
+ export const TRIP_OVERVIEW_INSET = 14
+@@ -48,6 +49,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+   // and the ellipsis on the total already says the number is growing.
+   const unrouted = overview.loading ? 0 : (overview.unroutedLegs ?? 0)
+ 
++  const rmpHasStageTracks = ((useTripStore.getState() as { places?: { route_geometry?: string | null }[] }).places || []).some(p => !!p.route_geometry) // RMP
+   return (
+     <div
+       ref={cardRef}
+@@ -71,12 +73,18 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
          {/* Same tier as the label beside it: the two read as one line rather than as a
              heading with a number stuck under it. */}
          <span className="text-content" style={{ fontSize: 'calc(11px * var(--fs-scale-caption, 1))', fontWeight: 600 }}>
@@ -1115,7 +1187,18 @@ index d7205af..ffc5681 100644
            {/* Still routing: the number is a partial sum, and saying so beats a total
                that silently grows while you read it. */}
            {overview.loading && <span className="text-content-muted" style={{ fontWeight: 400 }}>{' '}…</span>}
-@@ -118,7 +118,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+         </span>
+       </div>
++      {/* RMP: with stage tracks attached, drives to and from a stage are routed via its venue pin (P5 R2, Sol). */}
++      {rmpHasStageTracks && (
++        <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-stage-pin-note>
++          Drives to and from stages are estimates via each stage's venue pin.
++        </div>
++      )}
+       {/* A leg the router refused stays a straight line and adds nothing to the sum, so
+           the total is short by however much road those legs are. Said in words rather than
+           left to the reader to notice, because the number is what a fuel estimate starts from. */}
+@@ -118,7 +126,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
                  />
                )}
                <span className="text-content-muted" style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
@@ -1145,3 +1228,37 @@ index 4912f08..656fa90 100644
      void tourDraftRepo.read(tripId).then(
        (text) => {
          if (cancelled || touchedRef.current) return;
+diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/sharedTrip/SharedMap.tsx
+index 6a49f5f..af80d24 100644
+--- a/client/src/pages/sharedTrip/SharedMap.tsx
++++ b/client/src/pages/sharedTrip/SharedMap.tsx
+@@ -107,6 +107,8 @@ interface SharedMapProps {
+   places: MapPlace[]
+   /** The selected day's stops in order, for the dashed line between them. */
+   line: MapPlace[]
++  /** RMP: the line as separate paths (groups, flights), drawn instead of `line` when given. */
++  lines?: MapPlace[][]
+   /** RMP: places whose stage line is drawn. */
+   tracks?: MapPlace[]
+   orderByPlace: Record<number, number[]>
+@@ -121,7 +123,7 @@ interface SharedMapProps {
+  * way the planner floats its filters: the same setter as the day cards, so the
+  * map and the list can never disagree on which day is open.
+  */
+-export function SharedMap({ places, line, tracks = [], orderByPlace, cartoApiKey, days, selectedDay, onSelectDay }: SharedMapProps) {
++export function SharedMap({ places, line, lines, tracks = [], orderByPlace, cartoApiKey, days, selectedDay, onSelectDay }: SharedMapProps) {
+   // The card's own size, read before the map mounts. Framing for the browser window
+   // instead zoomed a card a fraction of its size far too close, and the fit below
+   // then skipped the correction because it believed the map had opened framed (#2549).
+@@ -174,9 +176,9 @@ export function SharedMap({ places, line, tracks = [], orderByPlace, cartoApiKey
+           <TileLayer url={basemap.url} attribution={attributionForTile(basemap.url)} referrerPolicy="strict-origin-when-cross-origin" />
+         )}
+         <FitBoundsToPlaces places={framePlaces} framedOnMount={measured && framed !== null} />
+-        {selectedDay != null && line.length > 1 && (
++        {selectedDay != null && (lines ? lines.length > 0 : line.length > 1) && (
+           <Polyline
+-            positions={line.map(p => [p.lat, p.lng])}
++            positions={lines ? lines.map(seg => seg.map(p => [p.lat, p.lng] as [number, number])) : line.map(p => [p.lat, p.lng])}
+             // Dashed and straight on purpose: it shows the order of the day's stops,
+             // not the roads between them. A real route would mean sending the
+             // itinerary to a third party for every anonymous visitor of a shared

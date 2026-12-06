@@ -437,14 +437,14 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..6ed5e13 100644
+index df8b115..9e00efe 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -1,4 +1,7 @@
  import { ADDON_IDS } from '../../addons';
 +import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
 +import { resolveTimeZone } from '../common/timezoneService'; // RMP
-+import { rallyClock, rmpRowMixedZones, rmpRowZones } from '@trek/shared'; // RMP
++import { rallyClock, rmpRouteGroups, rmpRowMixedZones, rmpRowZones } from '@trek/shared'; // RMP
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
@@ -488,7 +488,7 @@ index df8b115..6ed5e13 100644
                description: a.place_description,
                lat: a.lat,
                lng: a.lng,
-@@ -437,11 +459,39 @@ export class ShareService {
+@@ -437,11 +459,43 @@ export class ShareService {
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
@@ -523,13 +523,17 @@ index df8b115..6ed5e13 100644
 +            ];
 +            const zs = rmpRowZones(zoneRows), mixed = rmpRowMixedZones(zoneRows);
 +            as.forEach((a, i) => { a.rmp_zone = zs[i]; if (mixed[i].length) a.rmp_mixed = mixed[i]; });
++            // Which path (group) each row is on, when the day splits into groups, as numbers only: the share map draws
++            // one line per path without being sent anyone's people (P5 R2, Sol).
++            const paths = rmpRouteGroups(as.filter((a) => a.place?.lat != null).map((a) => ({ kind: 'place', who: who.get(Number(a.id)) ?? [], a })));
++            if (paths.length > 1) paths.forEach((g, gi) => g.forEach((e) => { (e.a.rmp_paths ??= []).push(gi); }));
 +            ns.forEach((n, i) => { n.rmp_zone = zs[as.length + i]; if (mixed[as.length + i].length) n.rmp_mixed = mixed[as.length + i]; });
 +          }
 +        } catch { /* the zone is an addition */ }
        }
  
        // Named columns, not p.*: the pool used to travel whole, which put the
-@@ -500,7 +550,15 @@ export class ShareService {
+@@ -500,7 +554,15 @@ export class ShareService {
            const n = rmpPublicName(tr.username);
            if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
          }
@@ -546,7 +550,7 @@ index df8b115..6ed5e13 100644
        }
      }
  
-@@ -574,7 +632,7 @@ export class ShareService {
+@@ -574,7 +636,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).

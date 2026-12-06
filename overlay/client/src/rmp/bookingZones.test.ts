@@ -11,6 +11,10 @@ describe('booking zones', () => {
     expect(rmpBookingZones('DL 4150 MQT 06:00 (ET) → MSP', '')).toEqual(['America/New_York', 'America/Chicago'])
     expect(rmpBookingZones('Dinner at the Lodge', 'Main St')).toEqual([])
   })
+  it('resolves each end on its own side; only the arrival tagged keeps the departure in its airport zone (P5 R2, Sol)', () => {
+    expect(rmpBookingZones('DL 4150 MQT → MSP 06:25 (CT)', '')).toEqual(['America/Detroit', 'America/Chicago'])
+    expect(rmpBookingZoneHint('DL 9 MQT → XYZ', '', '2026-11-06T06:00')).toMatch(/^The end's zone isn't written/)
+  })
   it('accepts a westbound flight that lands "before" it leaves; refuses a real end before start', () => {
     const f = { type: 'other', reservation_time: '2026-11-06T06:00', end_date: '2026-11-06', reservation_end_time: '05:55' }
     expect(isEndBeforeStart({ ...f, title: 'DL 1 MQT (ET) → MSP (CT)', location: '' } as never)).toBe(false)

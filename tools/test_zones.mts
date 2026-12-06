@@ -63,6 +63,8 @@ assert.equal(rmpWrittenOffsetFor('Watch (CDT) until (CST)', '01:15', 'end'), -36
   const rows = [pw(16 * 60 + 30, 'RRC shop', ET, [7, 9]), pw(17 * 60 + 30, 'Client shop', MT, [11, 12]),
     nw(18 * 60, 'Dinner at home', [7, 9, 11, 12]), nw(18 * 60, 'Dinner (ET)', [7, 9, 11, 12]), nw(18 * 60, 'Crew dinner', [7, 9])]
   assert.deepEqual(rmpRowMixedZones(rows).map(m => m.sort()), [[], [], [ET, MT].sort(), [], []])
+  // P5 R2 (Sol): prose naming two zones is not one written zone: the row is read in both.
+  assert.deepEqual(rmpRowMixedZones([nw(18 * 60, 'Dinner at home 18:00 Marquette crew eat on Eastern time, Boise crew on Mountain time.', [7, 9, 11, 12])]).map(m => m.sort()), [[ET, 'America/Denver'].sort()])
 }
 
 // A row that writes its daylight/standard abbreviation is an exact instant (the second 01:30 on fall-back night).
@@ -122,4 +124,5 @@ assert.match(feed, /^\+.*rmpWrittenOffsetFor\(text, /m, 'the calendar feed expor
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
 assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
 assert.match(feed, /^\+.*uid\(r\.id, 'res-end'\)/m, 'a date-only booking with a timed end gets its own end event in the feed (P5 R2, Astra)')
+assert.match(feed, /^\+.*rmpRowMixedZones\(zoneRows\)/m, 'the feed marks a row read in two zones')
 console.log('zones: all checks passed')

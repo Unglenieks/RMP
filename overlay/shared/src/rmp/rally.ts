@@ -121,7 +121,11 @@ export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
 export function rmpRowMixedZones(rows: RmpZoneRow[]): string[][] {
   const places = rows.filter(r => r.hasPlace && r.minutes != null && r.who?.length)
   return rows.map(r => {
-    if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || zoneFromText(r.text)) return []
+    // A row whose text names two zones ("Marquette crew eat on Eastern time, Boise crew on Mountain time") is one clock
+    // in two zones however its people are set (P5 R2, Sol); one written zone decides it.
+    const named = [...new Set(zonesFromText(r.text))]
+    if (r.minutes != null && named.length > 1) return named
+    if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || named.length) return []
     const zones = new Set<string>()
     for (const u of r.who) {
       const own = places.filter(p => p.who!.includes(u)).map(p => [p.minutes as number, p.placeZone] as [number, string | null])
@@ -269,14 +273,36 @@ export function rmpOccurrenceTag(date: string, hhmm: string, zone: string | null
 /** The zones a booking writes, start first: a complete pair wins (two in the title, else two in the location), then a
  *  single zone (field test 5 B2; Panel FT3 R10, Sol). The calendar feed and the printout both read it. */
 export function rmpBookingZones(title: string | null | undefined, location: string | null | undefined): string[] {
+  const sides = rmpBookingZoneSides(title, location)
+  if (sides) {
+    // Each end of an arrow on its own side: "MQT 06:00 → MSP 06:25 (CT)" is Detroit then Chicago, never Chicago for both
+    // (P5 R2, Sol). An end that names neither a zone nor a known airport takes the other end's (the form says so).
+    const [a, b] = sides
+    return a || b ? [a ?? (b as string), b ?? (a as string)] : []
+  }
   const t = zonesFromText(title ?? ''), l = zonesFromText(location ?? '')
   const written = t.length > 1 ? t : l.length > 1 ? l : t.length ? t : l
   if (written.length > 1) return written
-  // Else the airports it names ("DL 4150 MQT → MSP"): a written zone still wins for its end (P5 R1, Sol: an airport-only
-  // flight was read in the plan's zone, 2 h late).
   const airports = rmpAirportZones(`${title ?? ''} ${location ?? ''}`)
   if (airports.length > 1) return written.length ? [written[0], airports[airports.length - 1]] : airports
   return written.length ? written : airports
+}
+
+/** For a booking written with an arrow ("A → B" in its title or location): the zone of each end from its own side, its
+ *  written zone first, else its airport; null for an end neither says. Null when nothing has an arrow. */
+export function rmpBookingZoneSides(title: string | null | undefined, location: string | null | undefined): [string | null, string | null] | null {
+  const split = (s: string | null | undefined): [string, string] | null => {
+    const m = /^(.*?)(?:→|->)(.*)$/s.exec(String(s ?? ''))
+    return m ? [m[1], m[2]] : null
+  }
+  const tt = split(title), ll = split(location)
+  if (!tt && !ll) return null
+  const side = (i: 0 | 1): string | null => {
+    for (const s of [tt?.[i], ll?.[i]]) { if (s) { const z = zonesFromText(s)[0]; if (z) return z } }
+    for (const s of [tt?.[i], ll?.[i]]) { if (s) { const z = rmpAirportZones(s)[0]; if (z) return z } }
+    return null
+  }
+  return [side(0), side(1)]
 }
 
 // Airports RRC flies through (North America), by IATA code. Only a booking's title or location is read for them.
@@ -310,3 +336,22 @@ export function rmpWallUtc(zone: string | null | undefined, date: string, hhmm: 
   if (!offs.length) return null
   return Date.parse(`${date}T${hhmm.slice(0, 5)}:00Z`) - Math.max(...offs) * 60000
 }
+
+/** RMP (field test 5 B8): a day's route entries, one list per person's own path when two neighbouring place rows share nobody (the crew
+ *  flying from Marquette, the client towing from Boise): each person's rows plus the rows for nobody in particular and
+ *  the bookings, the same list once. Any other day is one list, as before. */
+export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entries: E[]): E[][] {
+  const places = entries.filter(e => e.kind === 'place')
+  const split = places.some((e, i) => i > 0 && (e.who || []).length > 0 && (places[i - 1].who || []).length > 0
+    && !(e.who || []).some(u => (places[i - 1].who || []).includes(u)))
+  if (!split) return [entries]
+  const people = [...new Set(places.flatMap(e => e.who || []))]
+  const seen = new Map<string, E[]>()
+  for (const u of people) {
+    const list = entries.filter(e => !(e.who || []).length || (e.who || []).includes(u))
+    const key = list.map(e => entries.indexOf(e)).join(',')
+    if (!seen.has(key)) seen.set(key, list)
+  }
+  return [...seen.values()]
+}
+

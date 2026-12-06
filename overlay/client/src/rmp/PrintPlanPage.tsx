@@ -321,6 +321,9 @@ export default function PrintPlanPage() {
       <section className="rmp-page">
         <Header trip={trip} rev={rev} section="Local resources & weather" />
         <h2>Local resources</h2>
+        {/* Printed while drive times are still coming in: say so on paper, not only on screen (P5 R2, Sol). */}
+        {model.resources.length > 0 && Object.keys(etas).length < model.resources.length &&
+          <p className="rmp-sub rmp-warn">Drive times still being worked out when printed ({Object.keys(etas).length} of {model.resources.length}); a blank is not a "no".</p>}
         {model.resources.length === 0 && <p className="rmp-sub">No fuel, parts, tire, grocery, hardware, medical or food places in this plan yet.</p>}
         {RESOURCE_TYPES.filter(t => model.resources.some(p => p.rmpType === t)).map(t => (
           <div key={t} className="rmp-keep">

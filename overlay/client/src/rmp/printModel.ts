@@ -222,7 +222,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const zoneRows = rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds }))
   const zones = rmpRowZones(zoneRows)
   // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
-  rmpRowMixedZones(zoneRows).forEach((m, i) => { if (m.length) rows[i].mixedZones = m })
+  rmpRowMixedZones(zoneRows).forEach((m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends
   rows.forEach((r, i) => { r.zone = r.booking && r.zone ? r.zone : zones[i]; if (r.booking && !r.endZone) r.endZone = r.zone })
   // A booking orders by its own date (sortKey); everything else by the rally-day clock.
   const key = (r: Row) => (r.time == null ? -1e4 : r.sortKey != null && (!both || r.sortKey < 0) ? r.sortKey : both
