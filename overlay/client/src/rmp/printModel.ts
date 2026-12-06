@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpIsFallBackNight, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -140,11 +140,18 @@ export function nameResolver(members: Any[], assigned?: Set<number>): (list?: An
   }
 }
 
-/** A day's timed bookings (a flight entered as "Other", a rental) as schedule rows, in their written zones, on the day
- *  the app files them (day_id / end_day_id) and in the order their own dates give (rmp/bookingClock: 01:30 on the first
- *  plan day is that morning, no "+1"): the tester found flights only on the bookings page (field test 5; Panel FT3
- *  R10, Sol; P5 R1, Astra). A booking spanning days prints its start on its first day and its end on its last. */
-export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string): Row[] {
+/** A booking's travelers as ids. */
+const travelerIds = (r: Any): number[] => (r.travelers || []).map((p: Any) => p.user_id ?? p.id).filter((x: unknown) => x != null).map(Number)
+
+/** A day's timed bookings (a flight entered as "Other", a rental) as schedule rows, on the day the app files them (day_id
+ *  / end_day_id) and in the order their own dates give (rmp/bookingClock: 01:30 on the first plan day is that morning, no
+ *  "+1"): the tester found flights only on the bookings page (field test 5; Panel FT3 R10, Sol; P5 R1, Astra). A booking
+ *  spanning days prints its start on its first day and its end on its last.
+ *  Each clock's zone by THE booking-zone rule (shared rmpBookingZonesAt, the function the feed and the share page call):
+ *  written for that end, else its travelers' at that clock over `dayRows` (the day's venue rows and the other bookings'
+ *  known ends; P5 R5, Opus R5-1: the day sheet read "(ET)" off the arrival for a Minneapolis departure). Without
+ *  `dayRows` only what the booking writes. */
+export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string, dayRows: readonly RmpZoneRow[] = []): Row[] {
   const next = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
   // Minutes on the plan day by the clock's own date: the next date is after midnight (+1); the plan day's own date
   // before 04:00 is early that morning.
@@ -159,51 +166,62 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     // A booking with a clock at either end: a date-only pickup with a timed 08:15 return still prints its return (P5 R2,
     // Astra).
     if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || (!/T\d\d:\d\d/.test(st) && !/T\d\d:\d\d/.test(en))) return []
-    const zones = rmpBookingZonesKnown(r.title, r.location, r.type) // an unknown departure takes the row zone (P5 R4, Sol)
-    // A flight's arrival with no zone or known airport prints "?", never the start's zone (P5 R3, Opus R3-1).
-    const endUnknown = rmpBookingEndUnknown(r.title, r.location, r.type)
+    const whoIds = travelerIds(r)
     const endDay = r.end_day_id ?? r.day_id
     const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || Number(endDay) === Number(r.day_id ?? endDay)
+    const startHere = /T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)
+    const endHere = (!oneDay || !/T\d\d:\d\d/.test(st)) && /T\d\d:\d\d/.test(en) && filedOn(endDay, en)
+    // The booking's own place's zone, when the API gives its coordinates.
+    const own = placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : r.place)
+    const zz = rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: whoIds, placeZone: own,
+      startMin: startHere ? rmpOnDay(st, day.date) : null, endMin: endHere || (startHere && oneDay) ? rmpOnDay(en, day.date) : null }, dayRows, day.date)
     const base = {
-      where: String(r.location || r.place_name || ''), who: names(r.travelers),
-      whoIds: (r.travelers || []).map((p: Any) => p.user_id ?? p.id).filter((x: unknown) => x != null),
+      where: String(r.location || r.place_name || ''), who: names(r.travelers), whoIds,
       auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`, booking: true,
     }
     const out: Row[] = []
-    if (/T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)) {
+    if (startHere) {
       const k = keyOf(st)
       out.push({ ...base, time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: String(r.title || '') + (oneDay ? '' : ' · starts'),
-        order: 2e6 + Number(r.id || 0), zone: zones[0] ?? null, endZone: oneDay ? (zones[1] ?? null) : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && endUnknown,
+        order: 2e6 + Number(r.id || 0), zone: zz.start, endZone: oneDay ? zz.end : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && zz.endUnknown,
         endNextDay: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(0, 10) > String(day.date) : undefined })
     }
-    if ((!oneDay || !/T\d\d:\d\d/.test(st)) && /T\d\d:\d\d/.test(en) && filedOn(endDay, en)) {
+    if (endHere) {
       const k = keyOf(en)
       out.push({ ...base, time: en.slice(11, 16), end: null, what: `${r.title || ''} · ends`, order: 2e6 + Number(r.id || 0) + 0.5,
-        zone: endUnknown ? null : (zones[1] ?? null), endZone: null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), resEnd: true, endUnknown })
+        zone: zz.end, endZone: null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), resEnd: true, endUnknown: zz.endUnknown })
     }
     return out
   })
 }
 
 export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', '), bookings: Any[] = []): Row[] {
+  const placeRows: Row[] = (day.assignments || []).map((a: Any): Row => {
+    const place = a.place || placeById.get(a.place_id) || {}
+    const what = String(a.notes || '')
+    return {
+      time: a.assignment_time || place.place_time || null,
+      zoneText: what,
+      geoZone: placeZone(place),
+      end: a.assignment_end_time || null,
+      where: place.name || '',
+      what: what.replace(/^⚙\s*/, ''),
+      who: names(a.participants),
+      whoIds: (a.participants || []).map((p: Any) => p.user_id),
+      order: a.order_index ?? 0,
+      auto: what.startsWith('⚙'),
+    }
+  })
+  // The day's venue rows and the bookings' known ends as places their travelers are at (shared rmpDayAnchors, by the
+  // bookings' own dates), the inputs the feed and the share page give the same rule (P5 R2, Opus N2; P5 R5, Opus R5-1).
+  const whoOf = new Map<number, number[]>(bookings.map(r => [Number(r.id), travelerIds(r)]))
+  const bookingDayRows: RmpZoneRow[] = [
+    ...placeRows.filter(r => r.time != null).map(r => ({ minutes: rallyKey(r.time), text: r.zoneText ?? '', placeZone: r.geoZone ?? null, hasPlace: true, who: r.whoIds })),
+    ...rmpDayAnchors(bookings as RmpDayBooking[], day.date, id => whoOf.get(id) ?? []),
+  ]
   const rows: Row[] = [
-    ...bookingRows(day, bookings, names),
-    ...(day.assignments || []).map((a: Any): Row => {
-      const place = a.place || placeById.get(a.place_id) || {}
-      const what = String(a.notes || '')
-      return {
-        time: a.assignment_time || place.place_time || null,
-        zoneText: what,
-        geoZone: placeZone(place),
-        end: a.assignment_end_time || null,
-        where: place.name || '',
-        what: what.replace(/^⚙\s*/, ''),
-        who: names(a.participants),
-        whoIds: (a.participants || []).map((p: Any) => p.user_id),
-        order: a.order_index ?? 0,
-        auto: what.startsWith('⚙'),
-      }
-    }),
+    ...bookingRows(day, bookings, names, bookingDayRows),
+    ...placeRows,
     ...(day.notes_items || []).map((n: Any): Row => {
       // The note's people (rmp_people, Panel FT2 F5); an older note's "[Tow crew]" tag until check --fix converts it.
       const ids = rmpNotePeopleIds(n)
@@ -221,16 +239,14 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(dayZone, day.date)
   // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts), before sorting:
   // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
-  const zoneRows = rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds }))
-  // A booking's known ends are places its travelers are at, as on screen and in the calendar (P5 R2, Opus N2).
-  const anchors = rows.filter(r => r.booking && r.time && r.zone).flatMap(r => [
-    { minutes: rallyKey(r.time), text: '', placeZone: r.zone as string, hasPlace: true, who: r.whoIds },
-    ...(r.end && r.endZone ? [{ minutes: rallyKey(r.end), text: '', placeZone: r.endZone, hasPlace: true, who: r.whoIds }] : []),
-  ])
+  // A booking row's zones are already decided above (rmpBookingZonesAt); its text takes no part here (P5 R5, Opus R5-1: the
+  // arrival's "(ET)" in the title was read as the departure's zone).
+  const zoneRows = rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.booking ? '' : (r.zoneText ?? r.what), placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds }))
+  const anchors = rmpDayAnchors(bookings as RmpDayBooking[], day.date, id => whoOf.get(id) ?? [])
   const zones = rmpRowZones([...zoneRows, ...anchors], day.date).slice(0, zoneRows.length)
   // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
   rmpRowMixedZones(zoneRows, day.date).forEach((m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends
-  rows.forEach((r, i) => { r.zone = r.booking && r.zone ? r.zone : zones[i]; if (r.booking && !r.endZone) r.endZone = r.zone })
+  rows.forEach((r, i) => { if (!r.booking) r.zone = zones[i] })
   // A booking orders by its own date (sortKey); everything else by the rally-day clock.
   const key = (r: Row) => (r.time == null ? -1e4 : r.sortKey != null && (!both || r.sortKey < 0) ? r.sortKey : both
     ? rmpInstantKey(r.sortKey ?? rallyKey(r.time), r.zoneText ?? r.what, r.zone ?? dayZone, day.date)

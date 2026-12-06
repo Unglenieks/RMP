@@ -112,7 +112,7 @@ export function zonesFromText(text: string | null | undefined): string[] {
 
 /** One row of a day for zone purposes: its rally minutes, its text, and the zone of its place by
  *  coordinates (null for a row without a place). */
-export interface RmpZoneRow { minutes: number | null; text: string; placeZone: string | null; hasPlace: boolean; who?: number[] }
+export interface RmpZoneRow { minutes: number | null; text: string; placeZone: string | null; hasPlace: boolean; who?: number[]; /** the booking an anchor row stands for (rmpBookingAnchors) */ booking?: number | null }
 
 /**
  * The zone every row of a day is shown in, by one rule the printout and the calendar feed both call
@@ -133,7 +133,9 @@ export function rmpRowZones(rows: RmpZoneRow[], date?: string | null): (string |
     const own = places.filter(p => !p.who?.length || p.who.some(u => who.includes(u)))
     return own.some(p => p.who?.length) ? anchorsOf(own) : all
   }
-  return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, mine(r.who), date)))
+  // A call written as one instant in several zones ("20:30 ET / 18:30 MT / 17:30 PT") timed with one of those clocks is
+  // in THAT clock's zone, not the first zone in the text (P5 R5, Sol 2: 18:30 exported as 18:30 Eastern, 2 h early).
+  return rows.map(r => rmpOneInstantZone(r.text, date, r.minutes) ?? zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, mine(r.who), date)))
 }
 
 /** For each row: the zones its people are in when they are in more than one (a "Dinner at home" for the Marquette crew
@@ -298,8 +300,8 @@ export function rmpOccurrenceTag(date: string, hhmm: string, zone: string | null
 
 /** The zones a booking writes, start first: a complete pair wins (two in the title, else two in the location), then a
  *  single zone (field test 5 B2; Panel FT3 R10, Sol). The calendar feed and the printout both read it. */
-export function rmpBookingZones(title: string | null | undefined, location: string | null | undefined): string[] {
-  const sides = rmpBookingZoneSides(title, location)
+export function rmpBookingZones(title: string | null | undefined, location: string | null | undefined, type?: string | null): string[] {
+  const sides = rmpBookingZoneSides(title, location, type)
   if (sides) {
     // Each end of an arrow on its own side: "MQT 06:00 → MSP 06:25 (CT)" is Detroit then Chicago, never Chicago for both
     // (P5 R2, Sol). An end that names neither a zone nor a known airport takes the other end's (the form says so).
@@ -315,8 +317,11 @@ export function rmpBookingZones(title: string | null | undefined, location: stri
 }
 
 /** For a booking written with an arrow ("A → B" in its title or location): the zone of each end from its own side, its
- *  written zone first, else its airport; null for an end neither says. Null when nothing has an arrow. */
-export function rmpBookingZoneSides(title: string | null | undefined, location: string | null | undefined): [string | null, string | null] | null {
+ *  written zone first, else its airport; null for an end neither says. Null when nothing has an arrow.
+ *  When neither side names one, a zone written in the field WITHOUT an arrow covers both ends of a local booking ("depot →
+ *  service park" at "Depot (Pacific)": Pacific, P5 R5, Astra 2); for a flight it stays unknown (the arrow says the ends
+ *  differ, and one zone can't say which end it belongs to). `type` as the booking's type; omitted, the text decides. */
+export function rmpBookingZoneSides(title: string | null | undefined, location: string | null | undefined, type?: string | null): [string | null, string | null] | null {
   const split = (s: string | null | undefined): [string, string] | null => {
     const m = /^(.*?)(?:→|->)(.*)$/s.exec(String(s ?? ''))
     return m ? [m[1], m[2]] : null
@@ -328,7 +333,12 @@ export function rmpBookingZoneSides(title: string | null | undefined, location: 
     for (const s of [tt?.[i], ll?.[i]]) { if (s) { const z = rmpAirportZones(s)[0]; if (z) return z } }
     return null
   }
-  return [side(0), side(1)]
+  const a = side(0), b = side(1)
+  if (a == null && b == null && !rmpIsFlightLike({ type: type ?? 'other', title, location })) {
+    const lone = zonesFromText(`${tt ? '' : title ?? ''} ${ll ? '' : location ?? ''}`)
+    if (lone.length) return [lone[0], lone[lone.length - 1]]
+  }
+  return [a, b]
 }
 
 // Airports RRC flies through (North America), by IATA code. Only a booking's title or location is read for them.
@@ -386,16 +396,63 @@ export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entri
  *  start zone at its start, its arrival in its end zone at its end, when the booking names them (written or airport).
  *  "Lunch at MSP between flights" is then read where the flyers landed, not where they last had a venue (P5 R2, Opus
  *  N2). `startMin`/`endMin` are rally minutes on the plan day (null when the end is on another day). */
-export function rmpBookingAnchors(b: { title?: string | null; location?: string | null; startMin: number | null; endMin: number | null; who: number[] }): RmpZoneRow[] {
+export function rmpBookingAnchors(b: { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[] }): RmpZoneRow[] {
   // An end the booking doesn't name (an unknown airport) anchors nobody: its zone would only be a guess (P5 R3, Sol).
-  const sides = rmpBookingZoneSides(b.title, b.location)
-  const zones = sides ? [sides[0], sides[1]] : rmpBookingZones(b.title, b.location)
-  if (!zones.length) return []
+  // The ends as every surface shows them (rmpBookingZonesKnown), so an anchor never says what the booking's own row doesn't.
+  const [zs, ze] = rmpBookingZonesKnown(b.title, b.location, b.type)
   const out: RmpZoneRow[] = []
-  const zs = zones[0] ?? null, ze = zones[zones.length - 1] ?? null
-  if (b.startMin != null && zs) out.push({ minutes: b.startMin, text: '', placeZone: zs, hasPlace: true, who: b.who })
-  if (b.endMin != null && ze) out.push({ minutes: b.endMin, text: '', placeZone: ze, hasPlace: true, who: b.who })
+  const id = b.id ?? null
+  if (b.startMin != null && zs) out.push({ minutes: b.startMin, text: '', placeZone: zs, hasPlace: true, who: b.who, booking: id })
+  if (b.endMin != null && ze && !rmpBookingEndUnknown(b.title, b.location, b.type)) out.push({ minutes: b.endMin, text: '', placeZone: ze, hasPlace: true, who: b.who, booking: id })
   return out
+}
+
+/** RMP: rally minutes of a dated clock ("2026-11-09T13:10") on a plan day, or null when it belongs to another day: a clock
+ *  00:00–03:59 on the next date is that plan day's night (1440+); the plan day's own 00:00–03:59 is the night before's.
+ *  One reading for the feed, the share page and the printout. */
+export function rmpOnDay(iso: unknown, dayDate: string | null | undefined): number | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(iso ?? '')); if (!m || !dayDate) return null
+  const c = rallyClock(m[2]) as number
+  const next = new Date(`${dayDate}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 1)
+  return m[1] === dayDate ? (c >= 1440 ? null : c) : m[1] === next.toISOString().slice(0, 10) && c >= 1440 ? c : null
+}
+
+/** A booking as the surfaces hold it: id, text, type, its two clocks and who it is for. */
+export interface RmpDayBooking { id: number; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null }
+
+/** RMP: a plan day's bookings' known ends as places their travelers are at (rmpBookingAnchors), by the bookings' own dates.
+ *  `whoOf` gives a booking's traveler ids. The feed, the share page and the printout all anchor a day with this. */
+export function rmpDayAnchors(bookings: readonly RmpDayBooking[], dayDate: string | null | undefined, whoOf: (id: number) => number[]): RmpZoneRow[] {
+  return bookings.flatMap(r => rmpBookingAnchors({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: rmpOnDay(r.reservation_time, dayDate), endMin: rmpOnDay(r.reservation_end_time, dayDate), who: whoOf(Number(r.id)) }))
+}
+
+/** What rmpBookingZonesAt needs about one booking on one plan day: its clocks as rally minutes on that day (null for a
+ *  clock on another day), its travelers, and its own place's zone when it has one (a booking at a venue). */
+export interface RmpBookingClock { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[]; placeZone?: string | null }
+export interface RmpBookingZones { start: string | null; end: string | null; endUnknown: boolean }
+
+/**
+ * RMP: THE booking-zone rule. The zone each clock of a booking is read in, by one function for the calendar feed, the
+ * printout (day sheet and appendix), the share page and the booking cards (P5 R5, Opus R5-1 and Astra 1: a city-only
+ * departure came out Pacific in the feed, Eastern in print and Central on the crew link; a layover breakfast between two
+ * flights exported in Detroit time because the feed read only the day's venue rows).
+ *
+ * start: the zone written for that end (title, location or airport; a flight never borrows its arrival's), else the
+ *   booking's own place's, else where its travelers are at that clock (rmpTravelerZone over `dayRows`: the day's timed
+ *   venue rows plus the day's other bookings' known ends, rmpDayAnchors), else null.
+ * end: null when unknown (a flight-like booking's arrival with no zone or known airport: "?", no DTEND); else written
+ *   (rmpBookingEndWritten: a sole zone covers a non-flight's return), else its place's, else its travelers' at the end's
+ *   clock, else the start's.
+ * The booking's own anchors are left out of `dayRows` here, so it never reads itself.
+ */
+export function rmpBookingZonesAt(b: RmpBookingClock, dayRows: readonly RmpZoneRow[], date?: string | null): RmpBookingZones {
+  const rows = b.id == null ? [...dayRows] : dayRows.filter(r => r.booking == null || Number(r.booking) !== Number(b.id))
+  const known = rmpBookingZonesKnown(b.title, b.location, b.type)
+  const endUnknown = rmpBookingEndUnknown(b.title, b.location, b.type)
+  const start = known[0] ?? b.placeZone ?? rmpTravelerZone(b.startMin, b.who, rows, date)
+  const end = endUnknown ? null
+    : rmpBookingEndWritten(b.title, b.location, b.type) ?? known[1] ?? b.placeZone ?? rmpTravelerZone(b.endMin, b.who, rows, date) ?? start
+  return { start, end, endUnknown }
 }
 
 /** RMP: the zone a booking with no zone of its own is read in: where its travelers are at its time, by the rule rows
@@ -410,7 +467,7 @@ export function rmpTravelerZone(minutes: number | null, who: number[], dayRows: 
 /** RMP: whether a booking written with an arrow leaves one end's zone unknown (no zone written, no known airport): the
  *  calendar then exports no arrival time it would have to guess (P5 R3, Sol). */
 export function rmpBookingEndUnknown(title: string | null | undefined, location: string | null | undefined, type?: string | null): boolean {
-  const s = rmpBookingZoneSides(title, location)
+  const s = rmpBookingZoneSides(title, location, type)
   if (!s || s[1] != null) return false
   // The arrival names no zone or known airport: unknown only for a flight-like booking (a city-names-only flight's start
   // still comes from its travelers; P5 R3, Opus R3-1). Anything else ends in its start's zone ("Shuttle MSP (Central) →
@@ -423,9 +480,9 @@ export function rmpBookingEndUnknown(title: string | null | undefined, location:
  *  are, like any booking with no zone written, not in the arrival's zone (P5 R4, Sol: 13:10 Central exported as Eastern).
  *  Anything else takes the other end's zone, as the form says. Shared by the day tags, print, share page and feed. */
 export function rmpBookingZonesKnown(title: string | null | undefined, location: string | null | undefined, type?: string | null): [string | null, string | null] {
-  const sides = rmpBookingZoneSides(title, location)
+  const sides = rmpBookingZoneSides(title, location, type)
   if (sides && rmpIsFlightLike({ type, title, location }) && (sides[0] == null || sides[1] == null)) return sides
-  const z = rmpBookingZones(title, location)
+  const z = rmpBookingZones(title, location, type)
   return [z[0] ?? null, z[z.length - 1] ?? null]
 }
 
@@ -434,7 +491,7 @@ export function rmpBookingZonesKnown(title: string | null | undefined, location:
  *  P5 R4, Astra); else null (a flight's single zone is its departure; the arrival is resolved or marked unknown). The rule
  *  the calendar feed shares with the daily sheet, the appendix and the crew link. */
 export function rmpBookingEndWritten(title: string | null | undefined, location: string | null | undefined, type?: string | null): string | null {
-  const named = rmpBookingZones(title, location)
+  const named = rmpBookingZones(title, location, type)
   if (named.length > 1) return named[named.length - 1]
   if (named.length === 1 && !rmpIsFlightLike({ type, title, location })) return named[0]
   return null
@@ -452,6 +509,19 @@ export function rmpOneInstant(text: string | null | undefined, date: string, atM
   const norm = (x: number) => ((x % 1440) + 1440) % 1440
   if (atMinutes != null && !pairs.some(m => Number(m[1]) * 60 + Number(m[2]) === norm(atMinutes))) return false
   return instants.every(x => norm(x) === norm(instants[0])) && zonesFromText(s).length === pairs.length
+}
+
+/** RMP: the zone of the clock a row is timed with, when its text gives one moment in several zones and the row's time is
+ *  one of those clocks ("Pre-event call 20:30 ET / 18:30 MT / 17:30 PT" timed 18:30 is Mountain); null otherwise. The
+ *  feed, print, planner and share page read the row through rmpRowZones, so all four agree (P5 R5, Sol 2). */
+export function rmpOneInstantZone(text: string | null | undefined, date: string | null | undefined, atMinutes: number | null | undefined): string | null {
+  if (!date || atMinutes == null || !rmpOneInstant(text, date, atMinutes)) return null
+  const norm = ((atMinutes % 1440) + 1440) % 1440
+  const zoneOf: Record<string, string> = { E: 'America/New_York', C: 'America/Chicago', M: 'America/Denver', P: 'America/Los_Angeles', A: 'America/Anchorage' }
+  for (const m of String(text ?? '').matchAll(/\b(\d{1,2}):(\d{2})\s*\(?\b(AKST|AKDT|AKT|EST|EDT|ET|CST|CDT|CT|MST|MDT|MT|PST|PDT|PT)\b\)?/g)) {
+    if (Number(m[1]) * 60 + Number(m[2]) === norm) return zoneOf[m[3][0]] ?? null
+  }
+  return null
 }
 
 // RMP: a booking that reads as a flight, train, bus or ferry: the same rule as fill's transport_match (tools/fill-rules.json;

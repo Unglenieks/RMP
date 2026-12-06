@@ -437,14 +437,14 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..eaf91d6 100644
+index df8b115..8c50cad 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -1,4 +1,7 @@
  import { ADDON_IDS } from '../../addons';
 +import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
 +import { resolveTimeZone } from '../common/timezoneService'; // RMP
-+import { rallyClock, rmpBookingAnchors, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, type RmpZoneRow } from '@trek/shared'; // RMP
++import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, type RmpZoneRow } from '@trek/shared'; // RMP
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
@@ -561,42 +561,38 @@ index df8b115..eaf91d6 100644
        }
      }
  
-@@ -553,6 +619,42 @@ export class ShareService {
+@@ -553,6 +619,38 @@ export class ShareService {
  
      // The owner's narrowing options (#1712) apply last, over what the flags
      // above already let through.
-+    // RMP: the bookings' zones and the rows they anchor, by the rule the feed and printout use: a booking's known ends are
-+    // places its travelers are at, and a booking with no zone of its own is read where they are (P5 R2, Opus N1/N2).
-+    // Only zones go out, never the travelers.
++    // RMP: the bookings' zones and the rows they anchor, by the ONE rule the feed and printout use (rmpBookingZonesAt and
++    // rmpDayAnchors in shared rally.ts): a booking's known ends are places its travelers are at, and a booking's unwritten
++    // clock is read where they are, the other bookings' ends counted (P5 R2, Opus N1/N2; P5 R5, Opus R5-1). Only zones go
++    // out, never the travelers.
 +    if (rmpDayZone.size) {
 +      try {
 +        // Every booking of the plan anchors its travelers, whether or not the link shows bookings: hiding them must not
 +        // change a row's zone (P5 R3, Sol). Only the displayed bookings get zones written on them.
 +        const allBookings = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+          .execute('select id, title, location, reservation_time, reservation_end_time from reservations where trip_id = ?', [Number(tripId)], 'all')) as { id: number; title: string | null; location: string | null; reservation_time: string | null; reservation_end_time: string | null }[];
++          .execute('select id, title, location, type, reservation_time, reservation_end_time from reservations where trip_id = ?', [Number(tripId)], 'all')) as { id: number; title: string | null; location: string | null; type: string | null; reservation_time: string | null; reservation_end_time: string | null }[];
 +        const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
 +          .execute('select rt.reservation_id, rt.user_id from reservation_travelers rt join reservations r on r.id = rt.reservation_id where r.trip_id = ?', [Number(tripId)], 'all')) as { reservation_id: number; user_id: number }[];
 +        const travelers = new Map<number, number[]>();
 +        for (const r of rows) travelers.set(Number(r.reservation_id), [...(travelers.get(Number(r.reservation_id)) ?? []), Number(r.user_id)]);
++        const whoOf = (id: number) => travelers.get(id) ?? [];
 +        const dateOf = new Map(days.map((d) => [Number(d.id), String((d as { date?: string | null }).date ?? '')] as const));
-+        const nextDate = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
-+        const onDay = (iso: unknown, date: string): number | null => {
-+          const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(iso ?? '')); if (!m || !date) return null;
-+          const c = rallyClock(m[2]) as number;
-+          return m[1] === date ? (c >= 1440 ? null : c) : m[1] === nextDate(date) && c >= 1440 ? c : null;
-+        };
 +        for (const [dayId, z] of rmpDayZone) {
-+          const date = dateOf.get(Number(dayId)) ?? '';
-+          const anchors = allBookings.flatMap((r) => rmpBookingAnchors({ title: r.title, location: r.location, startMin: onDay(r.reservation_time, date), endMin: onDay(r.reservation_end_time, date), who: travelers.get(Number(r.id)) ?? [] }));
-+          const all = [...z.zoneRows, ...anchors];
-+          const zs = rmpRowZones(all, date || null);
++          const date = dateOf.get(Number(dayId)) || null;
++          const all = [...z.zoneRows, ...rmpDayAnchors(allBookings, date, whoOf)];
++          const zs = rmpRowZones(all, date);
 +          z.as.forEach((a, i) => { a.rmp_zone = zs[i]; });
 +          z.ns.forEach((n, i) => { n.rmp_zone = zs[z.as.length + i]; });
 +          for (const r of reservations) {
-+            const written = rmpBookingZonesKnown(r.title, r.location, r.type); // RMP: an unknown departure is read where its travelers are
-+            const s = onDay(r.reservation_time, date), e = onDay(r.reservation_end_time, date);
-+            if (s != null) r.rmp_zone_start = written[0] ?? rmpTravelerZone(s, travelers.get(Number(r.id)) ?? [], all, date || null);
-+            if (e != null && !rmpBookingEndUnknown(r.title, r.location, r.type)) r.rmp_zone_end = written[1] ?? rmpTravelerZone(e, travelers.get(Number(r.id)) ?? [], all, date || null); // RMP: no guessed arrival
++            const s = rmpOnDay(r.reservation_time, date), e = rmpOnDay(r.reservation_end_time, date);
++            if (s == null && e == null) continue;
++            const zz = rmpBookingZonesAt({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: s, endMin: e, who: whoOf(Number(r.id)) }, all, date);
++            if (s != null) r.rmp_zone_start = zz.start;
++            if (e != null && !zz.endUnknown) r.rmp_zone_end = zz.end; // RMP: no guessed arrival
 +          }
 +        }
 +      } catch { /* the zone is an addition */ }
@@ -604,7 +600,7 @@ index df8b115..eaf91d6 100644
      let view = { assignments, days, dayNotes, places, reservations };
      if (permissions.share_travel_only) {
        const stayPlaceIds = new Set(await this.reservationsRepo.listPublicStayPlaceIdsForShare(tripId));
-@@ -574,7 +676,7 @@ export class ShareService {
+@@ -574,7 +672,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).

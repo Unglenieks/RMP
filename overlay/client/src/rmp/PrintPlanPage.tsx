@@ -3,7 +3,7 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
-import { rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpBookingZonesAt, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
 import { rmpTimeCell } from './printClock'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
@@ -423,13 +423,14 @@ export default function PrintPlanPage() {
             // Each end in its written zone, as the calendar exports it (field test 5 B2; Panel FT3 R10, Sol).
             // The zone the daily sheets resolved for each end (written, else its travelers' zone that day), so the
             // appendix and the day page agree (P5 R3, Astra).
-            const res = bookingZoneById.get(Number(r.id))
-            const bz0 = acc ? [] : rmpBookingZones(r.title, r.location)
-            const bz = acc ? [] : [res?.start ?? bz0[0], res?.end ?? bz0[bz0.length - 1] ?? res?.start].filter((z): z is string => !!z)
+            // A booking on no day sheet (filed outside the plan's days) gets only what it writes, each end in its place: an
+            // unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
+            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [] }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
+            const bz: (string | undefined)[] = acc ? [] : [res.start, res.end]
             // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
             const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))
             const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
-            const outDate = `${outDate0}${res?.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
+            const outDate = `${outDate0}${res.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1], r.reservation_end_time)}`
             return (
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
