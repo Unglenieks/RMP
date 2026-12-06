@@ -4,10 +4,11 @@
 // 0022's calendar export calls), the planner and share order (dayMerge, patch 0024) and the printout order
 // (printModel.dayRows) must agree.
 import { describe, expect, it } from 'vitest'
-import { rmpRowEndUtc, rmpRowStartUtc } from '@trek/shared'
+import { rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
 import { getMergedItems } from '../utils/dayMerge'
 import { dayRows } from './printModel'
+import { rmpTimeCell } from './printClock'
 
 const DAY = 4031
 const CHI = { lat: 41.88, lng: -87.63 } // America/Chicago
@@ -58,4 +59,50 @@ describe('the fall-back night reads the same on every surface', () => {
       expect(printed.map(r => (r.where ? Number(r.where.split(' ')[1]) : rows.find(x => r.what.startsWith(x.text))?.id))).toEqual(want)
     })
   }
+})
+
+// The same night on a transfer day: loaded in Chicago, at Detroit service by 16:00. The place-less radio issue at
+// 16:10 is in Detroit (where the crew is then, rmpRowZones), so it sorts before the 16:40 departure on every
+// surface (Panel FT3 R9, Astra: it was read as 16:10 Chicago time, after 16:40 Detroit time).
+describe('a cross-zone transfer on the fall-back night', () => {
+  const DET = { lat: 42.33, lng: -83.05 } // America/Detroit
+  const d = {
+    id: DAY, date: '2026-10-31',
+    assignments: [
+      { id: 1, order_index: 0, notes: 'Load the trailer', place: { id: 101, name: 'Venue 1', place_time: '08:00', ...CHI } },
+      { id: 2, order_index: 1, notes: 'Arrive at service', place: { id: 102, name: 'Venue 2', place_time: '16:00', ...DET } },
+      { id: 4, order_index: 2, notes: 'Depart for parc ferme', place: { id: 104, name: 'Venue 4', place_time: '16:40', ...DET } },
+    ],
+    notes_items: [{ id: 3, sort_order: 0, time: '16:10', text: 'Issue the radios' }],
+  }
+  it('planner/share and print put the radio issue between arrival and departure', () => {
+    useTripStore.setState({ days: [{ id: DAY, date: '2026-10-31' }] } as never)
+    const merged = getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
+    expect(merged.map(i => i.data.id)).toEqual([1, 2, 3, 4])
+    const printed = dayRows(d, new Map())
+    expect(printed.map(r => r.what)).toEqual(['Load the trailer', 'Arrive at service', 'Issue the radios', 'Depart for parc ferme'])
+    expect(printed[2].zone).toBe('America/Detroit')
+  })
+})
+
+// What the paper says in the time cell, from the row's own zone (no HQ typed: the plan has no event zone).
+describe('printed time cells on the fall-back night', () => {
+  const cells = (rows: Row[], eventZone: string | null) => {
+    const printed = dayRows(day(rows), new Map())
+    const fallBack = printed.some(r => rmpIsFallBackNight(r.zone, '2026-10-31'))
+    return printed.map(r => rmpTimeCell(r, '2026-10-31', fallBack, eventZone).map(p => p.text).join(''))
+  }
+  it('names the occurrence of each repeated clock', () => {
+    expect(cells(fixtures.one, null)).toEqual(['0150 +1 CDT', '0110 +1 CST'])
+    expect(cells(fixtures.one, 'America/Chicago')).toEqual(['0150 +1 CDT', '0110 +1 CST'])
+    expect(cells(fixtures.both, 'America/Chicago')).toEqual(['0055 +1', '0150 +1 CDT', '0110 +1 CST', '0215 +1'])
+  })
+  it('puts a tag after each clock of a range across the change', () => {
+    const r = { time: '01:30', end: '01:15', zone: 'America/Chicago', what: 'Watch 01:30 (CDT) to 01:15 (CST)' }
+    expect(rmpTimeCell(r, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1 CDT–0115 CST')
+  })
+  it('an ordinary day prints no occurrence', () => {
+    const r = { time: '01:30', zone: 'America/Chicago', what: 'Radio check' }
+    expect(rmpTimeCell(r, '2026-10-24', false, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1')
+  })
 })

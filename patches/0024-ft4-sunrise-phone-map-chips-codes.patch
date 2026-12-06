@@ -180,18 +180,18 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..1b478e1 100644
+index 33d6b74..94c2741 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,6 @@
 -import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, zoneFromText } from '@trek/shared'
++import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, rmpRowZones, zoneFromText } from '@trek/shared'
 +import { rmpBookingKey, rmpDayDate } from '../rmp/bookingClock' // RMP
 +import { placeZone } from '../rmp/printModel' // RMP
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -396,7 +398,24 @@ export function chronoKeyOf(
+@@ -396,7 +398,32 @@ export function chronoKeyOf(
      return parseTimeToMinutes(getDisplayTime(it.data, dayId))
    }
    const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
@@ -205,7 +205,15 @@ index 33d6b74..1b478e1 100644
 +  const both = rmpDayHasBothTags(items.map(textOf)) || rmpIsFallBackNight(placeZone0, rmpDayDate(dayId))
 +  // On a day that names both, every row by its instant in its own zone (its written zone, else its venue's, else the
 +  // day's first venue's), so the repeated hour reads in the order it happens (Panel FT3 R7, Astra).
-+  const zoneOf = (it: MergedItem): string | null => zoneFromText(textOf(it)) ?? (it.type === 'place' ? placeZone(it.data?.place) : null)
++  // Each row's zone by the rule the feed and print use (rmpRowZones): a place-less row is where the crew is at that
++  // time, not at the day's first venue (Panel FT3 R9, Astra: a Detroit note sorted by Chicago time).
++  const rowZone = new Map<MergedItem, string | null>()
++  if (both) {
++    const list = items.filter(it => it.type === 'place' || it.type === 'note')
++    const zs = rmpRowZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place' })))
++    list.forEach((it, i) => rowZone.set(it, zs[i]))
++  }
++  const zoneOf = (it: MergedItem): string | null => rowZone.get(it) ?? zoneFromText(textOf(it)) ?? (it.type === 'place' ? placeZone(it.data?.place) : (it.type !== 'note' ? transportTimeZone(it.data, dayId) : null))
 +  const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
 +  const dayDate = both ? rmpDayDate(dayId) : null
 +  const shift = (it: MergedItem, k: number | null) => (k == null || !both || k < 0 ? k : rmpInstantKey(k, textOf(it), zoneOf(it) ?? dayZone, dayDate))

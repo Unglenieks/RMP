@@ -173,14 +173,14 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // On the fall-back night, rows naming CDT and CST print in the order they happen (Panel FT3 R6, Sol).
   const dayZone = rows.find(r => r.geoZone)?.geoZone ?? null
   const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(dayZone, day.date)
+  // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts), before sorting:
+  // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
+  const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where })))
+  rows.forEach((r, i) => { r.zone = zones[i] })
   const key = (r: Row) => (r.time == null ? -1 : both
-    ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, zoneFromText(r.zoneText ?? r.what) ?? r.geoZone ?? dayZone, day.date)
+    ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, r.zone ?? dayZone, day.date)
     : rallyKey(r.time))
-  const sorted = rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
-  // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts).
-  const zones = rmpRowZones(sorted.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where })))
-  sorted.forEach((r, i) => { r.zone = zones[i] })
-  return sorted
+  return rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
 }
 
 /** "Key: value" lines of a note (the Car note), keys lower-cased. */
