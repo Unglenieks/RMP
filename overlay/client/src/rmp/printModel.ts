@@ -254,6 +254,20 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   return rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
 }
 
+/** The zone a day sheet's TIME header names: the zone most of the day's timed rows are in, so Thursday in Marquette and
+ *  Boise heads "(ET)" with the Boise rows tagged MT, not "(PT)" with every row tagged (P5 R4–R5, Opus R4-7). The event's
+ *  zone breaks a tie and stands in when no row has one. */
+export function dayHeadZone(rows: readonly Pick<Row, 'time' | 'zone'>[], eventZone: string | null, date: string): string | null {
+  const count = new Map<string, number>()
+  for (const r of rows) if (r.time && r.zone) count.set(zoneShort(r.zone, date) || r.zone, (count.get(zoneShort(r.zone, date) || r.zone) ?? 0) + 1)
+  if (!count.size) return eventZone
+  const best = Math.max(...count.values())
+  const tops = [...count.entries()].filter(([, n]) => n === best).map(([k]) => k)
+  if (eventZone && tops.includes(zoneShort(eventZone, date) || eventZone)) return eventZone
+  const top = tops[0]
+  return rows.find(r => r.time && r.zone && (zoneShort(r.zone, date) || r.zone) === top)?.zone ?? eventZone
+}
+
 /** "Key: value" lines of a note (the Car note), keys lower-cased. */
 export function keyValues(content: string): Record<string, string> {
   const out: Record<string, string> = {}

@@ -1367,6 +1367,41 @@ check('fixture: Crew 3 gets a Friday bed from the walk-around row', _fri_bed, au
 check('no CHECK for crew up early from home (Boise tow crew on Thursday)', not any(c.startswith('2026-11-05') for c in res['check']), res['check'])
 check('a Friday bed for Crew 3 (room from Saturday) is reported', (not _fri_bed) or any(c.startswith('2026-11-06') and 'no stay booked that night' in c for c in res['check']), (res['check'], err[-600:]))
 check('the report is printed as CHECK', (not _fri_bed) or 'CHECK: 2026-11-06' in err, err[-600:])
+# P5 R5 (Fable F2): check repeats the last fill's CHECK lines, under the stored report, until the next fill.
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(Fake(b), SimpleNamespace(trip='1', fix=False, plan=None))
+check('check repeats fill\'s CHECK lines', (not _fri_bed) or ('CHECK: 2026-11-06' in out.getvalue() and 'no stay booked that night' in out.getvalue()), out.getvalue()[-900:])
+check('CHECK lines are not counted as tight legs', ' drive leg(s) too tight' in out.getvalue() and f"{len(res['too_tight'])} drive leg(s) too tight" in out.getvalue(), out.getvalue()[-900:])
+
+# P5 R5 (Neon 3): check reads a three-letter code as an airport only when the app knows it (the same table as rally.ts).
+_codes = set(_re.findall(r"'([A-Z ]+)'", _rg[_rg.index('const AIRPORT_ZONE'):_rg.index('flatMap(([zone, codes])')]))
+_codes = {c for grp in _codes for c in grp.split()}
+check('rmp.py AIRPORTS is rally.ts AIRPORT_ZONE', _codes == set(rmp.AIRPORTS) and 'MQT' in _codes and 'UIN' not in _codes, (_codes ^ set(rmp.AIRPORTS)))
+_b10 = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'UA 5 UIN 13:10 → MQT 16:40 (ET)', 'location': '', 'travelers': []},
+                              {'id': 2, 'type': 'other', 'title': 'DL 4150 MQT → MSP', 'location': '', 'travelers': []}])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b10), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check flags an unknown airport code (UIN)', "'UA 5 UIN 13:10 → MQT 16:40 (ET)' names no zone or airport for its departure:" in v, v)
+check('check accepts known airport codes', 'DL 4150' not in v, v)
+
+# P5 R5 (Opus M-2): a line left on a separate imported venue at a stage's pin is reported with the command that moves it.
+_b11 = dict(_b, places=[{'id': 1, 'name': 'SS7 Lac au Sable Sud', 'lat': 47.7, 'lng': -70.2},
+                        {'id': 2, 'name': 'SS7 track (organiser KMZ)', 'lat': 47.7, 'lng': -70.2, 'route_geometry': '[[47.7,-70.2],[47.75,-70.21]]'},
+                        {'id': 3, 'name': 'Service park', 'lat': 47.6, 'lng': -70.1}],
+            days=[{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'assignments': [{'id': 11, 'place_id': 1, 'notes': 'SS7', 'participants': []}], 'notes_items': []}], reservations=[])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b11), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check names a stage whose line sits on another venue at its pin', "⚠ track: 'SS7 Lac au Sable Sud' has no line of its own; 'SS7 track (organiser KMZ)' (#2)" in v and "--from-venue 2 --remove-source" in v, v)
+_b11['places'][0]['route_geometry'] = _b11['places'][1]['route_geometry']
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b11), SimpleNamespace(trip='1', fix=False, plan=None))
+check('no track warning once the stage has its own line', '⚠ track:' not in out.getvalue(), out.getvalue())
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

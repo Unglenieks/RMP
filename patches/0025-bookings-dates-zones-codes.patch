@@ -336,16 +336,40 @@ index 1bc8c45..4dc6d43 100644
    const dayValue = startDay
      ? `${dayLabel(startDay)}${rangeEnd ? ` – ${dayLabel(rangeEnd)}` : ''}`
 diff --git a/client/src/components/Planner/bookings/bookingParts.tsx b/client/src/components/Planner/bookings/bookingParts.tsx
-index dcc2aff..755a27f 100644
+index dcc2aff..c00d4fd 100644
 --- a/client/src/components/Planner/bookings/bookingParts.tsx
 +++ b/client/src/components/Planner/bookings/bookingParts.tsx
-@@ -62,7 +62,8 @@ export function WhenFields({ facts }: { facts: BookingFacts }) {
+@@ -62,7 +62,9 @@ export function WhenFields({ facts }: { facts: BookingFacts }) {
    const { t } = useTranslation()
    if (!facts.day && !facts.time) return null
    return (
 -    <div className={`flex gap-2 ${facts.day?.range ? 'flex-col' : ''}`}>
-+    // RMP: a time with zone tags ("06:00 ET → 06:25 CT") gets the full width too, rather than being cut (P5 R3, Sol).
-+    <div className={`flex gap-2 ${facts.day?.range || /\b[A-Z]{2,4}\b|zone\?/.test(facts.time ?? '') ? 'flex-col' : ''}`}>
++    // RMP: a time with two clocks or zone tags ("06:00 ET → 06:25 CT", "15:00 → 23:00") gets the full width too, rather
++    // than being cut at phone width (P5 R3 and R5, Sol 6).
++    <div className={`flex gap-2 ${facts.day?.range || /→|\b[A-Z]{2,4}\b|zone\?/.test(facts.time ?? '') ? 'flex-col' : ''}`}>
        {facts.day && (
          <Field label={t('reservations.date')} className="flex-[1.4]">
            {facts.day.date ? (
+diff --git a/client/src/components/Planner/TravelerPicker.tsx b/client/src/components/Planner/TravelerPicker.tsx
+index 14c75e5..798d243 100644
+--- a/client/src/components/Planner/TravelerPicker.tsx
++++ b/client/src/components/Planner/TravelerPicker.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useRef, useState } from 'react'
++import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+ import { Check, ChevronDown, Users } from 'lucide-react'
+ import type { ReservationTraveler } from '@trek/shared'
+ import { SPLIT_COLORS } from '../Budget/BudgetPanel.constants'
+@@ -67,8 +67,11 @@ export function TravelerPicker({ tripMembers, selectedIds, onToggle }: {
+   }
+ 
+   const chosen = tripMembers.filter(m => selectedIds.has(m.id))
++  // RMP: Escape with the list open closes the list, not the whole booking dialog around it (field test 5, B13; P5 R5,
++  // Neon 4): the key stops here so the dialog never sees it.
++  const rmpEscape = (e: KeyboardEvent) => { if (open && e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); setOpen(false) } }
+   return (
+-    <div ref={rootRef} style={{ position: 'relative' }}>
++    <div ref={rootRef} style={{ position: 'relative' }} onKeyDown={rmpEscape}>
+       <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} aria-haspopup="listbox"
+         className="text-content transition-colors hover:border-content-faint" style={{ ...field, cursor: 'pointer' }}>
+         {chosen.length > 0 ? (

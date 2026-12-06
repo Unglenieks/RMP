@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
 import { getMergedItems } from '../utils/dayMerge'
-import { dayRows } from './printModel'
+import { dayHeadZone, dayRows } from './printModel'
 import { rmpTimeCell } from './printClock'
 import type { MergedItem } from '../utils/dayMerge'
 const tagOf = (m: MergedItem[], type: string, id: number, end = false) => { const it = m.find(i => i.type === type && i.data.id === id); return (end ? it?.rmpTag?.end : it?.rmpTag?.start) ?? '' }
@@ -177,6 +177,18 @@ describe('zone tags on a day spanning zones', () => {
     const notes = [{ id: 73, sort_order: 0, time: '03:50', text: 'Wake up', rmp_zone: 'America/Detroit' }]
     const m = getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D3 })
     expect([tagOf(m, 'place', 71), tagOf(m, 'place', 72), tagOf(m, 'note', 73)]).toEqual(['ET', 'MT', 'ET'])
+  })
+})
+
+// P5 R5 (Opus R4-7): a day sheet's TIME header names the day's own zone, not the event's over a sheet of other-zone rows.
+describe('the day sheet header zone', () => {
+  it('is the zone most timed rows are in; the event zone breaks a tie or stands in', () => {
+    const DET = 'America/Detroit', BOI = 'America/Boise', PT = 'America/Los_Angeles'
+    const rows = [{ time: '16:30', zone: DET }, { time: '17:00', zone: DET }, { time: '17:30', zone: BOI }, { time: null, zone: PT }]
+    expect(dayHeadZone(rows, PT, '2026-11-05')).toBe(DET)
+    expect(dayHeadZone([{ time: '16:30', zone: DET }, { time: '17:30', zone: PT }], PT, '2026-11-05')).toBe(PT)
+    expect(dayHeadZone([{ time: '16:30', zone: 'America/New_York' }, { time: '17:30', zone: DET }], PT, '2026-11-05')).toBe('America/New_York') // ET twice, as the crew reads it
+    expect(dayHeadZone([], PT, '2026-11-05')).toBe(PT)
   })
 })
 

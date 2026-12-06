@@ -1112,11 +1112,23 @@ def memory_report(content: str | None) -> tuple[str, list[str]] | None:
     return when, [ln.strip()[2:].strip() for ln in body.splitlines() if ln.strip().startswith('- ')]
 
 
-def report_lines(tight: list[str], failures: list[str]) -> list[str]:
+def report_lines(tight: list[str], failures: list[str], checks: list[str] | None = None) -> list[str]:
     out = [' '.join(t.split()) for t in tight]
     if failures:
         out.append(f"(routing failed for {len(failures)} leg(s): those legs weren't checked)")
+    # fill's CHECK lines too (a bed by a hotel on a night with no room), so `check` repeats them until the next fill
+    # (P5 R5, Fable F2: printed once by fill, gone the next time the chief ran check).
+    out += [f"CHECK: {' '.join(c.split())}" for c in (checks or [])]
     return out or ['none']
+
+
+# Airports RRC flies through, by IATA code: the same table as overlay/shared/src/rmp/rally.ts AIRPORT_ZONE (test_fill.py
+# checks the two agree). `check` reads a booking's "MQT" as an airport only when it is here; "UIN" is not (P5 R5, Neon 3).
+AIRPORTS = frozenset(('ATL BOS BWI CLT CVG CLE CMH DCA IAD FLL JFK LGA EWR MCO MIA PHL PIT RDU TPA BDL ALB BUF ROC SYR PWM BGR BTV MHT ORF RIC JAX CHS SAV GSP TYS CHA '
+                      'DTW GRR MQT CMX TVC LAN FNT MBS PLN APN CIU ESC AZO IND YYZ YOW YUL YQB YTZ YXU YQT YHZ '
+                      'ORD MDW MSP MKE STL MCI DFW DAL IAH HOU AUS SAT MSY MEM BNA OMA DSM GRB ATW MSN RST DLH CID TUL OKC LIT IMT IWD RHI CWA EAU LSE YWG '
+                      'DEN SLC ABQ COS BZN BIL JAC GJT ASE EGE BOI PHX TUS YYC YEG '
+                      'LAX SFO OAK SJC SAN SMF SEA PDX GEG LAS RNO BUR ONT SNA PSP EUG MFR RDM YVR YLW YYJ ANC FAI HNL OGG').split())
 
 
 def memory_line(date: str | None, t: str, text: str, ids) -> str:
@@ -2012,8 +2024,10 @@ def cmd_fill(api: Api, args) -> None:
                 if not near:
                     continue
                 who_ = next((m.get('display_name') or m.get('name') or m.get('username') for m in b.get('members', []) if m.get('id') == person), person)
+                # Name the row(s) that place them, so the chief knows what to change (P5 R5, Sol 5).
+                named_ = [f"'{hhmm(r_['t'] % 1440) + ' ' if r_['t'] is not None else ''}{' '.join(str(r_['text']).split())[:40]}'" for r_ in rs if person in (r_['who'] or set())]
                 checks.append(f"{d.get('date')} ⚙ {text} for {who_}: no stay booked that night, though they have a room on "
-                              f"other nights; a row that day names them. If they arrive later, take them off that row and run fill again")
+                              f"other nights; {'the row ' + ' and '.join(named_[:3]) + ' names' if named_ else 'a row that day names'} them. If they arrive later, take them off that row and run fill again")
             if explicit:
                 key_ = (d['id'], text, hhmm(bed_r % 1440))
                 who_of[key_] = who_of.get(key_, set()) | people_
@@ -2157,7 +2171,7 @@ def cmd_fill(api: Api, args) -> None:
     if mem_title:
         # The too-tight report for `rmp check`, dated by the run that first reported it: an unchanged report keeps its
         # date, so a re-run that changes nothing writes nothing (P5 R2, Opus N3).
-        rep = report_lines(tight, failures)
+        rep = report_lines(tight, failures, checks)
         old_rep = memory_report(mem.get('content') if mem else None)
         if not old_rep or old_rep[1] != rep:
             old_rep = (datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC'), rep)
@@ -2355,9 +2369,10 @@ def cmd_check(api: Api, args) -> None:
     try: _rules = json.loads(pathlib.Path(DEFAULT_RULES).read_text())
     except (OSError, ValueError): _rules = {}
     _tm = re.compile((_rules.get('drive_legs') or {}).get('transport_match', r'$^'))
-    # Each end on its own side of the arrow, as the server reads it (shared rmpBookingZoneSides): a zone word, or an
-    # airport code in capitals; "MQT (ET) → Mystery" names none for its arrival (P5 R4, Neon 3).
-    _zone_word = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?:E|C|M|P|AK)[SD]?T\b|\b[A-Z]{3}\b')
+    # Each end on its own side of the arrow, as the server reads it (shared rmpBookingZoneSides): a zone word, or a KNOWN
+    # airport code; "MQT (ET) → Mystery" names none for its arrival, and "UIN" is not an airport the app knows (P5 R4–R5, Neon 3).
+    _zone_tag = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?:E|C|M|P|AK)[SD]?T\b')
+    _names_zone = lambda s: bool(_zone_tag.search(s)) or any(c in AIRPORTS for c in re.findall(r'\b[A-Z]{3}\b', s))
     for r in b.get('reservations', []):
         if r.get('accommodation_id') is not None:
             continue
@@ -2369,12 +2384,26 @@ def cmd_check(api: Api, args) -> None:
             m = re.match(r'^(.*?)(?:→|->)(.*)$', src, re.S)
             if m:
                 sides = sides or [m.group(1), m.group(2)]
-                sides = [sides[i] if _zone_word.search(sides[i]) else (m.group(i + 1) if _zone_word.search(m.group(i + 1)) else sides[i]) for i in (0, 1)]
+                sides = [sides[i] if _names_zone(sides[i]) else (m.group(i + 1) if _names_zone(m.group(i + 1)) else sides[i]) for i in (0, 1)]
         if not sides:
             continue
-        missing = [n for n, side in zip(('departure', 'arrival'), sides) if not _zone_word.search(re.sub(r'^\s*[A-Z0-9]{2}\s?\d{1,4}\b', '', side))]
+        missing = [n for n, side in zip(('departure', 'arrival'), sides) if not _names_zone(re.sub(r'^\s*[A-Z0-9]{2}\s?\d{1,4}\b', '', side))]
         if missing:
             print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its {' or '.join(missing)}: write them, e.g. 'MQT (Eastern) → MSP (Central)'")
+    # A stage line left on a separate imported venue at a stage's pin (the field-test-4 workaround): the map uses it only
+    # while it is the one line at that pin; say how to move it onto the stage (P5 R5, Opus M-2).
+    _pl = [p for p in b.get('places', []) if p.get('lat') is not None and p.get('lng') is not None]
+    _at = lambda p, q: abs(float(p['lat']) - float(q['lat'])) < 1e-7 and abs(float(p['lng']) - float(q['lng'])) < 1e-7
+    for p in _pl:
+        if p.get('route_geometry'):
+            continue
+        srcs = [q for q in _pl if q['id'] != p['id'] and q.get('route_geometry') and _at(p, q)]
+        used = any(a.get('place_id') == p['id'] for d in b['days'] for a in d.get('assignments', []))
+        if srcs and used:
+            names = '; '.join(f"'{q['name']}' (#{q['id']})" for q in srcs)
+            print(f"  ⚠ track: '{p['name']}' has no line of its own; {names} at the same pin {'has' if len(srcs) == 1 else 'have'} one"
+                  f"{' (used for its drives while it is the only one)' if len(srcs) == 1 else ' (two lines at one pin: drives run via the pin, marked est.)'}:"
+                  f" rmp track TRIP '{p['name']}' --from-venue {srcs[0]['id']} --remove-source")
     # ⚙ rows fill proposed and the chief deleted: fill doesn't add them again (field test 5, B5).
     mem_title = fill_memory_title()
     mem = memory_note(unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or [], mem_title)
@@ -2397,9 +2426,10 @@ def cmd_check(api: Api, args) -> None:
     elif rep[1] == ['none']:
         print(f"  last fill reported (since {rep[0]}): no drive leg too tight")
     else:
-        print(f"  last fill reported (since {rep[0]}): {sum(1 for ln in rep[1] if not ln.startswith('('))} drive leg(s) too tight")
+        _tight = [ln for ln in rep[1] if not ln.startswith(('(', 'CHECK: '))]
+        print(f"  last fill reported (since {rep[0]}): {len(_tight)} drive leg(s) too tight" + ('' if _tight else '; see CHECK below'))
         for ln in rep[1]:
-            print(f"    {ln}" if ln.startswith('(') else f"    TOO TIGHT: {ln}")
+            print(f"    {ln}" if ln.startswith(('(', 'CHECK: ')) else f"    TOO TIGHT: {ln}")
     for d in legacy:
         print(f"  DAY NOTE: {d['date']} has a day note the app can't edit (rmp check --fix moves it into a row)")
     for did, n, text, ids in tags:
