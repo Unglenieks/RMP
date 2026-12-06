@@ -29,3 +29,6 @@ export function rmpBookingKey(raw: string | null | undefined, minutes: number | 
   if (own && day) return own > day ? minutes + 1440 : minutes < 240 ? minutes - 1440 : minutes
   return rallyMinutes(minutes)
 }
+
+/** Under a booking's location (field test 5, B2): a flight entered as "Other" is read in each end's written zone. */
+export const RMP_BOOKING_ZONE_HINT = 'A flight or a trip between time zones: write each end\'s zone, e.g. "MQT (Eastern) → MSP (Central)". The calendar reads the start in the first zone and the end in the second.'

@@ -86,7 +86,9 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
       // Only between rows of the same people (or with nobody on them): the drivers leaving HQ and the chief's row at
       // the Manoir are not one drive (Panel FT3 R2, Opus R2-3).
       const wx = (x.a.participants || []).map((p: Any) => p.user_id), wy = new Set((y.a.participants || []).map((p: Any) => p.user_id))
-      if (wx.length && wy.size && !wx.some((u: number) => wy.has(u))) continue
+      // Marked NaN, so the chip says so instead of showing a drive nobody makes (field test 5, B8: "31 h 50 min ·
+      // 1743.9 mi" between the flyers' airport row and the tow crew's Boise row).
+      if (wx.length && wy.size && !wx.some((u: number) => wy.has(u))) { out.set(x.a.id, NaN); continue }
       const from = rally(x.e != null && rally(x.e) >= rally(x.t) ? x.e : x.t)
       // Real minutes, not wall clocks: 08:00 Chicago to 09:20 Detroit is 20 minutes (Panel FT3 R1, Sol). Each end
       // on its venue's own clock for that date; unknown zones count as the same.
@@ -157,6 +159,10 @@ const hm = (sec: number) => { const m = Math.round(sec / 60); return m >= 60 ? `
 /** A drive leg out of a stop left while towing: the time ×1.25, marked "towing". With the minutes the plan leaves
  *  for the leg, a drive that doesn't fit says so ("⚠ 40 min short"). Other legs unchanged. */
 export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackMin?: number): RouteSegment {
+  if (seg && slackMin != null && Number.isNaN(slackMin)) {
+    // Two groups' rows next to each other: not a drive anyone makes (field test 5, B8). The phone hides a leg under 50 m.
+    return { ...seg, distance: 0, durationText: '', drivingText: '', distanceText: '', noteText: 'another group: not one drive' }
+  }
   if (!seg || seg.mode === 'walking' || !(seg.duration > 0)) return seg
   const sec = seg.duration * (towing ? RMP_TOW_FACTOR : 1)
   const notes = [seg.noteText, towing ? 'towing' : null]

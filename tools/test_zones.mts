@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { zonesFromText, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -25,6 +25,25 @@ assert.deepEqual(z, [ET, ET, CT, CT])
 // A note's own written zone wins; an untimed place-less row has none.
 z = rmpRowZones([place(8 * 60, 'HQ', CT), note(9 * 60, 'Call home 09:00 ET'), note(null, 'Bring the jugs')])
 assert.deepEqual(z, [CT, ET, null])
+
+// Field test 5, B1: two groups in two states. The Marquette crew's 03:50 (+1) wake-up is where THEY are (their 16:30
+// shop row), not at the Boise crew's 17:30 shop; a row for everyone still reads the latest place; a person with no
+// place row of their own reads anyone's.
+const MT = 'America/Boise'
+const pw = (minutes: number, text: string, zone: string, who: number[]): RmpZoneRow => ({ ...place(minutes, text, zone), who })
+const nw = (minutes: number, text: string, who: number[]): RmpZoneRow => ({ ...note(minutes, text), who })
+z = rmpRowZones([pw(16 * 60 + 30, 'RRC shop', ET, [7, 9]), pw(17 * 60 + 30, 'Client shop', MT, [11, 12]),
+  nw(1440 + 230, 'Wake up', [7, 9]), nw(20 * 60, 'Call', [7, 9, 11, 12]), nw(20 * 60, 'Call', []), nw(20 * 60, 'Phone in', [10])])
+assert.deepEqual(z, [ET, MT, ET, MT, MT, MT], 'a place-less row is where its own people are')
+// A place row with nobody on it is everyone's.
+z = rmpRowZones([pw(8 * 60, 'Shop', ET, [7]), pw(9 * 60, 'Airport', CT, []), nw(10 * 60, 'Coffee', [7])])
+assert.deepEqual(z, [ET, CT, CT], 'a row for nobody in particular anchors everyone')
+
+// Field test 5, B2: a flight entered as "Other" writes its zones in the location; a name counts in brackets only.
+assert.deepEqual(zonesFromText('Marquette Sawyer (MQT, Eastern) → Minneapolis–St Paul (MSP, Central)'), [ET, CT])
+assert.deepEqual(zonesFromText('MSP (Central) → Portland (PDX, Pacific)'), [CT, 'America/Los_Angeles'])
+assert.deepEqual(zonesFromText('Lunch at Central Park (east gate)'), [])
+assert.deepEqual(zonesFromText('Meet at the Eastern Market'), [])
 
 // A row that writes its daylight/standard abbreviation is an exact instant (the second 01:30 on fall-back night).
 assert.equal(rmpExplicitOffset('Leave for Shop 01:30 (CST)'), -360)
@@ -81,4 +100,5 @@ const feed = readdirSync(dir).filter(f => f.endsWith('.patch')).map(f => readFil
 assert.match(feed, /^\+.*rmpRowZones\(zoneRows\)/m, 'the calendar feed uses rmpRowZones')
 assert.match(feed, /^\+.*rmpExplicitOffsets\(text\)/m, 'the calendar feed exports a written offset as UTC')
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
+assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
 console.log('zones: all checks passed')

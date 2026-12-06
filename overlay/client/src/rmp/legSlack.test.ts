@@ -31,7 +31,13 @@ describe('RMP leg slack between different people', () => {
     const p = { id: 4, lat: 47.6, lng: -70.1 }
     const slack = rmpLegSlack([{ id: 12, date: '2026-10-30' }], { '12': [
       { ...a(7, '19:15', p, 0), participants: [{ user_id: 2 }] }, { ...a(8, '19:30', p, 1), participants: [{ user_id: 1 }] }] })
-    expect(slack.has(7)).toBe(false)
+    // Marked as not one drive (field test 5, B8), never as slack.
+    expect(Number.isNaN(slack.get(7))).toBe(true)
+  })
+  it('shows no drive between two groups\' rows', async () => {
+    const { rmpTowSeg } = await import('./tow')
+    const seg = rmpTowSeg({ duration: 114600, distance: 2806000, durationText: '31 h 50 min', drivingText: '31 h 50 min', distanceText: '1743.9 mi' } as never, false, NaN)
+    expect([seg.durationText, seg.distanceText, seg.distance, seg.noteText]).toEqual(['', '', 0, 'another group: not one drive'])
   })
 })
 

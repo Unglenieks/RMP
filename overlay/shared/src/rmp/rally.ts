@@ -47,12 +47,14 @@ export function rallyClock(time: string | null | undefined): number | null {
 // An abbreviation counts only in brackets or right after a clock ("(CT)", "08:30 CT"): bare "MT tires",
 // BC's "PST" sales tax or "ET Motorsport" are not zones. The names ("Central time") count anywhere.
 const abbr = (codes: string) => new RegExp(`\\((?:${codes})\\)|\\d{1,2}:\\d{2}\\s*(?:${codes})\\b`)
+// A zone name counts in brackets, alone or last after a comma ("(Central)", "(MSP, Central)"; field test 5, B2), never as
+// a bare word ("Central Park").
 const ZONE_TAGS: [RegExp, RegExp, string][] = [
-  [abbr('ET|EST|EDT'), /\beastern time\b|\(eastern\)/i, 'America/New_York'],
-  [abbr('CT|CST|CDT'), /\bcentral time\b|\(central\)/i, 'America/Chicago'],
-  [abbr('MT|MST|MDT'), /\bmountain time\b|\(mountain\)/i, 'America/Denver'],
-  [abbr('PT|PST|PDT'), /\bpacific time\b|\(pacific\)/i, 'America/Los_Angeles'],
-  [abbr('AKT|AKST|AKDT'), /\balaska time\b|\(alaska\)/i, 'America/Anchorage'],
+  [abbr('ET|EST|EDT'), /\beastern time\b|\((?:[^()]*,\s*)?eastern\)/i, 'America/New_York'],
+  [abbr('CT|CST|CDT'), /\bcentral time\b|\((?:[^()]*,\s*)?central\)/i, 'America/Chicago'],
+  [abbr('MT|MST|MDT'), /\bmountain time\b|\((?:[^()]*,\s*)?mountain\)/i, 'America/Denver'],
+  [abbr('PT|PST|PDT'), /\bpacific time\b|\((?:[^()]*,\s*)?pacific\)/i, 'America/Los_Angeles'],
+  [abbr('AKT|AKST|AKDT'), /\balaska time\b|\((?:[^()]*,\s*)?alaska\)/i, 'America/Anchorage'],
 ];
 
 export function zoneFromText(text: string | null | undefined): string | null {
@@ -89,18 +91,28 @@ export function zonesFromText(text: string | null | undefined): string[] {
 
 /** One row of a day for zone purposes: its rally minutes, its text, and the zone of its place by
  *  coordinates (null for a row without a place). */
-export interface RmpZoneRow { minutes: number | null; text: string; placeZone: string | null; hasPlace: boolean }
+export interface RmpZoneRow { minutes: number | null; text: string; placeZone: string | null; hasPlace: boolean; who?: number[] }
 
 /**
  * The zone every row of a day is shown in, by one rule the printout and the calendar feed both call
  * (Panel FT2 R5, Sol and Astra: they fed zoneAtTime different inputs and printed an hour apart):
  * a zone written in the row wins; else a place row is in its place's zone; else a place-less row is
- * where the crew is, taken from the place rows' own zones by coordinates. A zone written on a place
+ * where its people are (their own place rows; anyone's when it names nobody), taken from the place rows' own zones
+ * by coordinates. A zone written on a place
  * row covers that row only: it never leaks into the rows after it. An untimed place-less row has no zone.
  */
 export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
-  const anchors: [number, string | null][] = rows.filter(r => r.hasPlace && r.minutes != null).map(r => [r.minutes as number, r.placeZone])
-  return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, anchors)))
+  const places = rows.filter(r => r.hasPlace && r.minutes != null)
+  const anchorsOf = (list: RmpZoneRow[]): [number, string | null][] => list.map(r => [r.minutes as number, r.placeZone])
+  const all = anchorsOf(places)
+  // A row for some people is where THOSE people are: their own place rows (and rows for everyone), not another group's
+  // row in another state (field test 5, B1: the Marquette crew's wake-up took the Boise crew's zone, 2 h late).
+  const mine = (who: number[] | undefined): [number, string | null][] => {
+    if (!who?.length) return all
+    const own = places.filter(p => !p.who?.length || p.who.some(u => who.includes(u)))
+    return own.some(p => p.who?.length) ? anchorsOf(own) : all
+  }
+  return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, mine(r.who))))
 }
 
 /** The fixed UTC offset (minutes) a row names when it writes a daylight or standard abbreviation itself ("01:30 (CST)"

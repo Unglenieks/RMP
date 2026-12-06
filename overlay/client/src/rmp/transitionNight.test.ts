@@ -137,3 +137,23 @@ describe('on-screen occurrence tags', () => {
     expect([rmpOcc('n', 4), rmpOcc('n', 3)]).toEqual(['', ''])
   })
 })
+
+// Field test 5, B1/B9: crew in Marquette, client in Boise on the same day. Each row on screen says its zone, and a
+// place-less row is where its own people are.
+describe('zone tags on a day spanning zones', () => {
+  it('tags every timed row with its zone; a single-zone day tags nothing', async () => {
+    const { rmpOcc } = await import('./occurrence')
+    const D2 = 4105
+    useTripStore.setState({ days: [{ id: D2, date: '2026-11-05' }] } as never)
+    const MQT = { lat: 46.35, lng: -87.4 }, BOI = { lat: 43.6, lng: -116.2 }
+    const assignments = [
+      { id: 61, order_index: 0, participants: [{ user_id: 7 }, { user_id: 9 }], place: { id: 161, name: 'RRC shop', place_time: '16:30', ...MQT } },
+      { id: 62, order_index: 1, participants: [{ user_id: 11 }], place: { id: 162, name: 'Client shop', place_time: '17:30', ...BOI } },
+    ]
+    const notes = [{ id: 63, sort_order: 0, time: '03:50', text: 'Wake up', rmp_people: '[7,9]' }]
+    getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D2 })
+    expect([rmpOcc('a', 61), rmpOcc('a', 62), rmpOcc('n', 63)]).toEqual([' ET', ' MT', ' ET'])
+    getMergedItems({ dayAssignments: [assignments[0]], dayNotes: notes, dayTransports: [], dayId: D2 })
+    expect([rmpOcc('a', 61), rmpOcc('n', 63)]).toEqual(['', ''])
+  })
+})

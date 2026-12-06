@@ -175,7 +175,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(dayZone, day.date)
   // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts), before sorting:
   // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
-  const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where })))
+  const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where, who: r.whoIds })))
   rows.forEach((r, i) => { r.zone = zones[i] })
   const key = (r: Row) => (r.time == null ? -1 : both
     ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, r.zone ?? dayZone, day.date)

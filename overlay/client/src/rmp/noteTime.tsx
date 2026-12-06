@@ -81,7 +81,7 @@ export function RmpNoteTimeField({ value, onChange, inputClassName, label, onVal
           style={{ width: 110, flex: 'none', ...(bad ? { borderColor: 'var(--color-danger, #dc2626)' } : {}) }}
         />
         <span className="text-[11px] text-content-faint">
-          {bad ? '24 h clock, e.g. 07:30 or 2215' : isAfterMidnight(clock) ? 'After midnight: listed at the end of the day, +1' : '24 h, empty for no time'}
+          {bad ? '24 h clock, e.g. 07:30 or 2215' : isAfterMidnight(clock) ? 'After midnight: the night after this day (+1), listed last. For early this morning, put it on the day before.' : '24 h, empty for no time'}
         </span>
       </div>
     </div>

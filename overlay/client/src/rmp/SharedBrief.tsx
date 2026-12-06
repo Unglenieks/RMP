@@ -10,6 +10,27 @@ type Note = { title: string; content: string }
 
 const pick = (notes: Note[], re: RegExp) => notes.find(n => re.test(n.title))
 
+// A phone number in a contact line: "(906) 555-0147", "906-555-0147", "+1 906 555 0147", "+44 20 7946 0958". Never a
+// booking code ("BW-88347216", a bare "1384529760") or a number on a code/confirmation line (field test 5, B10: the
+// "(" was dropped and codes became phone links).
+const PHONE = /(?<![\w-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s.-]\d{2,4}){1,4}|\(\d{3}\)\s?\d{3}[\s.-]\d{4}|\d{3}[\s.-]\d{3}[\s.-]\d{4})(?![\w-])/g
+const CODE_LINE = /\b(code|conf(irmation)?|booking|reservation|ref(erence)?|account|policy|#)\b/i
+
+/** A contact line's detail as text and phone-number parts. */
+export function rmpPhoneParts(role: string, detail: string): { text: string; tel?: string }[] {
+  if (CODE_LINE.test(role)) return [{ text: detail }]
+  const out: { text: string; tel?: string }[] = []
+  let at = 0
+  for (const m of detail.matchAll(PHONE)) {
+    const i = m.index ?? 0
+    if (i > at) out.push({ text: detail.slice(at, i) })
+    out.push({ text: m[0], tel: m[0].replace(/[^\d+]/g, '') })
+    at = i + m[0].length
+  }
+  if (at < detail.length) out.push({ text: detail.slice(at) })
+  return out
+}
+
 function ContactLines({ content }: { content: string }) {
   const lines = content.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
   return (
@@ -17,12 +38,11 @@ function ContactLines({ content }: { content: string }) {
       {lines.map((l, i) => {
         const [role, ...rest] = l.split(':')
         const detail = rest.join(':').trim()
-        const tel = /(\+?\d[\d\s().-]{6,}\d)/.exec(detail)?.[1]
         return (
           <li key={i} className="border-b border-edge-faint py-1.5 text-[13px]">
-            {detail ? <><b>{role.trim()}</b>: {tel
-              ? <>{detail.slice(0, detail.indexOf(tel))}<a className="underline" href={`tel:${tel.replace(/[^\d+]/g, '')}`}>{tel}</a>{detail.slice(detail.indexOf(tel) + tel.length)}</>
-              : detail}</> : l}
+            {detail ? <><b>{role.trim()}</b>: {rmpPhoneParts(role, detail).map((p, k) => (p.tel
+              ? <a key={k} className="underline" href={`tel:${p.tel}`}>{p.text}</a>
+              : <span key={k}>{p.text}</span>))}</> : l}
           </li>
         )
       })}

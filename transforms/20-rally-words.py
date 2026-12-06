@@ -152,7 +152,7 @@ replace(EN + 'settings.ts', [
 # The share link's Chat (hidden in RMP) carries the crew brief instead (rmp/SharedBrief.tsx).
 replace(EN + 'share.ts', [
     ("'share.permPacking': 'Packing'", "'share.permPacking': 'Trailer load'"),
-    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people)'"),
+    ("'share.permCollab': 'Chat'", "'share.permCollab': 'Crew brief (contacts, fuel, people; its Add to calendar appears once the calendar link is on under Plan → Export)'"),  # field test 5, F3
 ])
 replace(EN + 'shared.ts', [
     ("'shared.tabPacking': 'Packing'", "'shared.tabPacking': 'Trailer'"),
@@ -269,4 +269,12 @@ replace(EN + 'dayplan.ts', [("'dayplan.kmlPlaces': 'Places for Google My Maps'",
 # Phone numbers: RRC works in North America.
 for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/src/components/Planner/PlaceContactFields.tsx'):
     replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])
+# Field test 5 (S15): the last tourist words a crew chief meets.
+replace(EN + 'trip.ts', [("'trip.toast.reservationAdded': 'Reservation added'", "'trip.toast.reservationAdded': 'Booking added'")])
+replace(EN + 'todo.ts', [("'todo.empty': 'No tasks yet. Add a task to get started!'", "'todo.empty': 'No checks yet. Add one to get started.'")])
+replace(EN + 'dashboard.ts', [("'dashboard.title': 'My Trips'", "'dashboard.title': 'My plans'")])
+replace(EN + 'nav.ts', [("'nav.myTrips': 'My Trips'", "'nav.myTrips': 'My plans'")])
+replace(EN + 'notif.ts', [("'notif.trip_invite.title': 'Trip Invitation'", "'notif.trip_invite.title': 'Plan invitation'")])
+replace(EN + 'settings.ts', [("RMP opens straight in the trip running today, or the next one coming up. That is the same trip the dashboard features.",
+                              "RMP opens straight in the plan running today, or the next one coming up: the same plan the dashboard features.")])
 print(f'rally words: {count} strings')
