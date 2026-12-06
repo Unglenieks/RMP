@@ -107,8 +107,52 @@ export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
  *  is -360, "(CDT)" -300); null for a generic "CT" or none. On the night the clocks go back such a row means one of
  *  the two 01:30s, and the calendar exports exactly that instant (Panel FT3 R5, Sol). */
 export function rmpExplicitOffset(text: string | null | undefined): number | null {
-  const m = /\((EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\b/.exec(String(text || ''))
-  if (!m) return null
+  return rmpExplicitOffsets(text)[0] ?? null
+}
+
+/** Every offset a row writes, in order: "01:30 (CDT) to 02:30 (CST)" is [-300, -360]; the start takes the first, the
+ *  end the last (Panel FT3 R6, Astra: a watch across the change ended an hour early). */
+export function rmpExplicitOffsets(text: string | null | undefined): number[] {
   const hours: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8 }
-  return hours[m[1] || m[2]] * 60
+  const re = /\((EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\b/g
+  return [...String(text || '').matchAll(re)].map(m => hours[m[1] || m[2]] * 60)
+}
+
+/** On the night the clocks go back, a day whose rows name both the daylight and the standard abbreviation ("01:50
+ *  (CDT) radio check", "01:10 (CST) release") orders them by the instant: a daylight row counts an hour earlier
+ *  (Panel FT3 R6, Sol). Only on such a day: a summer "(CDT)" row elsewhere sorts by its clock as before. */
+export function rmpFallBackShift(text: string | null | undefined, dayHasBoth: boolean): number {
+  if (!dayHasBoth) return 0
+  return /\((EDT|CDT|MDT|PDT|AKDT)\)|\d{1,2}:\d{2}\s*(EDT|CDT|MDT|PDT|AKDT)\b/.test(String(text || '')) ? -60 : 0
+}
+export function rmpDayHasBothTags(texts: (string | null | undefined)[]): boolean {
+  const all = texts.join(' ')
+  return /\b(EDT|CDT|MDT|PDT|AKDT)\b/.test(all) && /\b(EST|CST|MST|PST|AKST)\b/.test(all)
+}
+
+/** The UTC offsets (minutes) a wall clock can mean in a zone on a date: two on the night the clocks go back (01:30 in
+ *  Toronto on 1 Nov 2026 is -240 or -300), one otherwise. */
+export function rmpWallOffsets(zone: string, date: string, hhmm: string): number[] {
+  const off = (ms: number) => {
+    try {
+      const n = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' }).formatToParts(new Date(ms)).find(x => x.type === 'timeZoneName')?.value || ''
+      const m = /GMT([+-])(\d{1,2})(?::(\d{2}))?/.exec(n)
+      return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] || 0)) : 0
+    } catch { return 0 }
+  }
+  const [h, mi] = hhmm.split(':').map(Number)
+  const wall = Date.parse(`${date}T00:00:00Z`) + (h * 60 + mi) * 60000
+  if (Number.isNaN(wall)) return []
+  // Offsets in force within half a day either side: the wall clock is read as UTC here, up to 14 h off the instant.
+  const cands = new Set([-14, -7, 0, 7, 14].map(h => off(wall + h * 3600000)))
+  return [...cands].filter(o => off(wall - o * 60000) === o)
+}
+
+/** The written offset to export a row at, or null for the usual TZID export: only when the row's own clock happens
+ *  twice that night in its zone and the abbreviation names one of the two (Panel FT3 R6, Opus R6-1: "Call 09:00 EST"
+ *  in October means Eastern, not UTC-5). */
+export function rmpWrittenOffsetToUse(written: number | null | undefined, zone: string | null | undefined, date: string, hhmm: string): number | null {
+  if (written == null || !zone) return null
+  const offs = rmpWallOffsets(zone, date, hhmm)
+  return offs.length > 1 && offs.includes(written) ? written : null
 }

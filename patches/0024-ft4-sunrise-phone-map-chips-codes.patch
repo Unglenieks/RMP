@@ -143,24 +143,30 @@ index 02287f6..e32f03a 100644
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..19ffd49 100644
+index 33d6b74..28b59f2 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,5 @@
- import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
+-import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
++import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpFallBackShift } from '@trek/shared'
 +import { rmpBookingKey } from '../rmp/bookingClock' // RMP
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -396,7 +397,10 @@ export function chronoKeyOf(
+@@ -396,7 +397,15 @@ export function chronoKeyOf(
      return parseTimeToMinutes(getDisplayTime(it.data, dayId))
    }
    const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
 -  return it => (zoned.has(it) ? (zoned.get(it) as number) : rallyMinutes(clockOf(it))) // RMP: rally day
-+  // RMP: rally day; a booking by its own date (rmp/bookingClock).
++  // RMP: rally day; a booking by its own date (rmp/bookingClock); on the fall-back night, rows that name CDT and CST
++  // by the instant (rmpFallBackShift).
++  const textOf = (it: MergedItem): string => it.type === 'place' ? String(it.data?.notes ?? '')
++    : it.type === 'note' ? `${it.data?.text ?? ''} ${it.data?.time ?? ''}` : String(it.data?.title ?? '')
++  const both = rmpDayHasBothTags(items.map(textOf))
++  const shift = (it: MergedItem, k: number | null) => (k == null ? k : k + rmpFallBackShift(textOf(it), both))
 +  return it => (zoned.has(it) ? (zoned.get(it) as number)
-+    : it.type !== 'place' && it.type !== 'note' ? rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId)
-+    : rallyMinutes(clockOf(it)))
++    : it.type !== 'place' && it.type !== 'note' ? shift(it, rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId))
++    : shift(it, rallyMinutes(clockOf(it))))
  }
  
  /**

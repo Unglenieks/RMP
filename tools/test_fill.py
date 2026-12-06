@@ -43,10 +43,17 @@ class Fake:
             return
         day_id = int(path.split('/days/')[1].split('/')[0]) if '/days/' in path else None
         day = next(d for d in self.b['days'] if d['id'] == day_id)
+        self.writes = getattr(self, 'writes', 0) + 1
         if method == 'POST':
             self.next_id += 1
-            day.setdefault('notes_items', []).append({'id': self.next_id, 'text': body['text'], 'time': body['time']})
+            day.setdefault('notes_items', []).append({'id': self.next_id, 'text': body['text'], 'time': body['time'],
+                                                      **({'rmp_people': json.dumps(body['rmp_people'])} if body.get('rmp_people') else {})})
             self.added.append(body)
+        if method == 'PUT' and '/notes/' in path:
+            nid = int(path.rsplit('/', 1)[1])
+            for n in day.get('notes_items', []):
+                if n['id'] == nid:
+                    n.update({k: (json.dumps(v) if k == 'rmp_people' else v) for k, v in body.items()})
         if method == 'DELETE':
             nid = int(path.rsplit('/', 1)[1])
             day['notes_items'] = [n for n in day['notes_items'] if n['id'] != nid]
@@ -403,7 +410,8 @@ for phrase in ['Hitch the trailer, crew departs towing', 'Hitch trailer in the h
                'Trailer hooked up, lights checked', 'Drive the truck and trailer to the lodge', 'F-250 and trailer to La Malbaie', 'Go to service with the trailer', 'Arrive with the trailer', '141 on their trailer', 'Couple the trailer', 'Depart Kent with F-250 and trailer', "990 on the Burkes' trailer"]:
     check(f'towing: {phrase}', _state(phrase) is True, phrase)
 for phrase in ['Park the truck and trailer at the hotel', 'Leave the truck and trailer at service; crew walk to HQ',
-               'Leaving the truck and trailer at service', 'Leaves the truck and trailer at the hotel']:
+               'Leaving the truck and trailer at service', 'Leaves the truck and trailer at the hotel',
+               '141 leaves HQ for the ceremonial start', 'Drive the rally car to parc ferme']:
     check(f'parked: {phrase}', _state(phrase) is False, phrase)
 for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventory printed', 'Border: trailer inventory (2 copies)',
                'Wash the truck and trailer', 'Border: truck and trailer papers ready', 'Brakes and trailer tyres checked',
@@ -672,11 +680,9 @@ _g = copy.deepcopy(_plan)
 api = Fake(_g)
 with contextlib.redirect_stdout(io.StringIO()):
     rmp.cmd_fill(api, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
-_date = {d['id']: d['date'] for d in _g['days']}
-_rows = sorted((_date[next(d['id'] for d in _g['days'] if any(n is x for n in d.get('notes_items', [])))], x['time'], x['text'])
-               for d in _g['days'] for x in d.get('notes_items', []) if str(x.get('text', '')).startswith(AUTO))
-_people = {(b_['time'], b_['text']): b_.get('rmp_people') for b_ in api.added}
-_golden = [[d, t, x, _people.get((t, x))] for d, t, x in _rows]
+# Each row's people read from its own day's saved note (Panel FT3 R6, Sol: not matched by time and text across days).
+_golden = sorted([d['date'], x['time'], x['text'], sorted(rmp.note_people(x)) or None]
+                 for d in _g['days'] for x in d.get('notes_items', []) if str(x.get('text', '')).startswith(AUTO))
 _gf = _fx / 'charlevoix-car141.golden.json'
 if _os.environ.get('RMP_GOLDEN_WRITE'):
     _gf.write_text(json.dumps(_golden, ensure_ascii=False, indent=0) + '\n')
@@ -690,7 +696,26 @@ check('golden: no ⚙ meal for the drivers on the rally Saturday', not _sat, _sa
 api2 = Fake(_g)
 with contextlib.redirect_stdout(io.StringIO()):
     rmp.cmd_fill(api2, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
-check('golden: a second fill changes nothing', not api2.added, api2.added[:3])
+check('golden: a second fill writes nothing (no POST, PUT or DELETE)', getattr(api2, 'writes', 0) == 0, (getattr(api2, 'writes', 0), api2.added[:3]))
+
+# A stop written as "08:00 (CST)" is exported in UTC; fill still knows it is Central (Panel FT3 R6, Astra).
+_x, _y = stop('08:00', lodge, 'Leave the lodge 08:00 (CST)', who=(2,)), stop('10:00', shop, 'Arrive', who=(2,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     '_ics': f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART:20261101T140000Z\r\nEND:VEVENT\r\n"
+             f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART;TZID=America/Detroit:20261101T100000\r\nEND:VEVENT\r\n",
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-01', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-02', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (5400, 60000)})
+check('a written-offset origin keeps its zone in the drive check', any('leaves 60' in t for t in res.get('too_tight', [])), res.get('too_tight'))
+
+# A note that leaves the drive but not all of the margin says so, not "no longer fits" (Astra R6).
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-30', 'notes_items': [{'id': 997, 'text': 'Radio check', 'time': '12:55', 'rmp_people': '[1]'}],
+               'assignments': [stop('08:00', lodge, 'Lodge', who=(1,)), stop('14:00', shop, 'Shop', who=(1,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-10-31', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (3600, 50000)})
+check('a row within the margin moves the departure and says the margin is short (Astra R6, Sol R6)', any(x['time'] == '12:55' for x in api.added if 'Leave for Shop' in x['text'])
+      and any('leaves 65 min' in t and '5 of the 10 min margin' in t for t in res.get('too_tight', [])), (api.added, res.get('too_tight')))
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

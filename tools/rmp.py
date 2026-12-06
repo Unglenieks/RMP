@@ -388,6 +388,22 @@ def stop_zones(api, tid) -> dict[int, str]:
     return out
 
 
+_ABBR = {'EST': -5, 'EDT': -4, 'CST': -6, 'CDT': -5, 'MST': -7, 'MDT': -6, 'PST': -8, 'PDT': -7, 'AKST': -9, 'AKDT': -8}
+
+
+def explicit_offsets(text: str | None) -> list[int]:
+    """The fixed offsets (minutes) a row writes itself ("01:30 (CDT) to 02:30 (CST)": [-300, -360]); the app's
+    rmpExplicitOffsets does the same, and the calendar exports such a row in UTC."""
+    found = re.findall(r'\((EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\b', str(text or ''))
+    return [_ABBR[a or b] * 60 for a, b in found]
+
+
+def fixed_zone(offset_min: int) -> str:
+    """An IANA fixed-offset zone for an offset ("Etc/GMT+6" is UTC-6)."""
+    h = -offset_min // 60
+    return f"Etc/GMT{'+' if h >= 0 else '-'}{abs(h)}"
+
+
 def zone_offset(zone: str | None, date: str | None, minute: int = 720) -> int:
     """Minutes from UTC of a zone at a rally-day clock (minutes; 1440+ is after midnight, on the next civil date), so
     a night across a clock change counts its real length (Panel FT3 R2, Astra). 0 when unknown."""
@@ -1017,6 +1033,13 @@ def cmd_fill(api: Api, args) -> None:
     _txt = lambda rx: next((str(n.get('content') or '') for n in _notes if re.match(rx, str(n.get('title') or ''), re.I)), '')
     metric_plan = plan_metric(_txt(r'car\b'), _txt(r'fuel\b'))
     zones = stop_zones(api, tid)
+    # A stop that writes its own offset ("08:00 (CST)") is exported in UTC, without a TZID: its zone is that fixed
+    # offset, not the other end's (Panel FT3 R6, Astra).
+    for d_ in days:
+        for a_ in d_.get('assignments', []):
+            offs_ = explicit_offsets(a_.get('notes'))
+            if offs_ and a_['id'] not in zones:  # exported in UTC (the repeated hour): no TZID to read
+                zones[a_['id']] = fixed_zone(offs_[0])
     # Minutes to add to a wall-clock difference from x to y for the real time between them (zone change that day).
     def depart_clock(x, y, date, total):
         zx, zy = zones.get(x.get('id')), zones.get(y.get('id'))
@@ -1073,6 +1096,9 @@ def cmd_fill(api: Api, args) -> None:
             w = max(0, first['t'] - rules['wake']['minutes_before_first'])
             wake_at[d['id']] = w
             plan[d['id']].append((w, rules['wake']['text']))
+            sets_ = {frozenset(r['who']) for r in rs if r['who']}
+            if len(sets_) == 1:  # everyone on the day's rows is the same group: wake is theirs (Panel FT3 R6, Sol)
+                who_of[(d['id'], rules['wake']['text'])] = set(next(iter(sets_)))
         span = (rally(rs[0]['t']), rally(rs[-1]['t']))
         gap = rules.get('meal_gap', {'before': 20, 'after': 40, 'step': 15})
         # Each row is busy from its start to its end (a recce window 10:00-14:00 is busy all along).
@@ -1110,6 +1136,7 @@ def cmd_fill(api: Api, args) -> None:
             p_ = r.get('place') or {}
             cat = str(p_.get('category_name') or (p_.get('category') or {}).get('name') or '').lower()
             return cat in _comp_cats or bool(_comp_text.search(r['text']))
+        comp_spans: list = []
         # Per person, through that person's own next row: after a shared SS1 the crew may split (Panel FT3 R5, Astra).
         for k_, r1 in enumerate(rs):
             if not _competitive(r1):
@@ -1120,6 +1147,7 @@ def cmd_fill(api: Api, args) -> None:
                 # rows carry TC codes: they eat between those (Panel FT3 R5, Opus R5-4).
                 if r2 is not None and _competitive(r2) and (_on_card(r1) or _on_card(r2)):
                     busy.append((rally(r1['t']), rally(r2['t']), {person}))
+                    comp_spans.append(busy[-1])
 
         def free(t: int, who: set | None = None) -> bool:
             return not any(t - gap['before'] <= e and s <= t + gap['after'] and (not who or not w or (w & who))
@@ -1164,7 +1192,10 @@ def cmd_fill(api: Api, args) -> None:
                 # Breakfast after the wake-up but before the day's first departure, never after it.
                 add_meal(max(rally(wake_at[d['id']]), first_dep - 30) % 1440, meal['text'])
                 continue
-            if at is not None and any(s0 < rally(at) < e0 for s0, e0 in team_drives):
+            # Not "on the road" while anyone on that drive is between two of their time-card rows (Panel FT3 R6, Sol).
+            on_card_now = at is not None and any(s0 <= rally(at) <= e0 for s0, e0, w in busy if w and len(w) == 1 and next(iter(w)) in team
+                                                 and (s0, e0, w) in comp_spans)
+            if at is not None and not on_card_now and any(s0 < rally(at) < e0 for s0, e0 in team_drives):
                 add_meal(at, meal.get('on_road_text', meal['text'] + ' on the road'))
                 continue
             if at is not None:
@@ -1275,7 +1306,18 @@ def cmd_fill(api: Api, args) -> None:
                 if stated:
                     # The plan already states a departure for this leg: no ⚙ row, but the drive must still fit between
                     # that departure and the arrival (Panel FT3 R1, Astra: "Depart 17:00", arrive 17:30, 90 min drive).
-                    room = rally(y['t']) - rally(stated[-1]['t']) + zshift(x, y, d.get('date'), rally(stated[-1]['t']), rally(y['t']))
+                    st_offs = explicit_offsets(stated[-1]['text'])
+                    zst = zones.get(x.get('id')) or zones.get(y.get('id'))
+                    tst = rally(stated[-1]['t'])
+                    valid_ = [o for o in {zone_offset(zst, d.get('date'), tst - 180), zone_offset(zst, d.get('date'), tst + 180)}
+                              if utc_offset_at(zst, d.get('date'), tst - o) == o]
+                    # Only in the repeated hour does the abbreviation pick the instant (Panel FT3 R6, Opus R6-1).
+                    if st_offs and len(valid_) > 1 and st_offs[0] in valid_:
+                        # A departure written with its abbreviation ("01:30 (CST)") is that instant (Panel FT3 R6, Sol).
+                        zy_ = zones.get(y.get('id')) or zones.get(x.get('id'))
+                        room = (rally(y['t']) - zone_offset(zy_, d.get('date'), rally(y['t']))) - (rally(stated[-1]['t']) - st_offs[0])
+                    else:
+                        room = rally(y['t']) - rally(stated[-1]['t']) + zshift(x, y, d.get('date'), rally(stated[-1]['t']), rally(y['t']))
                     if minutes > room:
                         tight.append(f"{d.get('date')} {hhmm(stated[-1]['t'])} {stated[-1]['text'][:40]!r} → {hhmm(y['t'])} "
                                      f"{y['place'].get('name', '')}: the drive takes {minutes} min{' towing' if factor != 1.0 else ''}, "
@@ -1307,20 +1349,27 @@ def cmd_fill(api: Api, args) -> None:
                 adjusted = False
                 # Only a note that still leaves time to drive moves the departure; a note on the road (lunch at
                 # Pembroke on the way to Kanata) doesn't (Panel FT3 R5, Opus R5-1).
-                on_time = [t_ for t_ in own_notes if t_ <= latest]
+                # The margin can be used up: a crew row up to the hard deadline (latest + margin) still moves the
+                # departure; the final check below says how much margin is left (Panel FT3 R6, Sol).
+                deadline = latest + rules['drive_legs']['buffer_minutes']
+                on_time = [t_ for t_ in own_notes if t_ <= deadline]
                 if on_time and leave < max(on_time):
                     leave = max(on_time)
                     adjusted = True
-                late = [t_ for t_ in own_notes if t_ > latest]
+                late = [t_ for t_ in own_notes if t_ > deadline]
                 if late:
                     # Said, not acted on: a row after the latest departure is on the road, or the drive doesn't fit
                     # (Panel FT3 R5: Opus's lunch on the way, Astra's radio check at the origin).
+                    av_, _w = leave_check(x, y, d.get('date'), max(late))
+                    what = (f"the {minutes} min drive no longer fits" if av_ is None or av_ < minutes else
+                            f"it leaves {av_} min: the {minutes} min drive fits, without all of the {rules['drive_legs']['buffer_minutes']} min margin")
                     tight.append(f"{d.get('date')} {hhmm(latest)} → {y['place'].get('name', '')}: their row at {hhmm(max(late))} is after the "
-                                 f"latest departure ({hhmm(latest)}); if it is at {x['place'].get('name', '')}, the {minutes} min drive no longer fits")
+                                 f"latest departure ({hhmm(latest)}); if it is at {x['place'].get('name', '')}, {what}")
                 # The crew's last known place was hours ago and they have rows of their own since: where they leave
                 # from isn't known, so the leg is reported, not guessed (Panel FT3 R5, Opus R5-2).
                 last_seen = rally(x['end']) if x.get('end') is not None and rally(x['end']) >= rally(x['t']) else rally(x['t'])
-                if leave - last_seen > 180 and any(last_seen < t_ <= leave for t_ in own_notes):
+                # Same 90 minutes as the leave-at-end rule (Panel FT3 R6, Opus R6-3).
+                if leave - last_seen > 90 and any(last_seen < t_ < leave for t_ in own_notes):
                     tight.append(f"{d.get('date')} {hhmm(leave)} → {y['place'].get('name', '')}: not added; "
                                  f"{x['place'].get('name', '')} at {hhmm(last_seen)} is the last place known for them, and they have other rows since")
                     continue
@@ -1334,6 +1383,10 @@ def cmd_fill(api: Api, args) -> None:
                                      f"{y['place'].get('name', '')}: the drive takes {minutes} min{' towing' if factor != 1.0 else ''}, "
                                      f"leaving at {hhmm(leave)} leaves {avail}")
                         continue
+                    if avail is not None and avail < minutes + rules['drive_legs']['buffer_minutes']:
+                        tight.append(f"{d.get('date')} {hhmm(leave)} → {y['place'].get('name', '')}: leaving after their row at {hhmm(leave)} "
+                                     f"leaves {avail} min: the {minutes} min drive fits, with {avail - minutes} of the "
+                                     f"{rules['drive_legs']['buffer_minutes']} min margin")
                 fmt = rules['drive_legs'].get('text_metric') if metric_plan and rules['drive_legs'].get('text_metric') else rules['drive_legs']['text']
                 text = fmt.format(to=y['place'].get('name', ''), minutes=minutes, miles=f'{leg[1] / 1609.34:.0f}',
                                   km=f'{leg[1] / 1000:.0f}') + (' · towing' if factor != 1.0 else '')
@@ -1366,6 +1419,9 @@ def cmd_fill(api: Api, args) -> None:
             # across a clock change the night is an hour longer or shorter (Panel FT3 R1, Astra).
             text = f"Bed (up at {hhmm(wake_at[days[i + 1]['id']])})"
         plan[d['id']].append((bed_r % 1440, text))
+        sets_ = {frozenset(r['who']) for r in rs if r['who']}
+        if len(sets_) == 1:
+            who_of[(d['id'], text)] = set(next(iter(sets_)))
     if rules['bookings']['enabled']:
         day_by_id = {d['id']: d for d in days}
         stay_people: dict[int, set] = {}

@@ -120,10 +120,24 @@ index c379a4d..6a49f5f 100644
          <MarkerClusterGroup {...CLUSTER_OPTIONS} iconCreateFunction={createClusterIcon}>
            {places.map(p => (
 diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
-index 6e3a1d6..152d902 100644
+index 6e3a1d6..d406011 100644
 --- a/client/src/pages/sharedTrip/SharedPlanView.tsx
 +++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
-@@ -65,7 +65,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -1,4 +1,5 @@
+ import { getMergedItems, getTransportForDay, hidesOnMiddleDay } from '../../utils/dayMerge'
++import { rmpKnowDays } from '../../rmp/bookingClock' // RMP
+ import { isDayInAccommodationRange } from '../../utils/dayOrder'
+ import { SharedDayCard } from './SharedDayCard'
+ import { SharedMap, type MapPlace } from './SharedMap'
+@@ -49,6 +50,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+   // hotel wore badge 1, every real stop read one higher than in the app, and the
+   // line set off from where the day ends. Its pin stays on the day, unnumbered,
+   // the way the planner keeps the hotel on the map.
++  rmpKnowDays(data.days) // RMP: the booking clock needs the days of a signed-out plan
+   const stopsOf = (dayId: number) => (assignments[String(dayId)] || []).filter(a => a.accommodation_id == null)
+   const dayAssignments = selectedDay
+     ? [...(assignments[String(selectedDay)] || [])].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+@@ -65,7 +67,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
    }
    const mapPlaces = selectedDay ? located(dayAssignments) : (data.places || []).filter(p => p?.lat && p?.lng)
    // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
@@ -136,7 +150,7 @@ index 6e3a1d6..152d902 100644
  
    return (
      <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
-@@ -74,6 +78,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -74,6 +80,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
          <SharedMap
            places={mapPlaces}
            line={dayLine}

@@ -14,13 +14,23 @@
 "2026-10-26",
 "19:00",
 "⚙ Check in: Comfort Inn · Kingsway, Sudbury",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-10-27",
 "06:45",
 "⚙ Check out: Comfort Inn · Kingsway, Sudbury",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-10-27",
@@ -37,7 +47,12 @@ null
 "2026-10-27",
 "16:30",
 "⚙ Check in: Brookstreet Hotel · Kanata",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-10-28",
@@ -52,7 +67,12 @@ null
 "2026-10-28",
 "05:15",
 "⚙ Check out: Brookstreet Hotel · Kanata",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-10-28",
@@ -77,13 +97,21 @@ null
 "2026-10-28",
 "16:00",
 "⚙ Check in: Fairmont Le Manoir Richelieu",
-null
+[
+13,
+14
+]
 ],
 [
 "2026-10-28",
 "16:50",
 "⚙ Check in: Domaine Le Riviera",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-10-28",
@@ -157,14 +185,6 @@ null
 ]
 ],
 [
-"2026-10-30",
-"19:11",
-"⚙ Leave for Fairmont Le Manoir Richelieu (9 min, 6 mi) · towing",
-[
-10
-]
-],
-[
 "2026-11-01",
 "18:30",
 "⚙ Dinner",
@@ -177,24 +197,44 @@ null
 "2026-11-01",
 "19:45",
 "⚙ Check in: Hôtel · Trois-Rivières (A-40)",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-11-02",
 "05:45",
 "⚙ Check out: Hôtel · Trois-Rivières (A-40)",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-11-02",
 "21:00",
 "⚙ Check in: Comfort Inn · Kingsway, Sudbury",
-null
+[
+8,
+10,
+11,
+12
+]
 ],
 [
 "2026-11-03",
 "06:45",
 "⚙ Check out: Comfort Inn · Kingsway, Sudbury",
-null
+[
+8,
+10,
+11,
+12
+]
 ]
 ]

@@ -233,10 +233,27 @@ index a5d333d..311ac24 100644
            <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>
            <NoteFormatToolbar textareaRef={detailRef} onChange={v => setDetail(rmpJoinNote(rmpNoteClock(detail), v))} compact variant="mobile" />
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
-index 41fd998..cbfbe74 100644
+index 41fd998..0afe1f7 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
 +++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
-@@ -219,6 +219,10 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
+@@ -1,4 +1,5 @@
+ import { ChevronDown, ChevronRight, Hotel } from 'lucide-react'
++import { rmpBookingNextDay } from '../../rmp/bookingClock' // RMP
+ import { fs, NEUTRAL_TINT } from '../../components/shared/DialogShell'
+ import { getCategoryIcon } from '../../components/shared/categoryIcons'
+ import { Tooltip } from '../../components/shared/Tooltip'
+@@ -182,7 +183,9 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+   const start = splitReservationDateTime(r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)).time
+   const end = phase === 'single' ? splitReservationDateTime(r.reservation_end_time).time : null
+   // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
+-  const time = [start ? formatTime(start, locale, timeFormat) + (isAfterMidnight(start) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (isAfterMidnight(end) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
++  // RMP: by the booking's own date where it has one (a first-day 01:30 is that morning; Panel FT3 R6, Astra).
++  const rawStart = r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)
++  const time = [start ? formatTime(start, locale, timeFormat) + (rmpBookingNextDay(rawStart, start, dayId) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (rmpBookingNextDay(r.reservation_end_time, end, dayId) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
+   const spanKey = spanLabelKey(r.type, phase)
+   const facts = transportFacts(r, t('reservations.meta.platform'))
+   return (
+@@ -219,6 +222,10 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
        </span>
        <div className="min-w-0 flex-1 pt-1">
          <div className="whitespace-pre-wrap text-content-secondary [overflow-wrap:anywhere]" style={fs(12.5, 'body')}>{note.text}</div>
