@@ -221,6 +221,14 @@ export default function PrintPlanPage() {
     for (const n of d.notes_items || []) for (const id of rmpNotePeopleIds(n)) assignedIds.add(id)
   }
   const who = nameResolver(members, assignedIds)
+  // Each booking's resolved start/end zones, from the daily sheets' rows.
+  const bookingZoneById = new Map<number, { start?: string; end?: string }>()
+  for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations)) {
+    if (!r.booking || r.resId == null) continue
+    const e = bookingZoneById.get(r.resId) ?? {}
+    if (r.resEnd) { if (r.zone) e.end = r.zone } else { if (r.zone) e.start = r.zone; if (r.endZone) e.end = r.endZone }
+    bookingZoneById.set(r.resId, e)
+  }
   const W = (s: Any) => s?.temp_max != null
     ? `${cToF(s.temp_max)}° / ${cToF(s.temp_min)}°F`
     : s?.temp != null ? `${cToF(s.temp)}°F` : ''
@@ -412,7 +420,11 @@ export default function PrintPlanPage() {
             const outDate0 = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
               : fmtWhen(r.reservation_end_time)
             // Each end in its written zone, as the calendar exports it (field test 5 B2; Panel FT3 R10, Sol).
-            const bz = acc ? [] : rmpBookingZones(r.title, r.location)
+            // The zone the daily sheets resolved for each end (written, else its travelers' zone that day), so the
+            // appendix and the day page agree (P5 R3, Astra).
+            const res = bookingZoneById.get(Number(r.id))
+            const bz0 = acc ? [] : rmpBookingZones(r.title, r.location)
+            const bz = acc ? [] : [res?.start ?? bz0[0], res?.end ?? bz0[bz0.length - 1] ?? res?.start].filter((z): z is string => !!z)
             const zAt = (z: string | undefined, when: unknown) => (z && when ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
             const outDate = `${outDate0}${zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
             return (

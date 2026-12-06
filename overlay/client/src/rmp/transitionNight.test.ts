@@ -237,6 +237,14 @@ describe('bookings on the printed day sheets', () => {
     const fri = { id: 702, date: '2026-11-06', assignments: [], notes_items: [] }
     expect(dayRows(fri, new Map(), () => '', [loan]).map(r => r.what)).toEqual([])
   })
+  it('a loan returned in Michigan reads Eastern on its return day, whatever the pickup day was (P5 R3, Astra)', () => {
+    const MQT = { lat: 46.35, lng: -87.4 }
+    const mon = { id: 706, date: '2026-11-09', assignments: [{ id: 5, order_index: 0, notes: 'Shop', participants: [{ user_id: 7 }], place: { id: 15, name: 'RRC shop', place_time: '16:00', ...MQT } }], notes_items: [] }
+    const loan = { id: 24, type: 'other', day_id: 703, end_day_id: 706, title: 'Loan kit', location: '', reservation_time: '2026-11-07', reservation_end_time: '2026-11-09T17:00', travelers: [{ user_id: 7 }] }
+    const rows = dayRows(mon, new Map(), () => '', [loan])
+    const end = rows.find(r => r.resEnd)!
+    expect([end.resId, end.zone]).toEqual([24, 'America/Detroit'])
+  })
   it('on screen, an untagged rental on a mixed-zone day takes the zone where the crew is', () => {
     const D4 = 4107
     useTripStore.setState({ days: [{ id: D4, date: '2026-11-06' }] } as never)
