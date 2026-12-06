@@ -2182,10 +2182,16 @@ def cmd_set_password(api: Api, args) -> None:
 # ── share / check ───────────────────────────────────────────────────────────────
 def cmd_share(api: Api, args) -> None:
     t = find_trip(api, args.trip)
+    # The crew brief (contacts, car, fuel plan and each row's people) only on request: it carries phone numbers. Without
+    # --brief or --no-brief an existing link keeps its setting: re-running share for the URLs must not take the brief
+    # away from the crew (P5 R3, Opus R3-2).
+    brief = getattr(args, 'brief', None)
+    if brief is None:
+        cur = api.call('GET', f"/trips/{t['id']}/share-link", ok404=True) or {}
+        brief = bool(cur.get('share_collab')) if isinstance(cur, dict) else False
     tok = unwrap(api.call('POST', f"/trips/{t['id']}/share-link", {
         'share_map': True, 'share_bookings': True, 'share_packing': True, 'share_budget': False,
-        # The crew brief (contacts, car, fuel plan and each row's people) only on request: it carries phone numbers.
-        'share_collab': bool(getattr(args, 'brief', False))}), 'token')
+        'share_collab': bool(brief)}), 'token')
     feed = api.call('POST', f"/trips/{t['id']}/feed/token")
     print(json.dumps({'trip_id': t['id'], 'share_url': f'{api.base}/shared/{tok}', 'calendar_feed': feed.get('feed_url')}, ensure_ascii=False))
 
@@ -2293,10 +2299,23 @@ def cmd_check(api: Api, args) -> None:
         n = d.get('notes_items', [])
         auto = sum(1 for x in n if str(x.get('text', '')).startswith(AUTO))
         print(f"  {d['date']} {d.get('title') or '':28} stops {len(a):3}  notes {len(n):3}  ⚙ {auto}")
-    print(f"  people {len(b.get('members', []))}  venues {len(b.get('places', []))}  bookings {len(b.get('reservations', []))}"
+    # The crew: the owner and the plan's guests, as the app counts them; an admin or agent that set the plan up is not
+    # a person on it (P5 R3, Opus R3-8, Neon).
+    crew = [m for m in b.get('members', []) if m.get('is_guest') or str(m.get('username') or '').startswith('guest-') or m.get('id') == t.get('user_id')]
+    print(f"  people {len(crew)}  venues {len(b.get('places', []))}  bookings {len(b.get('reservations', []))}"
           f"  travelers {sum(len(r.get('travelers', [])) for r in b.get('reservations', []))}"
           f"  participants {sum(len(a.get('participants', [])) for d in b['days'] for a in d.get('assignments', []))}"
           f"  checklist {len(b.get('todoItems', []))}  packing {len(b.get('packingItems', []))}")
+    # A flight whose ends name no zone: the calendar reads its start where its travelers are and gives no arrival time
+    # (P5 R3, Opus R3-1). Say so, so the chief writes the zones or airports.
+    try: _rules = json.loads(pathlib.Path(DEFAULT_RULES).read_text())
+    except (OSError, ValueError): _rules = {}
+    _tm = re.compile((_rules.get('drive_legs') or {}).get('transport_match', r'$^'))
+    _zone_word = re.compile(r'\((?:[^()]*,\s*)?(eastern|central|mountain|pacific|alaska)\)|\b(E|C|M|P|AK)[SD]?T\b|\b[A-Z]{3}\b\s*(?:\d{1,2}:\d{2}\s*)?(?:→|->)\s*\b[A-Z]{3}\b', re.I)
+    for r in b.get('reservations', []):
+        text = f"{r.get('title') or ''} {r.get('location') or ''}"
+        if r.get('accommodation_id') is None and ('→' in text or '->' in text) and _tm.search(text) and not _zone_word.search(text):
+            print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its ends: write them, e.g. 'MQT (Eastern) → MSP (Central)'")
     # ⚙ rows fill proposed and the chief deleted: fill doesn't add them again (field test 5, B5).
     mem_title = fill_memory_title()
     mem = memory_note(unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or [], mem_title)
@@ -2432,7 +2451,9 @@ def main() -> None:
     s = sub.add_parser('fill'); s.add_argument('trip'); s.add_argument('--rules')
     s.add_argument('--allow-partial', action='store_true', help='apply even if some drive-time lookups failed')
     s.add_argument('--side-trips', action='store_true', help="take side trips (a stop sharing no one with its neighbours) off the day's route; use on the first fill, a chief's later choice is kept by leaving it off")
-    s = sub.add_parser('share'); s.add_argument('trip'); s.add_argument('--brief', action='store_true', help='also share the crew brief: contacts, car, fuel plan, people per row')
+    s = sub.add_parser('share'); s.add_argument('trip')
+    s.add_argument('--brief', dest='brief', action='store_true', default=None, help='also share the crew brief: contacts, car, fuel plan, people per row')
+    s.add_argument('--no-brief', dest='brief', action='store_false', help='stop sharing the crew brief (without either flag an existing link keeps its setting)')
     s = sub.add_parser('shift'); s.add_argument('trip'); s.add_argument('date', help='YYYY-MM-DD')
     s.add_argument('minutes', type=int, nargs='?', help='+10 for a car that starts 10 minutes after the first car')
     s.add_argument('--legs', help='one offset per leg, split at restart times: "+18 13:00 +16 18:00 +15" (rows picked by their original time)')

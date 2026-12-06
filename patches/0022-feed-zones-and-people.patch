@@ -1,11 +1,11 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index 88446ef..29ea6c1 100644
+index 88446ef..7d597f7 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -1,4 +1,6 @@
  import { DayNotes } from '../../db/entities/DayNotes.entity';
 +import { rmpNoteIds } from '../../rmp/people'; // RMP
-+import { rmpAttendees, rmpFeedPeople } from '../../rmp/feed'; // RMP
++import { rmpAttendees, rmpBookingEndZone, rmpDayBookingAnchors, rmpFeedPeople, rmpMixedZonesNote } from '../../rmp/feed'; // RMP
  import { Days } from '../../db/entities/Days.entity';
  import { Reservations } from '../../db/entities/Reservations.entity';
  import { Trips } from '../../db/entities/Trips.entity';
@@ -14,7 +14,7 @@ index 88446ef..29ea6c1 100644
  import { Injectable } from '@nestjs/common';
  import { rmpBookingTypeLabel } from '@trek/shared';
 -import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
-+import { isAfterMidnight, isTransportReservationType, rallyClock, rmpBookingZones, rmpRowEndUtc, rmpRowMixedZones, rmpRowStartUtc, rmpRowZones, rmpTravelerZone, rmpBookingAnchors, rmpBookingEndUnknown, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, rallyClock, rmpBookingZones, rmpRowEndUtc, rmpRowMixedZones, rmpRowStartUtc, rmpRowZones, rmpTravelerZone, rmpBookingEndUnknown, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
  
  /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
  export const CALENDAR_HEADER =
@@ -58,7 +58,7 @@ index 88446ef..29ea6c1 100644
      const stopById = new Map(stops.map((a) => [a.id, a]));
      const linkedStop = (r: CalendarReservationRow) =>
        r.assignment_id == null ? undefined : stopById.get(Number(r.assignment_id));
-@@ -278,14 +306,34 @@ export class CalendarService {
+@@ -278,14 +306,26 @@ export class CalendarService {
      // whole trip agrees on. A transport is left out of that guess: its two
      // ends can sit in different zones, and its endpoints say which.
      // RMP: the arrival side's written zone, when the booking names two ("SEA 07:00 (PT) → MQT 18:05 (ET)").
@@ -75,18 +75,10 @@ index 88446ef..29ea6c1 100644
 +    // RMP: the zone a booking's END is read in when it writes none for it: its travelers' zone at the end's own day and
 +    // clock (a loan picked up in Oregon on Saturday, returned at the Marquette shop on Monday 17:00, is Eastern),
 +    // the rule the daily sheet and the crew link use (P5 R3, Astra). Null when the end names no date and clock.
-+    const rmpEndZone = (r: CalendarReservationRow): string | null => {
-+      const w = writtenEndZone(r); if (w) return w;
-+      const own = resolveTimeZone(r.place_lat, r.place_lng); if (own) return own; // a booking at a place ends there
-+      const end = String(r.reservation_end_time ?? ''), m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(end);
-+      if (!m) return null;
-+      const dayDate = rallyClock(m[2])! >= 1440 && days.some((d) => d.date === addDays(m[1], -1)) ? addDays(m[1], -1) : m[1];
-+      const day = days.find((d) => d.date === dayDate);
-+      if (!day) return null;
-+      const stopsOfDay = (stopsByDay.get(Number(day.id)) ?? []).filter((a) => a.effective_time);
-+      return rmpTravelerZone(rallyClock(m[2]), rmpBookingIds.get(Number(r.id)) ?? [],
-+        stopsOfDay.map((a) => ({ minutes: rallyClock(a.effective_time), text: '', placeZone: resolveTimeZone(a.place_lat, a.place_lng), hasPlace: true, who: rmpStopIds.get(Number(a.id)) ?? [] })), dayDate);
-+    };
++    const rmpStopRows = (dayId: number) => (stopsByDay.get(dayId) ?? []).filter((a) => a.effective_time)
++      .map((a) => ({ minutes: rallyClock(a.effective_time), text: '', placeZone: resolveTimeZone(a.place_lat, a.place_lng), hasPlace: true, who: rmpStopIds.get(Number(a.id)) ?? [] }));
++    const rmpEndZone = (r: CalendarReservationRow): string | null => rmpBookingEndZone(r, {
++      written: writtenEndZone(r), ownPlace: resolveTimeZone(r.place_lat, r.place_lng), days, bookingIds: rmpBookingIds, stopRowsOfDay: rmpStopRows });
      const placeZoneOf = (r: CalendarReservationRow): string | null => {
        // RMP: a zone written in the booking's title ("UA 1823 08:30 (CT)") wins over its place: the place may be
        // where the crew is going, not where the clock is read. Notes don't count ("confirm by phone 06:00 ET").
@@ -95,7 +87,7 @@ index 88446ef..29ea6c1 100644
        if (written) return written;
        const stop = linkedStop(r);
        const own =
-@@ -298,8 +346,25 @@ export class CalendarService {
+@@ -298,8 +338,25 @@ export class CalendarService {
        const startDate = civil && isAfterMidnight(r.reservation_time) && days.some((d) => d.date === addDays(civil, -1)) ? addDays(civil, -1) : civil;
        const dayId = days.find((d) => startDate && d.date === startDate)?.id ?? r.day_id;
        const dayStops = dayId == null ? [] : stopsByDay.get(Number(dayId)) ?? [];
@@ -123,7 +115,7 @@ index 88446ef..29ea6c1 100644
      };
  
      // Per stay, the booking whose all-day block its two markers replace. Decided
-@@ -390,8 +455,9 @@ export class CalendarService {
+@@ -390,8 +447,9 @@ export class CalendarService {
            if (r.reservation_end_time) {
              const endDt = fmtDateTime(r.reservation_end_time, r.reservation_time);
              // RMP: a booking that names two zones ("SEA 07:00 (PT) → MQT 18:05 (ET)") ends in the last one.
@@ -131,11 +123,11 @@ index 88446ef..29ea6c1 100644
 -            if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
 +            const endZone = (!isTransportReservationType(r.type) ? rmpEndZone(r) : writtenEndZone(r)) ?? zone; // RMP: the end's own zone
 +            // RMP: no arrival time exported when its zone would be a guess (an unknown airport; P5 R3, Sol).
-+            if (endDt.length >= 15 && !rmpBookingEndUnknown(r.title, (r as { location?: string | null }).location)) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
++            if (endDt.length >= 15 && !rmpBookingEndUnknown(r.title, (r as { location?: string | null }).location, r.type)) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
            }
            return out;
          }
-@@ -438,7 +504,8 @@ export class CalendarService {
+@@ -438,7 +496,8 @@ export class CalendarService {
      // never learned it. A rental is the mirror image — you pick it up first.
      const WINDOW_WORDING: Record<string, { start: string; end: string }> = {
        car: { start: 'Pickup', end: 'Drop-off' },
@@ -145,7 +137,7 @@ index 88446ef..29ea6c1 100644
      };
      /**
       * How long a hand-over — and a check-in/check-out marker without an
-@@ -622,15 +689,38 @@ export class CalendarService {
+@@ -622,15 +681,33 @@ export class CalendarService {
        const untimed = assignments.filter((a) => !a.effective_time);
  
        // Timed assignments → individual events
@@ -162,17 +154,12 @@ index 88446ef..29ea6c1 100644
 +      ];
 +      // The day's bookings' ends as places their travelers are at ("Lunch at MSP" after the flight lands there; P5 R2,
 +      // Opus N2): they anchor the rows; they get no zone of their own here.
-+      const rmpOn = (iso: unknown): number | null => {
-+        const s = String(iso ?? ''); const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(s); if (!m) return null
-+        const c = rallyClock(m[2]) as number
-+        return m[1] === day.date ? (c >= 1440 ? null : c) : m[1] === addDays(day.date, 1) && c >= 1440 ? c : null
-+      };
-+      const rmpAnchors = reservations.flatMap((r) => rmpBookingAnchors({ title: r.title, location: (r as { location?: string | null }).location, startMin: rmpOn(r.reservation_time), endMin: rmpOn(r.reservation_end_time), who: rmpBookingIds.get(Number(r.id)) ?? [] }));
++      const rmpAnchors = rmpDayBookingAnchors(reservations as { id: number; title?: string | null; location?: string | null; reservation_time?: string | null; reservation_end_time?: string | null }[], day.date, rmpBookingIds);
 +      const zoneList = rmpRowZones([...zoneRows, ...rmpAnchors], day.date);
 +      // A row read in two zones (its people in two places, or its text naming two): the event says so, so nobody takes
 +      // one clock as everyone's (P5 R2, Sol). The chief splits the row.
 +      const rmpMixed = rmpRowMixedZones(zoneRows, day.date);
-+      const rmpMixedNote = (i: number) => (rmpMixed[i].length > 1 ? `Times differ by group (${rmpMixed[i].map((z) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${day.date}T12:00:00Z`)).find((x) => x.type === 'timeZoneName')?.value ?? z; } catch { return z; } }).join(' / ')}): this one clock is read in ${rmpMixed[i].length} zones.` : '');
++      const rmpMixedNote = (i: number) => rmpMixedZonesNote(rmpMixed[i], day.date);
 +      const stopZone = new Map(allTimed.map((a, i) => [a.id, zoneList[i]]));
 +      const noteZoneOf = new Map(notes.map((n, i) => [n.id, zoneList[allTimed.length + i]]));
        for (const a of timed) {
@@ -189,7 +176,7 @@ index 88446ef..29ea6c1 100644
          // RMP: a row with no end is a moment on the plan (a control, a call time), not an hour-long block:
          // 15 minutes, like a timed note, so phones don't show the night stages overlapping.
          // The place's own duration (TREK gives every place 60 minutes) is not how long a row lasts; only the
-@@ -638,14 +728,18 @@ export class CalendarService {
+@@ -638,14 +715,18 @@ export class CalendarService {
          const end = (a.effective_end_time ? stopEnd(a, onDate) : null) ?? (/^\d{2}:\d{2}/.test(String(a.effective_time)) ? plusMinutes(onDate, String(a.effective_time).slice(0, 5), 15) : null);
          // RMP: an end clock earlier than the start (service 23:50-00:10) is on the next calendar day.
          if (end && end.date === onDate && end.time.slice(0, 5) < String(a.effective_time).slice(0, 5)) end.date = addDays(onDate, 1);
@@ -209,7 +196,7 @@ index 88446ef..29ea6c1 100644
          ev += `END:VEVENT\r\n`;
          events.push(ev);
        }
-@@ -661,13 +755,22 @@ export class CalendarService {
+@@ -661,13 +742,22 @@ export class CalendarService {
          const detail = clock[3].trim().replace(/^[·•\-–—:,]\s*/, '');
          const onDate = isAfterMidnight(hhmm) ? addDays(day.date, 1) : day.date;
          // RMP: the zone written in the note, else where the crew is at that time (the place row before it).
@@ -238,7 +225,7 @@ index 88446ef..29ea6c1 100644
          ev += `END:VEVENT\r\n`;
          events.push(ev);
        }
-@@ -728,7 +831,7 @@ export class CalendarService {
+@@ -728,7 +818,7 @@ export class CalendarService {
            ev += `SUMMARY:${esc([r.title, route].filter(Boolean).join(': '))}\r\n`;
            const legLines = [
              leg.label,
@@ -247,7 +234,7 @@ index 88446ef..29ea6c1 100644
              `Leg ${i + 1} of ${legs.length}`,
            ]
              .filter(Boolean)
-@@ -751,8 +854,20 @@ export class CalendarService {
+@@ -751,8 +841,20 @@ export class CalendarService {
        const desc = describeReservation(r);
        if (desc) ev += `DESCRIPTION:${esc(desc)}\r\n`;
        ev += locationLines(r);
@@ -268,18 +255,18 @@ index 88446ef..29ea6c1 100644
      }
  
      // Everything a booking says about itself, minus its times. Hoisted out of the
-@@ -762,7 +877,9 @@ export class CalendarService {
+@@ -762,7 +864,9 @@ export class CalendarService {
      function describeReservation(r: any): string {
        const meta = decodeJson(RESERVATION_METADATA, r.metadata, `reservation ${r.id}`);
        let desc = r.type ? `Type: ${rmpBookingTypeLabel(r.type)}` : '';
 -      if (r.confirmation_number && !options.rmpPublic) desc += `\nConfirmation: ${r.confirmation_number}`;
 +      // RMP: say why the arrival is missing, and how to fix it (P5 R3, Sol).
-+      if (rmpBookingEndUnknown(r.title, (r as { location?: string | null }).location)) desc += `${desc ? '\n' : ''}One end's zone isn't written and its airport isn't known, so no time is given for it: write its zone, e.g. "MSP (Central)".`;
++      if (rmpBookingEndUnknown(r.title, (r as { location?: string | null }).location, r.type)) desc += `${desc ? '\n' : ''}One end's zone isn't written and its airport isn't known, so no time is given for it: write its zone, e.g. "MSP (Central)".`;
 +      if (r.confirmation_number && rmpShowCodes) desc += `\nConfirmation: ${r.confirmation_number}`;
        if (meta.airline) desc += `\nAirline: ${meta.airline}`;
        if (meta.flight_number) desc += `\nFlight: ${meta.flight_number}`;
        if (Array.isArray(meta.legs) && meta.legs.length > 1) {
-@@ -773,7 +890,7 @@ export class CalendarService {
+@@ -773,7 +877,7 @@ export class CalendarService {
          // the gate it is that code the airline asks for, not the booking's. No
          // leg reference, no extra line, so an existing feed stays byte-identical.
          for (const leg of meta.legs as { from?: string; to?: string; confirmation_number?: string }[]) {
@@ -288,7 +275,7 @@ index 88446ef..29ea6c1 100644
            const segment = [leg.from, leg.to].filter(Boolean).join('-');
            desc += `\nConfirmation${segment ? ` ${segment}` : ''}: ${leg.confirmation_number}`;
          }
-@@ -795,6 +912,9 @@ export class CalendarService {
+@@ -795,6 +899,9 @@ export class CalendarService {
        if (r.notes) desc += `\n${r.notes}`;
        const stopNotes = stopOfBooking.get(r.id)?.notes;
        if (stopNotes && stopNotes !== r.notes) desc += (desc ? '\n' : '') + stopNotes;
@@ -298,7 +285,7 @@ index 88446ef..29ea6c1 100644
        return desc;
      }
  
-@@ -855,8 +975,13 @@ export class CalendarService {
+@@ -855,8 +962,13 @@ export class CalendarService {
            ev += dtLine('DTEND', stop.time, zone, `${stop.date}T00:00`);
          }
          ev += `SUMMARY:${esc(summary)}\r\n`;
@@ -313,7 +300,7 @@ index 88446ef..29ea6c1 100644
          ev += `END:VEVENT\r\n`;
          events.push(ev);
        };
-@@ -912,6 +1037,7 @@ export class CalendarService {
+@@ -912,6 +1024,7 @@ export class CalendarService {
          if (desc) ev += `DESCRIPTION:${esc(desc)}\r\n`;
          // A hand-over happens where the car is collected or returned.
          ev += locationLines(r, kind === 'pickup' ? 'from' : 'to');

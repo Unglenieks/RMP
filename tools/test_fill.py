@@ -1017,7 +1017,7 @@ api, res = run(b, {('Lodge', 'Shop'): (5400, 90000)})
 check('a stop mentioning a call keeps its drive leg (90 min in 120)', any('Leave for Shop' in x['text'] for x in api.added), (api.added, res.get('too_tight')))
 
 # The map's flight rule (overlay/client/src/rmp/routeGroups.ts rmpIsFlightLike) agrees with fill's transport_match.
-_rg = (pathlib.Path(__file__).parent.parent / 'overlay/client/src/rmp/routeGroups.ts').read_text()
+_rg = (pathlib.Path(__file__).parent.parent / 'overlay/shared/src/rmp/rally.ts').read_text()  # the map's and feed's flight rule
 _js = {k: _re.search(rf'^const {k} = /(.*)/(i?)$', _rg, _re.M) for k in ('RMP_TRANSPORT_WORDS', 'RMP_FLIGHT_NO', 'RMP_AIRPORT_PAIR')}
 _jsre = [_re.compile(m.group(1), _re.I if m.group(2) else 0) for m in _js.values()]
 _py = _re.compile(rules['drive_legs']['transport_match'] if 'transport_match' in rules.get('drive_legs', {}) else rules['transport_match'])
@@ -1292,6 +1292,36 @@ mem['content'] = mem['content'].split('\n' + rmp.TIGHT_HEAD)[0]
 check('Opus N3: a memory note without a report says to run fill', 'no report stored' in check_out(b), check_out(b))
 check('Opus N3: memory_lines ignores report lines that start with a date', rmp.memory_lines(
     rmp.memory_text({'2026-11-06 07:00 Wake up | 2'}, ('2026-12-06 10:00 UTC', ['2026-11-06 10:00 Lodge → 10:30 Shop: the drive takes 60 min']))) == {'2026-11-06 07:00 Wake up | 2'})
+
+# P5 R3: check counts the crew (owner and guests, not the admin) and warns about a flight whose ends name no zone.
+class _CheckFake(Fake):
+    def call(self, method, path, body=None, **kw):
+        if method == 'GET' and not path.endswith('/bundle') and '/collab/notes' not in path:
+            return [{'id': 1, 'title': 'Test', 'user_id': 7}]
+        return super().call(method, path, body, **kw)
+_b = {'places': [], 'accommodations': [], 'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'assignments': [], 'notes_items': []}],
+      'members': [{'id': 7, 'username': 'rowan'}, {'id': 9, 'username': 'guest-aa', 'is_guest': True}, {'id': 1, 'username': 'rmp-agent'}],
+      'reservations': [{'id': 1, 'type': 'other', 'title': 'DL 4150 Marquette, MI → Minneapolis, MN', 'location': '', 'travelers': []},
+                       {'id': 2, 'type': 'other', 'title': 'DL 2387 MSP 08:15 (CT) → PDX 10:05 (PT)', 'location': '', 'travelers': []}]}
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b), SimpleNamespace(trip='1', fix=False, plan=None))
+check('check counts the crew, not the admin (Opus R3-8)', '  people 2  ' in out.getvalue(), out.getvalue()[:400])
+check('check warns about a flight with no zones (Opus R3-1)', "⚠ zones: 'DL 4150" in out.getvalue() and "'DL 2387" not in out.getvalue(), out.getvalue())
+
+# P5 R3 (Opus R3-2): rmp share without --brief keeps an existing link's brief; --no-brief turns it off.
+class _ShareFake:
+    def __init__(self, cur): self.cur, self.base, self.posted = cur, 'http://x', []
+    def call(self, method, path, body=None, **kw):
+        if path.endswith('/share-link') and method == 'GET': return self.cur
+        if path.endswith('/share-link') and method == 'POST': self.posted.append(body); return {'token': 't'}
+        if path.endswith('/feed/token'): return {'feed_url': 'f'}
+        return [{'id': 1, 'title': 'Test'}]
+for cur, flag, want in [({'token': 't', 'share_collab': True}, None, True), ({'token': 't', 'share_collab': True}, False, False), (None, None, False), ({'token': 't', 'share_collab': False}, True, True)]:
+    f = _ShareFake(cur)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rmp.cmd_share(f, SimpleNamespace(trip='1', brief=flag))
+    check(f'share keeps or sets the brief (had {cur and cur.get("share_collab")}, flag {flag})', f.posted[-1]['share_collab'] is want, f.posted)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

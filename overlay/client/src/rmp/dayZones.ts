@@ -1,7 +1,7 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingEndUnknown, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
 import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import { rmpDayDate } from './bookingClock'
@@ -89,12 +89,19 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       // Its travelers' zone at its time, the same rule the printout and the calendar use (P5 R2, Opus N1).
       const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows, civil), ze = written[1] ?? written[0] ?? r?.rmp_zone_end ?? zs
       const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
+      const text = `${r?.title ?? ''} ${r?.location ?? ''}`
       const tagAt = (iso: string, z: string | null): string => {
         const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
         if (!m || !z) return ''
-        return (both && rmpOccurrenceTag(m[1], m[2], z, '')) || (multiZone || (zs && ze && zs !== ze) ? zoneShort(z, m[1]) : '')
+        return (both && rmpOccurrenceTag(m[1], m[2], z, text)) || (multiZone || (zs && ze && zs !== ze) ? zoneShort(z, m[1]) : '')
       }
-      const start = tagAt(st, zs), end = tagAt(en, ze)
+      // A flight-like booking whose arrival names no zone or known airport: "?" rather than the start's zone, as the
+      // booking cards say (P5 R3, Opus R3-1).
+      const endUnknown = rmpBookingEndUnknown(r?.title, r?.location, r?.type)
+      // On a multi-day booking's last day the clock shown is its end, in the end's zone (P5 R3, Neon 2).
+      const endDay = r?.end_day_id != null && Number(r.end_day_id) === Number(dayId) && Number(r?.day_id) !== Number(dayId)
+      const start = endDay ? (endUnknown ? '?' : tagAt(st, ze)) : tagAt(st, zs)
+      const end = endUnknown ? (en ? '?' : '') : tagAt(en, ze)
       if (start || end) it.rmpTag = { start, end }
     }
   }

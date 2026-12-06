@@ -288,11 +288,14 @@ describe('bookings and the travelers zone', () => {
     { id: 111, order_index: 0, notes: 'Airport', participants: [{ user_id: 7 }], place: { id: 211, name: 'MQT', place_time: '05:00', ...MQT } },
     { id: 112, order_index: 1, notes: 'Client shop', participants: [{ user_id: 11 }], place: { id: 212, name: 'Boise', place_time: '05:30', ...BOI } },
   ]
-  it('a city-names-only flight is tagged in its travelers zone, not the last venue of the day', () => {
+  it('a city-names-only flight is tagged in its travelers zone at the start and "?" at the arrival (P5 R3, Opus R3-1)', () => {
     useTripStore.setState({ days: [{ id: D6, date: '2026-11-06' }] } as never)
     const flight = { id: 113, type: 'other', day_id: D6, end_day_id: D6, title: 'DL 4150 Marquette, MI → Minneapolis, MN', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: [{ user_id: 7 }] }
     const m = getMergedItems({ dayAssignments: rows, dayNotes: [], dayTransports: [flight], dayId: D6 })
-    expect(tagOf(m, 'transport', 113)).toBe('ET')
+    expect([tagOf(m, 'transport', 113), tagOf(m, 'transport', 113, true)]).toEqual(['ET', '?'])
+    const day = { id: D6, date: '2026-11-06', assignments: rows, notes_items: [] }
+    const printed = dayRows(day, new Map(), () => '', [flight]).find(r => r.booking)!
+    expect(rmpTimeCell(printed, day.date, false, 'America/Los_Angeles').map(p => p.text).join('')).toBe('0600 ET–0625 ?')
   })
   it('after a westbound flight that lands "before" it leaves, a reminder at the arrival airport is Central (P5 R3, Sol)', () => {
     useTripStore.setState({ days: [{ id: D6, date: '2026-11-06' }] } as never)

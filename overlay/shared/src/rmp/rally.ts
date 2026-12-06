@@ -407,9 +407,12 @@ export function rmpTravelerZone(minutes: number | null, who: number[], dayRows: 
 
 /** RMP: whether a booking written with an arrow leaves one end's zone unknown (no zone written, no known airport): the
  *  calendar then exports no arrival time it would have to guess (P5 R3, Sol). */
-export function rmpBookingEndUnknown(title: string | null | undefined, location: string | null | undefined): boolean {
+export function rmpBookingEndUnknown(title: string | null | undefined, location: string | null | undefined, type?: string | null): boolean {
   const s = rmpBookingZoneSides(title, location)
-  return !!s && (s[0] == null) !== (s[1] == null)
+  if (!s || s[1] != null) return false
+  // The arrival names no zone or known airport: unknown, for a flight-like booking (a city-names-only flight's start
+  // still comes from its travelers; P5 R3, Opus R3-1); otherwise only when the other end is known.
+  return rmpIsFlightLike({ type, title, location }) || s[0] != null
 }
 
 /** RMP: whether a text gives one moment in several zones ("20:30 ET / 18:30 MT / 17:30 PT"): at least two clocks each
@@ -424,3 +427,20 @@ export function rmpOneInstant(text: string | null | undefined, date: string): bo
   const norm = (x: number) => ((x % 1440) + 1440) % 1440
   return instants.every(x => norm(x) === norm(instants[0])) && zonesFromText(s).length === pairs.length
 }
+
+// RMP: a booking that reads as a flight, train, bus or ferry: the same rule as fill's transport_match (tools/fill-rules.json;
+// test_fill.py checks the two agree). Written without inline (?i:) groups, which not every browser takes.
+const RMP_TRANSPORT_WORDS = /\b(flight|fly|flies|flying|airlines?|train|amtrak|via rail|ferry|greyhound|bus)\b/i
+const RMP_FLIGHT_NO = /\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\d))[A-Z]{2} ?\d{2,4}\b/
+const RMP_AIRPORT_PAIR = /\b[A-Z]{3}\b[^→\n]*(→|->)[^→\n]*\b[A-Z]{3}\b/
+
+/** Whether a booking is a flight-like leg nobody drives (an "Other" booking "DL 4150 MQT → MSP"; P5 R1, Sol: the flyers'
+ *  road line ran from Michigan to Oregon). Transport types are flights by their type. */
+export function rmpIsFlightLike(r: { type?: string | null; title?: string | null; location?: string | null } | null | undefined): boolean {
+  if (!r) return false
+  if (['flight', 'train', 'bus', 'ferry', 'cruise'].includes(String(r.type))) return true
+  if (String(r.type) !== 'other') return false
+  const text = `${r.title ?? ''} ${r.location ?? ''}`
+  return RMP_TRANSPORT_WORDS.test(text) || RMP_FLIGHT_NO.test(text) || RMP_AIRPORT_PAIR.test(text)
+}
+

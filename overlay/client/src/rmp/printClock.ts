@@ -5,7 +5,7 @@
 import { rmpOccurrenceTag, rmpRowEndUtc, rmpRowStartUtc, rmpWallOffsets } from '@trek/shared'
 import { hhmm, isNextDay, zoneShort } from './printModel'
 
-type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[] }
+type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[]; endUnknown?: boolean; resEnd?: boolean }
 /** A piece of the time cell: plain text, or a zone tag (printed smaller). */
 export type CellPart = { text: string; tz?: boolean }
 
@@ -45,6 +45,11 @@ export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZo
   if (r.mixedZones && r.mixedZones.length > 1) {
     if (r.end) parts.push({ text: `–${hhmm(r.end)}` })
     return [...parts, { text: ` ${[...new Set(r.mixedZones.map(z => zoneShort(z, date)))].join('/')}`, tz: true }]
+  }
+  // A flight whose arrival zone isn't known: its start's zone, then "?" (P5 R3, Opus R3-1).
+  if (r.endUnknown) {
+    if (r.resEnd) return [...parts, { text: ' ?', tz: true }]
+    return [...parts, ...(r.zone ? [{ text: ` ${zoneShort(r.zone, date)}`, tz: true }] : []), ...(r.end ? [{ text: `–${hhmm(r.end)}` }, { text: ' ?', tz: true }] : [])]
   }
   // A booking between zones (a flight MQT → MSP): each clock in its own zone, "0600 ET–0625 CT".
   if (r.end && r.zone && r.endZone && r.endZone !== r.zone) {

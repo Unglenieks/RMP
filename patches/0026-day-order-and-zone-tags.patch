@@ -495,3 +495,18 @@ index 0766390..c0595d4 100644
          // The state is said in words as well as colour: check-in green,
          // check-out red, a stay in between quiet.
          const state = isCheckOut && !isCheckIn ? t('day.checkOut') : isCheckIn ? t('day.checkIn') : null;
+diff --git a/client/src/mobile/screens/trip/plan/planTimelineModel.ts b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
+index d5eced2..bfba6ef 100644
+--- a/client/src/mobile/screens/trip/plan/planTimelineModel.ts
++++ b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
+@@ -248,7 +248,9 @@ export function hotelChipsForDay(day: Day, days: Day[], accommodations: Accommod
+   for (const a of inRange) {
+     if (seen.has(a.id)) continue
+     seen.add(a.id)
+-    const stay = { name: accommodationName(a), accId: a.id, placeId: a.place_id ?? null }
++    // RMP: rooms that share a hotel show their own booking titles, as the desktop pills do (P5 R3, Neon).
++    const rmpSameHotel = inRange.filter(x => x.id !== a.id && x.place_name && x.place_name === a.place_name).length > 0
++    const stay = { name: (rmpSameHotel && a.reservation_title) || accommodationName(a), accId: a.id, placeId: a.place_id ?? null }
+     if (a.end_day_id === day.id) {
+       chips.push({ ...stay, key: `out-${a.id}`, variant: 'checkout', time: a.check_out || null })
+     } else if (a.start_day_id === day.id) {

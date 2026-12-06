@@ -307,7 +307,7 @@ index 79e3c6e..3eaaa04 100644
            onToggle={toggleTravelerFilter}
            onClear={clearTravelerFilter}
 diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
-index 1bc8c45..21cb826 100644
+index 1bc8c45..4dc6d43 100644
 --- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
 +++ b/client/src/mobile/screens/trip/tabs/transportsModel.ts
 @@ -1,6 +1,7 @@
@@ -318,14 +318,15 @@ index 1bc8c45..21cb826 100644
  
  /**
   * Transport view-model — the real-data counterpart to the demo's `trsSecs`
-@@ -78,7 +79,11 @@ export function cardWhen(
+@@ -78,7 +79,12 @@ export function cardWhen(
    const fmtDate = (date: string) =>
      new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
    const dayLabel = (day: Day) => day.title || t('dayplan.dayN', { n: day.day_number })
 -  const timeValue = startDt.time ? timeRange(startDt.time, endDt.time, locale, timeFormat) : '—'
 +  // RMP: each clock's zone, as on the desktop card and the share page ("06:00 ET – 06:25 CT"; P5 R2, Fable N1, Neon).
 +  const [rmpTs, rmpTe] = rmpBookingCardTags(res)
-+  const timeValue = !startDt.time ? '—' : rmpTs || rmpTe
++  // RMP: a date-only pickup with a timed return shows the return ("→ 08:15 PT"), as the desktop card does (P5 R3, Neon).
++  const timeValue = !startDt.time ? (endDt.time ? `→ ${formatTime(endDt.time, locale, timeFormat)}${rmpTe ? ` ${rmpTe}` : ''}` : '—') : rmpTs || rmpTe
 +    ? `${formatTime(startDt.time, locale, timeFormat)}${rmpTs ? ` ${rmpTs}` : ''}${endDt.time ? ` – ${formatTime(endDt.time, locale, timeFormat)}${rmpTe ? ` ${rmpTe}` : ''}` : ''}`
 +    : timeRange(startDt.time, endDt.time, locale, timeFormat)
    const rangeEnd = startDay && endDay && endDay.id !== startDay.id ? endDay : undefined
