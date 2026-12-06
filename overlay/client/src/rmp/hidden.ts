@@ -30,6 +30,7 @@ const HIDDEN = new Set<string>([
   'export:pdf',                    // TREK's "PDF" and "My plan as PDF" exports: Print plan is RMP's document
   'trip:currency',                 // Edit Trip currency (Costs is hidden; fuel is in litres/gallons, not money)
   'trip:cover-search',             // Edit Trip cover photo search (stock photos); uploading a cover stays
+  'todo:sort',                     // Checklists sort by priority / due date: crew lists run in the order made (P5 R4, Fable F4)
   // Dashboard widgets for holiday stats (Settings → Appearance): already off by default (0002), now not offered.
   'widget:atlas', 'widget:tripsTotal', 'widget:daysTraveled', 'widget:distanceFlown',
   'widget:currency', 'widget:collections', 'widget:timezones',

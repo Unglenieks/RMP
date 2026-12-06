@@ -330,3 +330,103 @@ index d44ef4b..0adddf0 100644
              </p>
              <span className="mt-1.5 inline-block rounded-full bg-surface-card px-2 py-[2px] font-geist font-semibold text-content-faint" style={{ fontSize: 'calc(10px * var(--fs-scale-caption, 1))' }}>{t('files.maxSize', { count: S.maxUploadMb })}</span>
            </>
+diff --git a/client/src/components/Todo/TodoListPanel.tsx b/client/src/components/Todo/TodoListPanel.tsx
+index 57d75dd..0db9520 100644
+--- a/client/src/components/Todo/TodoListPanel.tsx
++++ b/client/src/components/Todo/TodoListPanel.tsx
+@@ -16,6 +16,7 @@ import { usePluginViewContributions, PluginCardFooter } from '../Plugins/PluginC
+ import EmptyState from '../shared/EmptyState'
+ import NameDialog from '../shared/NameDialog'
+ import { RmpUntickAll } from '../../rmp/untickAll'
++import { rmpHidden } from '../../rmp/hidden' // RMP
+ import { DialogButton, DialogFooter, DialogHeader, DialogShell, DialogTile, FooterSpacer, NEUTRAL_TINT } from '../shared/DialogShell'
+ 
+ /** The card the list and the detail pane sit in, the packing list's category card. */
+@@ -213,14 +214,14 @@ export default function TodoListPanel({ tripId, items, addItemSignal = 0 }: { tr
+               onUntick={ids => ids.reduce((p, id) => p.then(() => toggleTodoItem(tripId, id, false)), Promise.resolve() as Promise<unknown>)} />
+           )}
+           {/* Sort order: priority or due date, neither means the manual order */}
+-          <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
++          {!rmpHidden('todo:sort') /* RMP */ && <div role="group" aria-label={t('todo.sidebar.sortBy')} style={{ display: 'inline-flex', alignItems: 'center', gap: 2, padding: 3, borderRadius: 99, background: 'var(--bg-card)', flexShrink: 0 }}>
+             <button type="button" aria-pressed={sortByPrio} title={t('todo.priority')} onClick={() => toggleSort('priority')} style={sortSegment(sortByPrio)}>
+               <Flag size={12} />{!isMobile && t('todo.priority')}
+             </button>
+             <button type="button" aria-pressed={sortByDue} title={t('todo.detail.dueDate')} onClick={() => toggleSort('due')} style={sortSegment(sortByDue)}>
+               <Calendar size={12} />{!isMobile && t('todo.detail.dueDate')}
+             </button>
+-          </div>
++          </div>}
+         </div>
+ 
+         {/* Task list */}
+diff --git a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+index 893bdb2..dded51c 100644
+--- a/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
++++ b/client/src/mobile/screens/trip/tabs/MTodoListTab.tsx
+@@ -20,6 +20,7 @@ import { TODO_SMART_FILTERS, isTodoOverdue, type TodoSmartFilter } from '../../.
+ import { useTodoView } from '../../../../components/Todo/useTodoList'
+ import MTaskSheet from './MTaskSheet'
+ import { RmpUntickAll } from '../../../../rmp/untickAll'
++import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ import MarkdownText from '../../../../components/shared/MarkdownText'
+ 
+ /**
+@@ -74,7 +75,7 @@ export default function MTodoListTab({ planner }: { planner: TripPlanner }) {
+   const filterCount = (f: TodoSmartFilter) =>
+     f === 'all' ? counts.open : f === 'my' ? counts.my : f === 'overdue' ? counts.overdue : counts.done
+ 
+-  const sortPills = (
++  const sortPills = rmpHidden('todo:sort') ? null : ( // RMP: no priority / due-date sort
+     <>
+       <button
+         type="button"
+diff --git a/client/src/pages/dashboard/useDashboard.ts b/client/src/pages/dashboard/useDashboard.ts
+index 6afd1f1..53e4553 100644
+--- a/client/src/pages/dashboard/useDashboard.ts
++++ b/client/src/pages/dashboard/useDashboard.ts
+@@ -28,6 +28,12 @@ import {
+  * DashboardPage component is a pure wiring container that renders what this
+  * returns. Behaviour is identical to the previous in-component logic.
+  */
++// RMP: setup or admin accounts on a plan are not crew; without guest flags the list stays as it is.
++const rmpCrewOf = <M,>(members: M[], ownerId: unknown): M[] =>
++  (members as { id?: unknown; is_guest?: unknown }[]).some(m => m.is_guest !== undefined)
++    ? members.filter(m => { const x = m as { id?: unknown; is_guest?: unknown }; return !!x.is_guest || x.id === ownerId })
++    : members
++
+ export function useDashboard() {
+   const [trips, setTrips] = useState<DashboardTrip[]>([])
+   const [archivedTrips, setArchivedTrips] = useState<DashboardTrip[]>([])
+@@ -134,7 +140,8 @@ export function useDashboard() {
+     if (!spotlight) { setHeroBundle(null); return }
+     let cancelled = false
+     tripsApi.bundle(spotlight.id)
+-      .then((b: HeroBundle) => { if (!cancelled) setHeroBundle({ members: b.members || [], places: b.places || [] }) })
++      // RMP: the crew avatars are the owner and the guests, as the card's "5 PEOPLE" count (P5 R4, Neon 4).
++      .then((b: HeroBundle) => { if (!cancelled) setHeroBundle({ members: rmpCrewOf(b.members || [], spotlight.user_id), places: b.places || [] }) })
+       .catch(() => { if (!cancelled) setHeroBundle(null) })
+     return () => { cancelled = true }
+   }, [spotlight?.id])
+diff --git a/client/src/components/Packing/packingBringers.ts b/client/src/components/Packing/packingBringers.ts
+index 0550c9d..3367461 100644
+--- a/client/src/components/Packing/packingBringers.ts
++++ b/client/src/components/Packing/packingBringers.ts
+@@ -26,6 +26,7 @@ export function bringersOf(
+   item: {
+     owner_id?: number | null;
+     owner_username?: string | null;
++    is_private?: number | boolean | null;
+     contributors?: { user_id: number; username: string }[] | null;
+   },
+   members: readonly TripMember[]
+@@ -35,7 +36,9 @@ export function bringersOf(
+     return member?.avatar_url ?? member?.avatar ?? null;
+   };
+   const all = [
+-    ...(item.owner_username ? [{ id: item.owner_id ?? null, name: item.owner_username }] : []),
++    // RMP: whoever added a shared list item isn't the one bringing it (a trailer list showed "R" on every item; P5 R4,
++    // Neon 5, Fable F6): only a personal item names its owner; shared items name the people added to them.
++    ...(item.owner_username && item.is_private ? [{ id: item.owner_id ?? null, name: item.owner_username }] : []),
+     ...(item.contributors ?? []).map((c) => ({ id: c.user_id, name: c.username })),
+   ];
+   const bringers: Bringer[] = [];

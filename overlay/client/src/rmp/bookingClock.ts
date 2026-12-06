@@ -40,6 +40,7 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
   if (sides && (sides[0] == null) !== (sides[1] == null)) {
     // The same rule as the calendar, the daily sheet and the crew link (P5 R4, Astra): an unknown arrival is shown as
     // "?" and left out of the calendar; an unknown departure is read where its travelers are.
+    if (sides[0] && !rmpIsFlightLike({ title, location })) return `The end's zone isn't written: the calendar uses ${short(sides[0])} for both ends. Write it, e.g. "MSP (Central)".`
     if (sides[0]) return `The end's zone isn't written and its airport isn't known: the plan shows its arrival as "?" and the calendar leaves it out. Write it, e.g. "MSP (Central)".`
     if (!rmpIsFlightLike({ title, location })) return `The start's zone isn't written: the calendar uses ${short(sides[1] as string)} for both ends. Write it, e.g. "MQT (Eastern)".`
     return `The start's zone isn't written and its airport isn't known: the calendar reads it where its travelers are; the end is ${short(sides[1] as string)}. Write it, e.g. "MQT (Eastern)".`

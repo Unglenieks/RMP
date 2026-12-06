@@ -309,4 +309,7 @@ replace(EN + 'settings.ts', [("'settings.notifyTripInvite': 'Trip invitations'",
 replace(EN + 'dayplan.ts', [("'dayplan.gpxAll': 'Whole trip'", "'dayplan.gpxAll': 'Whole plan'")])
 replace(EN + 'shared.ts', [("'shared.wholeTrip': 'Whole trip'", "'shared.wholeTrip': 'Whole plan'")])
 replace(EN + 'share.ts', [("'share.optTravelOnly': 'Travel & lodging only'", "'share.optTravelOnly': 'Travel and lodging only (no rows or notes)'")])
+# P5 R4 (Neon 7): the phone's Places tab and panel are the plan's venues, as on the dashboard.
+replace(EN + 'trip.ts', [("'trip.mobilePlaces': 'Places'", "'trip.mobilePlaces': 'Venues'")])
+replace(EN + 'planner.ts', [("'planner.places': 'Places'", "'planner.places': 'Venues'")])
 print(f'rally words: {count} strings')

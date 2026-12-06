@@ -112,6 +112,26 @@ describe('RMP leg slack follows the order the day shows (Sol R10)', () => {
   })
 })
 
+describe('RMP departures written as notes (P5 R4, Fable F1)', () => {
+  const pdx = { id: 31, lat: 45.59, lng: -122.6 }, fm = { id: 32, lat: 45.86, lng: -122.82 }, hotel = { id: 33, lat: 45.85, lng: -122.81 }
+  it('starts the drive at a "Leave …" note between the rows', async () => {
+    const { rmpLegSlack } = await import('./tow')
+    const fri = { id: 40, date: '2026-11-06' }
+    const rows = { '40': [a(1, '10:30', pdx, 0), a(2, '11:30', fm, 1)] }
+    expect(rmpLegSlack([fri], rows).get(1)).toBe(60)
+    expect(rmpLegSlack([fri], rows, { '40': [{ id: 9, time: '10:45', text: 'Leave PDX in the rental pickup' }] }).get(1)).toBe(45)
+    expect(rmpLegSlack([fri], rows, { '40': [{ id: 9, time: '10:45', text: 'Coffee' }] }).get(1)).toBe(60)
+  })
+  it('gives the morning hotel leg the night before\'s +1 departure', async () => {
+    const { rmpMorningSlack } = await import('./tow')
+    const sun = { id: 50, date: '2026-11-08' }, mon = { id: 51, date: '2026-11-09' }
+    const notes = { '50': [{ id: 7, time: '03:15', text: 'Leave the hotel for PDX' }] }
+    const rows = { '50': [a(3, '21:00', hotel, 0)], '51': [a(4, '04:00', pdx, 0)] }
+    expect(rmpMorningSlack([sun, mon], rows, notes).get(51)).toBe(45)
+    expect(rmpMorningSlack([sun, mon], rows, {}).has(51)).toBe(false)
+  })
+})
+
 describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin estimate, Sol P5 R1)', () => {
   const places = [{ id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.92,-123.15],[45.95,-123.2],[45.97,-123.3]]' }, { id: 6, lat: 45.86, lng: -122.82 }]
   const pin = { lat: 45.9, lng: -123.1 }, shop = { lat: 45.86, lng: -122.82 }, parc = { lat: 46.0, lng: -123.4 }

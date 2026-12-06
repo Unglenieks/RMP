@@ -1342,5 +1342,31 @@ with contextlib.redirect_stdout(io.StringIO()):
     rmp.cmd_share(f, SimpleNamespace(trip='1', brief=None))
 check('share keeps travel-only, hidden images and lists off', f.posted[-1]['share_travel_only'] is True and f.posted[-1]['share_packing'] is False and f.posted[-1]['share_hide_images'] is True, f.posted)
 
+# P5 R4 (Neon 3): each end of a flight is checked on its own side; "fly → out" is no pair of airports.
+_b9 = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 9999 MQT (ET) → Mystery', 'location': '', 'travelers': []},
+                             {'id': 2, 'type': 'other', 'title': 'DL 7777 fly → out', 'location': '', 'travelers': []},
+                             {'id': 3, 'type': 'other', 'title': 'DL 2387 MSP 08:15 → PDX 10:05', 'location': '', 'travelers': []}])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b9), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check flags an unknown arrival only', "'DL 9999 MQT (ET) → Mystery' names no zone or airport for its arrival:" in v, v)
+check('check flags lowercase words as no airports', "'DL 7777 fly → out' names no zone or airport for its departure or arrival" in v, v)
+check('check accepts two airport codes', "DL 2387" not in v, v)
+check('check says nothing about zero dismissals', 'dismissed 0' not in v, v)
+
+# P5 R4 (Sol 6, Neon 6): a bed for someone whose room starts a later night is reported for the chief to check.
+b = copy.deepcopy(_ft5)
+_fri = next(d for d in b['days'] if d['date'] == '2026-11-06')
+_walk = next((a_ for a_ in _fri['assignments'] if 'alk-around' in (a_.get('notes') or '')), None) or _fri['assignments'][-1]
+if not any(p_['user_id'] == 10 for p_ in _walk.get('participants') or []):
+    _walk.setdefault('participants', []).append({'user_id': 10})
+api, res, err = run_err(b, drive_fn=_drive)
+_fri_bed = any(r[1].startswith('Bed') and 10 in r[2] for r in auto_people(b, _fri['id']))
+check('fixture: Crew 3 gets a Friday bed from the walk-around row', _fri_bed, auto_people(b, _fri['id']))
+check('no CHECK for crew up early from home (Boise tow crew on Thursday)', not any(c.startswith('2026-11-05') for c in res['check']), res['check'])
+check('a Friday bed for Crew 3 (room from Saturday) is reported', (not _fri_bed) or any(c.startswith('2026-11-06') and 'no stay booked that night' in c for c in res['check']), (res['check'], err[-600:]))
+check('the report is printed as CHECK', (not _fri_bed) or 'CHECK: 2026-11-06' in err, err[-600:])
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

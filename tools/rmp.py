@@ -1185,6 +1185,7 @@ def cmd_fill(api: Api, args) -> None:
     wake_at: dict[int, int] = {}
     failures: list[str] = []
     tight: list[str] = []  # legs the plan doesn't leave time to drive
+    checks: list[str] = []  # things fill did as the rows say, which the chief should look at
     # A plan written in L and km (a Canadian event) gets its drive rows in km (Panel FT3 R1, Opus R1-4).
     _notes = unwrap(api.call('GET', f'/trips/{tid}/collab/notes', ok404=True) or {}, 'notes') or []
     _txt = lambda rx: next((str(n.get('content') or '') for n in _notes if re.match(rx, str(n.get('title') or ''), re.I)), '')
@@ -1398,6 +1399,7 @@ def cmd_fill(api: Api, args) -> None:
             who_of[key_] = who_of.get(key_, set()) | people_
     # Who slept at one of the plan's stays the night before a day (they get breakfast there even if they "arrive").
     lodged_before: dict[int, set] = {d['id']: set() for d in days}
+    stay_pts: dict[int, list] = {}  # each person's hotels (lat, lng), for the no-room-tonight check
     for acc_ in b.get('accommodations', []):
         trav = set()
         for r_ in b.get('reservations', []):
@@ -1410,6 +1412,10 @@ def cmd_fill(api: Api, args) -> None:
         if s_ is not None and e_ is not None:
             for j in range(s_ + 1, e_ + 1):
                 lodged_before[days[j]['id']] |= trav
+        la_, ln_ = acc_.get('place_lat'), acc_.get('place_lng')
+        if la_ is not None and ln_ is not None:
+            for t_ in trav:
+                stay_pts.setdefault(t_, []).append((float(la_), float(ln_)))
 
     # A place-less row alone doesn't put someone there for a meal or bed (P5 R2, Sol 4: "Saturday brief at the hotel"
     # on Friday evening named Crew 3, whose room starts Saturday, and gave him a Friday dinner and a 22:15 bed). On a day
@@ -1994,6 +2000,20 @@ def cmd_fill(api: Api, args) -> None:
             if bed_r >= wake_r:
                 continue  # no night left before they are up: no bed row
             plan[d['id']].append((bed_r % 1440, text))
+            # Someone with a room on other nights but none tonight is put to bed because a row that day names them:
+            # say so, as it is likely the row (a walk-around naming the local crew member who arrives Saturday) that is
+            # wrong (P5 R4, Sol 6, Neon 6, Opus).
+            # Only someone whose rows that day are by one of their own hotels: at the event with no room that night.
+            # The tow crew asleep at home in Boise before an early start is not (their rows are 700 km away).
+            for person in sorted((people_ or team) - lodged_before.get(nxt, set())):
+                pts = stay_pts.get(person) or []
+                near = any(r_.get('place') and r_['place'].get('lat') is not None and person in (r_['who'] or set())
+                           and any((lambda k_: k_ is not None and k_ < 60)(km_between(r_['place'], {'lat': q_[0], 'lng': q_[1]})) for q_ in pts) for r_ in rs)
+                if not near:
+                    continue
+                who_ = next((m.get('display_name') or m.get('name') or m.get('username') for m in b.get('members', []) if m.get('id') == person), person)
+                checks.append(f"{d.get('date')} ⚙ {text} for {who_}: no stay booked that night, though they have a room on "
+                              f"other nights; a row that day names them. If they arrive later, take them off that row and run fill again")
             if explicit:
                 key_ = (d['id'], text, hhmm(bed_r % 1440))
                 who_of[key_] = who_of.get(key_, set()) | people_
@@ -2159,10 +2179,12 @@ def cmd_fill(api: Api, args) -> None:
                 side += 1
     for line in tight:
         print(f'  TOO TIGHT: {line}', file=sys.stderr)
+    for line in checks:
+        print(f'  CHECK: {line}', file=sys.stderr)
     if dismissed:
         print(f"  DISMISSED: {len(dismissed)} ⚙ row(s) the chief deleted were not added again; delete their lines in the "
               f"{mem_title!r} note to bring them back: " + '; '.join(f"{date_of.get(did)} {t} {text[2:]}" for did, t, text in dismissed[:12]), file=sys.stderr)
-    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'dismissed': len(dismissed), 'side_trips_off_route': side, 'days': len(days), 'routing_failures': len(failures), 'too_tight': tight}, ensure_ascii=False))
+    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'dismissed': len(dismissed), 'side_trips_off_route': side, 'days': len(days), 'routing_failures': len(failures), 'too_tight': tight, 'check': checks}, ensure_ascii=False))
 
 
 def booking_span_on(bk: dict, date: str | None) -> tuple[int, int] | None:
@@ -2333,11 +2355,26 @@ def cmd_check(api: Api, args) -> None:
     try: _rules = json.loads(pathlib.Path(DEFAULT_RULES).read_text())
     except (OSError, ValueError): _rules = {}
     _tm = re.compile((_rules.get('drive_legs') or {}).get('transport_match', r'$^'))
-    _zone_word = re.compile(r'\((?:[^()]*,\s*)?(eastern|central|mountain|pacific|alaska)\)|\b(E|C|M|P|AK)[SD]?T\b|\b[A-Z]{3}\b\s*(?:\d{1,2}:\d{2}\s*)?(?:→|->)\s*\b[A-Z]{3}\b', re.I)
+    # Each end on its own side of the arrow, as the server reads it (shared rmpBookingZoneSides): a zone word, or an
+    # airport code in capitals; "MQT (ET) → Mystery" names none for its arrival (P5 R4, Neon 3).
+    _zone_word = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?:E|C|M|P|AK)[SD]?T\b|\b[A-Z]{3}\b')
     for r in b.get('reservations', []):
+        if r.get('accommodation_id') is not None:
+            continue
         text = f"{r.get('title') or ''} {r.get('location') or ''}"
-        if r.get('accommodation_id') is None and ('→' in text or '->' in text) and _tm.search(text) and not _zone_word.search(text):
-            print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its ends: write them, e.g. 'MQT (Eastern) → MSP (Central)'")
+        if not _tm.search(text):
+            continue
+        sides = None
+        for src in (r.get('title') or '', r.get('location') or ''):
+            m = re.match(r'^(.*?)(?:→|->)(.*)$', src, re.S)
+            if m:
+                sides = sides or [m.group(1), m.group(2)]
+                sides = [sides[i] if _zone_word.search(sides[i]) else (m.group(i + 1) if _zone_word.search(m.group(i + 1)) else sides[i]) for i in (0, 1)]
+        if not sides:
+            continue
+        missing = [n for n, side in zip(('departure', 'arrival'), sides) if not _zone_word.search(re.sub(r'^\s*[A-Z0-9]{2}\s?\d{1,4}\b', '', side))]
+        if missing:
+            print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its {' or '.join(missing)}: write them, e.g. 'MQT (Eastern) → MSP (Central)'")
     # ⚙ rows fill proposed and the chief deleted: fill doesn't add them again (field test 5, B5).
     mem_title = fill_memory_title()
     mem = memory_note(unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or [], mem_title)
@@ -2346,8 +2383,9 @@ def cmd_check(api: Api, args) -> None:
                    for d in b['days'] for x in d.get('notes_items', [])}
         gone = [ln for ln in memory_lines(mem.get('content'))
                 if (lambda dt, tm, tx: (dt, tm, tx.lower()))(*memory_parts(ln)) not in on_plan]
-        print(f"  ⚙ dismissed {len(gone)}: row(s) fill proposed and the chief deleted; fill won't add them again"
-              f" (delete a line in the {mem_title!r} note to bring that row back)")
+        if gone:  # nothing to say about none (P5 R4, Neon 7)
+            print(f"  ⚙ dismissed {len(gone)}: row(s) fill proposed and the chief deleted; fill won't add them again"
+                  f" (delete a line in the {mem_title!r} note to bring that row back)")
     # What the last fill reported about drive times: check can't route, so it repeats fill (P5 R2, Opus N3).
     rep = memory_report(mem.get('content')) if mem else None
     if rep is None:

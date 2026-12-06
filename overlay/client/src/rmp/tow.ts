@@ -76,7 +76,51 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
 /** For each stop, the minutes the plan leaves to drive to the next routed stop of that day: the next stop's start
  *  minus this stop's end (or start). Missing when either has no time. The chip compares the drive with it, so a
  *  row the tow can't reach in time shows (field test 4, F1: 15 travel rows were short of the chips' drive times). */
-export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Map<number, number> {
+// A row or note that says the crew sets off: "Leave PDX in the rental 10:45", "Depart Marquette towing", "03:15 +1 Leave
+// for PDX". The drive then starts at its time, not at the stop before it (P5 R4, Fable F1: fill's TOO TIGHT legs).
+const LEAVE = /^\s*(?:\d{1,2}:\d{2}\s*(?:\+1\s*)?)?(?:⚙\s*)?(?:leave|depart|set off|head (?:out|off|to|for)|drive (?:to|out))\b/i
+const noteText = (n: Any) => String(n?.text ?? n?.title ?? n?.content ?? '')
+
+/** The latest "Leave …" note of a day between two rally minutes, for these people (or nobody in particular). */
+function leaveNoteAt(notes: Any[], from: number, until: number, who: number[]): number | null {
+  let best: number | null = null
+  for (const n of notes) {
+    const m = minutes(String(n?.time || '')); if (m == null) continue
+    const t = rally(m)
+    if (t < from || t >= until || !LEAVE.test(noteText(n))) continue
+    const ids = rmpNotePeopleIds(n)
+    if (ids.length && who.length && !ids.some(id => who.includes(id))) continue
+    if (best == null || t > best) best = t
+  }
+  return best
+}
+
+/** For each plan day, the minutes between the night before's last "+1" departure ("03:15 +1 Leave for PDX" on Sunday's
+ *  list) and the day's first timed stop (PDX 04:00 Monday): the morning hotel leg's chip compares its drive with it
+ *  (P5 R4, Fable F1). Missing without such a departure. */
+export function rmpMorningSlack(days: Any[], assignments: Record<string, Any[]>, dayNotes: Record<string, Any[]> = {}): Map<number, number> {
+  const out = new Map<number, number>()
+  const byDate = new Map(days.filter(d => d.date).map(d => [String(d.date), d]))
+  for (const d of days) {
+    if (!d.date) continue
+    const prevDate = new Date(`${d.date}T12:00:00Z`); prevDate.setUTCDate(prevDate.getUTCDate() - 1)
+    const p = byDate.get(prevDate.toISOString().slice(0, 10)); if (!p) continue
+    const after = (t: string | null | undefined) => { const m = minutes(t); return m != null && m < 240 ? m + 1440 : null }
+    const deps = [
+      ...(dayNotes[String(p.id)] || []).filter(n => LEAVE.test(noteText(n))).map(n => after(n.time)),
+      ...(assignments[String(p.id)] || []).filter(a => LEAVE.test(String(a.notes || ''))).map(a => after(a.assignment_time || a.place?.place_time)),
+    ].filter((x): x is number => x != null)
+    if (!deps.length) continue
+    const first = (assignments[String(d.id)] || []).filter(a => !a.route_excluded && a.place?.lat != null)
+      .map(a => minutes(a.assignment_time || a.place?.place_time)).filter((x): x is number => x != null && x < 600)
+    if (!first.length) continue
+    const slack = Math.min(...first) + 1440 - Math.max(...deps)
+    if (slack > 0) out.set(Number(d.id), slack)
+  }
+  return out
+}
+
+export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>, dayNotes: Record<string, Any[]> = {}): Map<number, number> {
   const out = new Map<number, number>()
   for (const d of days) {
     // The rows in the order the day shows and routes them (dayMerge), paired as the map pairs them: within each group's
@@ -116,8 +160,10 @@ export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Ma
       }
       // The origin's end as the feed reads it: its clock's first instant after the start, with a written end tag
       // (shared rmpRowEndUtc), so a service ending at the second 01:10 leaves from 07:10Z (Panel FT3 R9, Sol).
-      let leave = inst(x.a, from, zx)
-      if (x.e != null && zx) {
+      // A "Leave …" note between the two rows: the drive starts then (P5 R4, Fable F1).
+      const leaveNote = leaveNoteAt(dayNotes[String(d.id)] || [], from, rally(y.t), wx)
+      let leave = inst(x.a, leaveNote ?? from, zx)
+      if (leaveNote == null && x.e != null && zx) {
         const s = inst(x.a, rally(x.t), zx), sd = new Date(`${d.date}T12:00:00Z`); if (rally(x.t) >= 1440) sd.setUTCDate(sd.getUTCDate() + 1)
         const em = ((x.e % 1440) + 1440) % 1440
         leave = rmpRowEndUtc(s * 60000, `${String(Math.floor(em / 60)).padStart(2, '0')}:${String(em % 60).padStart(2, '0')}`, zx, sd.toISOString().slice(0, 10), String(x.a.notes || '')) / 60000
@@ -149,7 +195,15 @@ export function zoneOffsetMin(zone: string | null | undefined, date: string, min
 export function useRmpLegSlack(): Map<number, number> {
   const days = useTripStore(s => s.days)
   const assignments = useTripStore(s => s.assignments)
-  return useMemo(() => rmpLegSlack(days as Any[], assignments as Any), [days, assignments])
+  const dayNotes = useTripStore(s => s.dayNotes)
+  return useMemo(() => rmpLegSlack(days as Any[], assignments as Any, dayNotes as Any), [days, assignments, dayNotes])
+}
+
+export function useRmpMorningSlack(): Map<number, number> {
+  const days = useTripStore(s => s.days)
+  const assignments = useTripStore(s => s.assignments)
+  const dayNotes = useTripStore(s => s.dayNotes)
+  return useMemo(() => rmpMorningSlack(days as Any[], assignments as Any, dayNotes as Any), [days, assignments, dayNotes])
 }
 
 export function useRmpTowing(): Set<number> {

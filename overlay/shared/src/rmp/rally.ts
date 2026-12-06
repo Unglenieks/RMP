@@ -412,9 +412,10 @@ export function rmpTravelerZone(minutes: number | null, who: number[], dayRows: 
 export function rmpBookingEndUnknown(title: string | null | undefined, location: string | null | undefined, type?: string | null): boolean {
   const s = rmpBookingZoneSides(title, location)
   if (!s || s[1] != null) return false
-  // The arrival names no zone or known airport: unknown, for a flight-like booking (a city-names-only flight's start
-  // still comes from its travelers; P5 R3, Opus R3-1); otherwise only when the other end is known.
-  return rmpIsFlightLike({ type, title, location }) || s[0] != null
+  // The arrival names no zone or known airport: unknown only for a flight-like booking (a city-names-only flight's start
+  // still comes from its travelers; P5 R3, Opus R3-1). Anything else ends in its start's zone ("Shuttle MSP (Central) →
+  // hotel"), the rule rmpBookingZonesKnown and the calendar use (P5 R4, Fable F5).
+  return rmpIsFlightLike({ type, title, location })
 }
 
 /** RMP: the zone each end of a booking is written in, [start, end]; null for an end it doesn't say. A flight-like

@@ -89,18 +89,20 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..0acafbb 100644
+index 128e30d..14600ef 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
-@@ -95,6 +95,8 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
+@@ -95,7 +95,9 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
  import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
  import { rmpHidden } from '../../rmp/hidden' // RMP
  import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
+-import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
 +import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpStageRows, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
 +import { rmpNoteTimeLine } from '../../rmp/noteTime' // RMP
- import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
++import { rmpTowSeg, useRmpLegSlack, useRmpMorningSlack, useRmpTowing } from '../../rmp/tow'
  import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
  
+ export interface DayPlanSidebarProps {
 @@ -602,7 +604,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
        // arrival with the second's departure into a phantom airport→airport leg — the
        // flight, not a drive — and surface it as a bogus connector distance (#1394).
@@ -156,7 +158,24 @@ index 128e30d..0acafbb 100644
  
        // Collect every leg of every day first, then fetch them a few at a time.
        // Each result is stored under its own key, so nothing here depends on the
-@@ -1962,6 +1976,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1186,6 +1200,7 @@ const NARROW_PLAN_PX = 320
+ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarProps) {
+   const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
+   const rmpSlack = useRmpLegSlack() // RMP: a drive that doesn't fit before the next row (field test 4, F1)
++  const rmpMorning = useRmpMorningSlack() // RMP: the morning hotel leg after a +1 departure (P5 R4, Fable F1)
+   const S = useDayPlanSidebar(props)
+   const {
+     tripId,
+@@ -1427,7 +1442,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+   // incoming mode at the top and the last stop's outgoing mode at the bottom. One no
+   // stop owns, a booking's arrival to the hotel, can only have transit planned.
+   const hotelLegRow = (dayId: number, leg: { seg: RouteSegment; name: string; targetId?: number }, placement: 'top' | 'bottom') => {
+-    const connector = <HotelRouteConnector seg={leg.seg} name={leg.name} profile={routeProfile} placement={placement} />
++    const connector = <HotelRouteConnector seg={placement === 'top' ? rmpTowSeg(leg.seg, false, rmpMorning.get(dayId)) : leg.seg} name={leg.name} profile={routeProfile} placement={placement} />
+     const targetId = leg.targetId
+     const planTransit = targetId == null ? transitLegPlanner(dayId, leg.seg) : undefined
+     const open = targetId != null
+@@ -1962,6 +1977,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                              {canEditDays && !dragDisabled && <div className="dp-grip flex flex-none cursor-grab items-center text-content-faint opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-40">
                                <GripVertical size={13} strokeWidth={1.8} />
                              </div>}
@@ -169,7 +188,7 @@ index 128e30d..0acafbb 100644
                              <Tooltip label={isLocked ? t('planner.clickToUnlock') : t('planner.keepPosition')} placement="right">
                                <button
                                  type="button"
-@@ -1982,6 +2002,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1982,6 +2003,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  )}
                                </button>
                              </Tooltip>
@@ -177,7 +196,7 @@ index 128e30d..0acafbb 100644
                              <div style={{ flex: 1, minWidth: 0 }}>
                                <div className="flex min-w-0 items-center gap-1.5">
                                  {!dayRowTour && cat && (() => {
-@@ -2005,7 +2026,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2005,7 +2027,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                    </Tooltip>
                                  )}
                                </div>
@@ -186,7 +205,7 @@ index 128e30d..0acafbb 100644
                                {/* TIME-02: the tour's end runs past the start of the day's next timed item. */}
                                {dayRowTour && <TourOverrunLine overrun={dayItemOverrun(merged, idx, day.id, tourOfPlace)} />}
                                {assignment.notes && (
-@@ -2289,8 +2310,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2289,8 +2311,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  // What the time pill actually says: a day in the middle of a
                                  // span has no time of its own, and an empty pill is noise.
                                  const timeText = [
@@ -197,7 +216,7 @@ index 128e30d..0acafbb 100644
                                  ].filter(Boolean).join(' ')
                                  // The zone a leg's time is read in. Written out it took the width
                                  // the route needs, so it is a globe that names it on hover.
-@@ -2365,7 +2386,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2365,7 +2387,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                            {daySchedule.byReservation[day.id]?.[res.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
                            {routeLegs[day.id]?.[res.id] && (() => {
                              const nextPlaceId = merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
@@ -209,7 +228,7 @@ index 128e30d..0acafbb 100644
                              return canEditDays && nextPlaceId != null ? (
                                <Tooltip label={t('dayplan.transportMode.change')} placement="top">
                                  <div role="button" tabIndex={0}  onClick={e => openIncomingLegModeMenu(e, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id])} onKeyDown={e => openLegMenuByKey(e, m => openIncomingLegModeMenu(m, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
-@@ -2476,7 +2500,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2476,7 +2501,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  {/* A link in a note goes to its own tab, and remarkBreaks
                                      keeps a single newline a line break — people write notes
                                      as lines, not as Markdown paragraphs. */}
@@ -280,7 +299,7 @@ index 6273a54..452bf06 100644
    const titleExtra = rest.join('\n').trim()
  
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
-index 7895963..684a278 100644
+index 7895963..b5ddccf 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 @@ -30,7 +30,7 @@ import { openRouteTarget } from './openRouteTarget'
@@ -288,19 +307,29 @@ index 7895963..684a278 100644
  import { edgeFadeClass, useEdgeFade } from '../../../components/useEdgeFade'
  import { useDayPreviewStore } from '../../../dayPreviewStore'
 -import { rmpTowSeg, useRmpTowing } from '../../../../rmp/tow'
-+import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../../../rmp/tow'
++import { rmpTowSeg, useRmpLegSlack, useRmpMorningSlack, useRmpTowing } from '../../../../rmp/tow'
  import { rmpHidden } from '../../../../rmp/hidden' // RMP
  
  /**
-@@ -115,6 +115,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -115,6 +115,8 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
  }) {
    const tl = useMPlanTimeline(planner, pageDayId)
    const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
 +  const rmpSlack = useRmpLegSlack() // RMP: a drive that doesn't fit before the next row (field test 4, F1)
++  const rmpMorning = useRmpMorningSlack() // RMP: the morning hotel leg after a +1 departure (P5 R4, Fable F1)
    const { t, trip, can } = planner
    const canEdit = can('day_edit', trip)
    const canEditPlaces = can('place_edit', trip)
-@@ -291,6 +292,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -265,7 +267,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+ 
+         {tl.hotelLegs.top && (
+           <HotelConnRow
+-            seg={tl.hotelLegs.top.seg}
++            seg={rmpTowSeg(tl.hotelLegs.top.seg, false, pageDayId != null ? rmpMorning.get(pageDayId) : undefined) /* RMP */}
+             name={tl.hotelLegs.top.name}
+             placement="top"
+             onTap={legTap(tl.hotelLegs.top.seg, owned(tl.hotelLegs.top.assignmentId, true))}
+@@ -291,6 +293,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
                      onEdit={canEditPlaces ? () => tl.editAssignment(row.assignment) : undefined}
                      onRemove={() => tl.removeAssignment(row.assignment)}
                      overrun={planner.toursEnabled ? tl.tourOverrun(row.item) : null}
@@ -308,7 +337,7 @@ index 7895963..684a278 100644
                    />
                    {dayScheduleFor('assignment', row.assignment.id)}
                  </Fragment>
-@@ -300,6 +302,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -300,6 +303,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
                  <Fragment key={row.key}>
                    <TransportRow
                      res={row.res}
@@ -316,7 +345,7 @@ index 7895963..684a278 100644
                      dayId={day.id}
                      chrome={chrome}
                      reorder={reorderFor(row.item)}
-@@ -335,6 +338,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -335,6 +339,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
                  <NoteRow
                    key={row.key}
                    note={row.note}
@@ -324,7 +353,7 @@ index 7895963..684a278 100644
                    chrome={chrome}
                    reorder={reorderFor(row.item)}
                    drag={dragFor(row)}
-@@ -346,7 +350,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -346,7 +351,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
                return (
                  <ConnRow
                    key={row.key}
