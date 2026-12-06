@@ -1042,7 +1042,8 @@ def memory_lines(content: str | None) -> set[str]:
 
 def memory_line(date: str | None, t: str, text: str, ids) -> str:
     bare = text[len(AUTO) + 1:] if text.startswith(AUTO) else text
-    return f"{date} {t} {bare} | {','.join(str(i) for i in sorted(ids))}"
+    # Stripped as memory_lines strips what it reads: a row for nobody ended in "| " and never matched (Panel FT3 R10, Opus R10-3).
+    return f"{date} {t} {bare} | {','.join(str(i) for i in sorted(ids))}".strip()
 
 
 def memory_parts(line: str) -> tuple[str, str, str]:
@@ -1085,7 +1086,9 @@ def cmd_fill(api: Api, args) -> None:
             p = a.get('place') or places.get(a['place_id']) or {}
             out.append({'t': mins(a.get('assignment_time') or p.get('place_time')), 'end': mins(a.get('assignment_end_time')),
                         'text': a.get('notes') or '', 'place': p, 'kind': 'stop', 'id': a.get('id'),
-                        'route_excluded': bool(a.get('route_excluded')), 'remote': bool(remote_re.search(a.get('notes') or '')),
+                        # A stop places its people even if its text mentions a call ("call ahead for ice"): only a
+                        # place-less row can be a call (Panel FT3 R10, Opus R10-4).
+                        'route_excluded': bool(a.get('route_excluded')), 'remote': False,
                         'who': {x['user_id'] for x in a.get('participants') or []}})
         for n in d.get('notes_items', []):
             if str(n.get('text', '')).startswith(AUTO):

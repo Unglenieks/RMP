@@ -1,8 +1,16 @@
 diff --git a/client/src/components/Map/dayRoutePlan.ts b/client/src/components/Map/dayRoutePlan.ts
-index 967b8f7..2aae753 100644
+index 967b8f7..90e06c8 100644
 --- a/client/src/components/Map/dayRoutePlan.ts
 +++ b/client/src/components/Map/dayRoutePlan.ts
-@@ -88,7 +88,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -4,6 +4,7 @@ import { getDayBookendHotels, shouldDrawMorningLeg, shouldDrawEveningLeg, type C
+ import { withinDriveRange } from '@trek/shared/roadtrip'
+ import type { Accommodation, AssignmentsMap, Day, Place, Reservation } from '../../types'
+ import { projectedById, type TourStageStops } from './dayTourProjection'
++import { rmpRouteGroups } from '../../rmp/routeGroups' // RMP
+ 
+ export const TRANSPORT_TYPES = ['flight', 'train', 'bus', 'car', 'taxi', 'bicycle', 'cruise', 'ferry', 'cable_car', 'transit', 'transport_other']
+ 
+@@ -88,7 +89,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
    const projected = projectedById(da, input.toursEnabled ?? false, input.places, input.tourStageStops)
  
    type Entry =
@@ -11,7 +19,7 @@ index 967b8f7..2aae753 100644
      | { kind: 'tour'; start: { lat: number; lng: number } | null; end: { lat: number; lng: number } | null; pos: number; time: string | null; mode: string | null; incoming: string | null }
      | { kind: 'transport'; from: { lat: number; lng: number } | null; to: { lat: number; lng: number } | null; pos: number; carrier: boolean }
    const entries: Entry[] = merged.flatMap((item): Entry[] => {
-@@ -108,6 +108,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -108,6 +109,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
          mode: (a as { leg_transport_mode?: string | null }).leg_transport_mode ?? null,
          // Boundary-leg mode (#1281 follow-up): mode of the leg arriving at this place.
          incoming: (a as { incoming_leg_transport_mode?: string | null }).incoming_leg_transport_mode ?? null,
@@ -19,7 +27,7 @@ index 967b8f7..2aae753 100644
        }]
      }
      if (item.type !== 'transport') return []
-@@ -130,7 +131,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -130,7 +132,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
      currentRun = []
      runHasPlace = false
    }
@@ -31,7 +39,7 @@ index 967b8f7..2aae753 100644
      if (entry.kind === 'tour') {
        if (entry.start) {
          const prev = currentRun[currentRun.length - 1]
-@@ -158,6 +162,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -158,6 +163,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
      }
    }
    closeRun()
@@ -39,28 +47,6 @@ index 967b8f7..2aae753 100644
  
    // Bookend the route with the day's accommodation, so the drawn line matches the
    // sidebar's hotel legs.
-@@ -236,3 +241,21 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
- 
-   return runsWithHotel
- }
-+
-+/** RMP: a day's route entries, one list per person's own path when two neighbouring place rows share nobody (the crew
-+ *  flying from Marquette, the client towing from Boise): each person's rows plus the rows for nobody in particular and
-+ *  the bookings, the same list once. Any other day is one list, as before. */
-+export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entries: E[]): E[][] {
-+  const places = entries.filter(e => e.kind === 'place')
-+  const split = places.some((e, i) => i > 0 && (e.who || []).length > 0 && (places[i - 1].who || []).length > 0
-+    && !(e.who || []).some(u => (places[i - 1].who || []).includes(u)))
-+  if (!split) return [entries]
-+  const people = [...new Set(places.flatMap(e => e.who || []))]
-+  const seen = new Map<string, E[]>()
-+  for (const u of people) {
-+    const list = entries.filter(e => !(e.who || []).length || (e.who || []).includes(u))
-+    const key = list.map(e => entries.indexOf(e)).join(',')
-+    if (!seen.has(key)) seen.set(key, list)
-+  }
-+  return [...seen.values()]
-+}
 diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
 index 87e0811..4164b94 100644
 --- a/client/src/components/Planner/ReservationModal.tsx
@@ -108,7 +94,7 @@ index 87e0811..4164b94 100644
        </div>
  
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
-index 7895963..b69d9c7 100644
+index 7895963..684a278 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 @@ -30,7 +30,7 @@ import { openRouteTarget } from './openRouteTarget'
@@ -128,7 +114,31 @@ index 7895963..b69d9c7 100644
    const { t, trip, can } = planner
    const canEdit = can('day_edit', trip)
    const canEditPlaces = can('place_edit', trip)
-@@ -346,7 +347,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+@@ -291,6 +292,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+                     onEdit={canEditPlaces ? () => tl.editAssignment(row.assignment) : undefined}
+                     onRemove={() => tl.removeAssignment(row.assignment)}
+                     overrun={planner.toursEnabled ? tl.tourOverrun(row.item) : null}
++                    rmpTag={row.item.rmpTag}
+                   />
+                   {dayScheduleFor('assignment', row.assignment.id)}
+                 </Fragment>
+@@ -300,6 +302,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+                 <Fragment key={row.key}>
+                   <TransportRow
+                     res={row.res}
++                    rmpTag={row.item.rmpTag}
+                     dayId={day.id}
+                     chrome={chrome}
+                     reorder={reorderFor(row.item)}
+@@ -335,6 +338,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
+                 <NoteRow
+                   key={row.key}
+                   note={row.note}
++                  rmpTag={row.item.rmpTag}
+                   chrome={chrome}
+                   reorder={reorderFor(row.item)}
+                   drag={dragFor(row)}
+@@ -346,7 +350,7 @@ function PlanDayPage({ planner, shell, dayId: pageDayId, active, editing, legMen
                return (
                  <ConnRow
                    key={row.key}
@@ -137,6 +147,19 @@ index 7895963..b69d9c7 100644
                    onTap={legTap(row.seg, row.assignmentId != null ? owned(row.assignmentId, false) : owned(row.incomingAssignmentId, true))}
                  />
                )
+diff --git a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+index 07a1e7f..3f8de38 100644
+--- a/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MPlaceEditSheet.tsx
+@@ -268,7 +268,7 @@ export default function MPlaceEditSheet({ planner, onOpenExpense }: MPlaceEditSh
+         {sheetPlace && sheetAssignmentId && (
+           <RmpRowHead day={planner.days.find(d => d.id === ctxAssignment?.day_id)}
+             rowsHere={(storedAssignments[String(ctxAssignment?.day_id)] || []).filter(a => a.place?.id === sheetPlace.id).length}
+-            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={FIELD_CLS}>
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={FIELD_CLS} time={form.place_time}>
+             <PlTimeFields
+               planner={planner}
+               startTime={form.place_time}
 diff --git a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 index 93576f0..fb000d3 100644
 --- a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
@@ -261,61 +284,73 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..660eae0 100644
+index 33d6b74..f35f7ad 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,7 @@
 -import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowZones, zoneFromText } from '@trek/shared'
++import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpBookingZones, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowZones, zoneFromText } from '@trek/shared'
 +import { rmpBookingKey, rmpDayDate } from '../rmp/bookingClock' // RMP
 +import { placeZone, zoneShort } from '../rmp/printModel' // RMP
-+import { rmpSetOccurrence } from '../rmp/occurrence' // RMP
++import { rmpRangeTags } from '../rmp/printClock' // RMP
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -396,7 +399,53 @@ export function chronoKeyOf(
+@@ -13,6 +16,8 @@ export interface MergedItem {
+   type: 'place' | 'note' | 'transport'
+   sortKey: number
+   data: any
++  /** RMP: the zone tags beside its start and end clocks on screen (rmpTagItems). */
++  rmpTag?: { start: string; end: string }
+ }
+ 
+ /** Reads a booking's time on one day, as getDisplayTimeForDay does. */
+@@ -385,18 +390,93 @@ function applyChronoOrder(
+  * day in order read the same key, or a day whose flights and stops were put in the order
+  * they happen would read as out of order on every move.
+  */
+-export function chronoKeyOf(
+-  items: readonly MergedItem[],
+-  dayId: number,
+-  getDisplayTime: DisplayTimeOf
+-): (it: MergedItem) => number | null {
++/** RMP: what the day's order and its zone tags both need: each row's clock, text and zone (rmpRowZones, or the share
++ *  page's server-resolved rmp_zone), and whether the day orders by instant (the fall-back night, or both tags named). */
++function rmpDayContext(items: readonly MergedItem[], dayId: number, getDisplayTime: DisplayTimeOf) {
+   const clockOf = (it: MergedItem): number | null => {
+     if (it.type === 'place') return parseTimeToMinutes(it.data?.place?.place_time)
+     if (it.type === 'note') return parseTimeToMinutes(leadingClock(it.data?.time)) // RMP: a note time may carry detail
      return parseTimeToMinutes(getDisplayTime(it.data, dayId))
    }
-   const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
--  return it => (zoned.has(it) ? (zoned.get(it) as number) : rallyMinutes(clockOf(it))) // RMP: rally day
-+  // RMP: rally day; a booking by its own date (rmp/bookingClock); on the fall-back night, rows that name CDT and CST
-+  // by the instant (rmpFallBackShift).
 +  const textOf = (it: MergedItem): string => it.type === 'place' ? String(it.data?.notes ?? '')
 +    : it.type === 'note' ? `${it.data?.text ?? ''} ${it.data?.time ?? ''}` : String(it.data?.title ?? '')
 +  // A day whose night is the fall-back one (or that names both CDT and CST) orders by instant (Panel FT3 R8, Astra).
 +  const placeZone0 = items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null
-+  const both = rmpDayHasBothTags(items.map(textOf)) || rmpIsFallBackNight(placeZone0, rmpDayDate(dayId))
-+  // On a day that names both, every row by its instant in its own zone (its written zone, else its venue's, else the
-+  // day's first venue's), so the repeated hour reads in the order it happens (Panel FT3 R7, Astra).
-+  // Each row's zone by the rule the feed and print use (rmpRowZones): a place-less row is where the crew is at that
-+  // time, not at the day's first venue (Panel FT3 R9, Astra: a Detroit note sorted by Chicago time).
-+  const rowZone = new Map<MergedItem, string | null>()
-+  {
-+    const list = items.filter(it => it.type === 'place' || it.type === 'note')
-+    const whoOf = (it: MergedItem): number[] => it.type === 'place' ? (it.data?.participants || []).map((p: { user_id: number }) => p.user_id) : (() => { // a note's people (day_notes.rmp_people, a JSON array of ids)
-+      const raw = it.data?.rmp_people; try { const v = Array.isArray(raw) ? raw : typeof raw === 'string' && raw ? JSON.parse(raw) : []; return Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : [] } catch { return [] }
-+    })()
-+    const zs = rmpRowZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })))
-+    // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
-+    list.forEach((it, i) => rowZone.set(it, it.data && 'rmp_zone' in it.data ? (it.data.rmp_zone as string | null) : zs[i]))
-+  }
-+  // The occurrence each row's clock means, shown beside it on screen (rmp/occurrence; Panel FT3 R9, Sol).
 +  const civil = rmpDayDate(dayId)
-+  const multiZone = new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => (civil ? zoneShort(z as string, civil) : z))).size > 1
-+  for (const it of items) {
-+    if (it.type !== 'place' && it.type !== 'note') continue
-+    let tag = ''
-+    const rm = rallyMinutes(clockOf(it))
-+    if (both && civil && rm != null) {
-+      const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1)
-+      const m = rm % 1440, hm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-+      tag = rmpOccurrenceTag(d.toISOString().slice(0, 10), hm, rowZone.get(it) ?? zoneFromText(textOf(it)), textOf(it))
-+    }
-+    // A day whose rows are in more than one zone (crew in Marquette, client in Boise): every timed row says its zone,
-+    // as the printout does (field test 5, B9: "05:00" Eastern and "05:00" Mountain looked the same on the share page).
-+    if (!tag && multiZone && rm != null && civil) { const z = rowZone.get(it); if (z) tag = zoneShort(z, civil) }
-+    rmpSetOccurrence(it.type === 'place' ? 'a' : 'n', it.data?.id, tag)
-+  }
++  const both = rmpDayHasBothTags(items.map(textOf)) || rmpIsFallBackNight(placeZone0, civil)
++  // Each row's zone by the rule the feed and print use (rmpRowZones): a place-less row is where its own people are at
++  // that time (Panel FT3 R9, Astra; field test 5, B1).
++  const rowZone = new Map<MergedItem, string | null>()
++  const list = items.filter(it => it.type === 'place' || it.type === 'note')
++  const whoOf = (it: MergedItem): number[] => it.type === 'place' ? (it.data?.participants || []).map((p: { user_id: number }) => p.user_id) : (() => { // a note's people (day_notes.rmp_people, a JSON array of ids)
++    const raw = it.data?.rmp_people; try { const v = Array.isArray(raw) ? raw : typeof raw === 'string' && raw ? JSON.parse(raw) : []; return Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : [] } catch { return [] }
++  })()
++  const zs = rmpRowZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })))
++  // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
++  list.forEach((it, i) => rowZone.set(it, it.data && 'rmp_zone' in it.data ? (it.data.rmp_zone as string | null) : zs[i]))
++  return { clockOf, textOf, both, rowZone, civil }
++}
++
++export function chronoKeyOf(
++  items: readonly MergedItem[],
++  dayId: number,
++  getDisplayTime: DisplayTimeOf
++): (it: MergedItem) => number | null {
++  const { clockOf, textOf, both, rowZone } = rmpDayContext(items, dayId, getDisplayTime)
+   const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
+-  return it => (zoned.has(it) ? (zoned.get(it) as number) : rallyMinutes(clockOf(it))) // RMP: rally day
++  // RMP: rally day; a booking by its own date (rmp/bookingClock); on such a day every row by its instant in its own zone,
++  // so the repeated hour reads in the order it happens (Panel FT3 R7–R9).
 +  const zoneOf = (it: MergedItem): string | null => rowZone.get(it) ?? zoneFromText(textOf(it)) ?? (it.type === 'place' ? placeZone(it.data?.place) : (it.type !== 'note' ? transportTimeZone(it.data, dayId) : null))
 +  const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
 +  const dayDate = both ? rmpDayDate(dayId) : null
@@ -325,9 +360,69 @@ index 33d6b74..660eae0 100644
 +  return it => (zoned.has(it) && !both ? (zoned.get(it) as number)
 +    : it.type !== 'place' && it.type !== 'note' ? shift(it, rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId))
 +    : shift(it, rallyMinutes(clockOf(it))))
++}
++
++/** RMP: the zone tag beside each clock on screen (planner, phone timeline, share page), carried on the merged row
++ *  (`rmpTag`), as on paper and in the calendar: on the night the clocks go back, which of the two 01:xx a clock means
++ *  (and the end's own, when a range crosses the change); on a day whose rows span zones, each row's zone; a booking
++ *  between zones, each end's (Panel FT3 R9–R10, Sol, Opus; field test 5, B9). Pure: it sets fields on the rows it is
++ *  given, which getMergedItems creates for each call. */
++export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: DisplayTimeOf = getDisplayTimeForDay): MergedItem[] {
++  const { clockOf, textOf, both, rowZone, civil } = rmpDayContext(items, dayId, getDisplayTime)
++  const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
++  const civilOf = (rm: number) => { const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
++  const multiZone = !!civil && new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => zoneShort(z as string, civil))).size > 1
++  for (const it of items) {
++    it.rmpTag = undefined
++    if (!civil) continue
++    if (it.type === 'place' || it.type === 'note') {
++      const rm = rallyMinutes(clockOf(it)), z = rowZone.get(it) ?? zoneFromText(textOf(it))
++      if (rm == null) continue
++      let start = both ? rmpOccurrenceTag(civilOf(rm), hm(rm % 1440), z, textOf(it)) : ''
++      let end = ''
++      const endClock = it.type === 'place' ? it.data?.place?.end_time : null
++      if (both && endClock && z) {
++        const r = rmpRangeTags({ time: it.data?.place?.place_time, end: endClock, zone: z, what: textOf(it) }, civil)
++        if (r) { start = r[0]; end = r[1] !== r[0] ? r[1] : '' }
++      }
++      if (!start && multiZone && z) start = zoneShort(z, civil)
++      if (start || end) it.rmpTag = { start, end }
++    } else {
++      // A booking: each end in its written zone, else its endpoint's (transportTimeZone).
++      const r = it.data, written = rmpBookingZones(r?.title, r?.location)
++      const zs = written[0] ?? transportTimeZone(r, dayId), ze = written[1] ?? written[0] ?? zs
++      const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
++      const tagAt = (iso: string, z: string | null): string => {
++        const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
++        if (!m || !z) return ''
++        return (both && rmpOccurrenceTag(m[1], m[2], z, '')) || (multiZone || (zs && ze && zs !== ze) ? zoneShort(z, m[1]) : '')
++      }
++      const start = tagAt(st, zs), end = tagAt(en, ze)
++      if (start || end) it.rmpTag = { start, end }
++    }
++  }
++  return items
  }
  
  /**
+@@ -704,6 +784,17 @@ export function getMergedItems(opts: {
+   dayTransports: any[]
+   dayId: number
+   getDisplayTime?: (r: any, dayId: number) => string | null
++}): MergedItem[] {
++  // RMP: each row carries its zone tags (rmpTagItems).
++  return rmpTagItems(getMergedItemsInOrder(opts), opts.dayId, opts.getDisplayTime ?? getDisplayTimeForDay)
++}
++
++function getMergedItemsInOrder(opts: {
++  dayAssignments: any[]
++  dayNotes: any[]
++  dayTransports: any[]
++  dayId: number
++  getDisplayTime?: (r: any, dayId: number) => string | null
+ }): MergedItem[] {
+   const { dayAssignments: da, dayNotes: dn, dayTransports: transport, dayId } = opts
+   const getDisplayTime = opts.getDisplayTime ?? getDisplayTimeForDay
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
 index f04a6b5..ea502be 100644
 --- a/server/src/nest/reservations/reservations.service.ts
@@ -475,94 +570,191 @@ index 10239e1..3be6474 100644
  
      it('RESV-SVC-004: auto-creates the accommodation for a hotel with create_accommodation', async () => {
 diff --git a/client/src/components/Planner/DayPlanPlaceSubline.tsx b/client/src/components/Planner/DayPlanPlaceSubline.tsx
-index 51b1e7d..5abaee7 100644
+index 51b1e7d..698bbc1 100644
 --- a/client/src/components/Planner/DayPlanPlaceSubline.tsx
 +++ b/client/src/components/Planner/DayPlanPlaceSubline.tsx
-@@ -15,6 +15,7 @@ import { formatPlannedTourDuration, plannedTotalText, type TourPlannedTimes } fr
- import { WalkProgressPill } from '../Tours/walk/WalkStations';
- import { TimePill } from './planParts';
- import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
-+import { rmpOcc } from '../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
- 
- type DayRowTourTimes = TourPlannedTimes & { tour?: TourListItem };
- 
-@@ -134,7 +135,7 @@ export function DayPlanPlaceSubline({
+@@ -26,6 +26,8 @@ interface DayPlanPlaceSublineProps {
+   timeFormat: string;
+   /** CW-03: the row's day assignment, which a city walk's progress belongs to. */
+   assignmentId?: number;
++  /** RMP: zone tags beside the clocks (dayMerge rmpTagItems). */
++  rmpTag?: { start: string; end: string };
+   /** MDT-02: the stage of a multi-day tour the day holds, by its starting stop's key; absent for the whole tour. */
+   tourStageKey?: string | null;
+ }
+@@ -113,6 +115,7 @@ export function DayPlanPlaceSubline({
+   timeFormat,
+   assignmentId,
+   tourStageKey,
++  rmpTag,
+ }: DayPlanPlaceSublineProps) {
+   const { locale } = useTranslation();
+   const dayRowTour = tourTimes?.tour;
+@@ -134,8 +137,8 @@ export function DayPlanPlaceSubline({
        )}
        {place.place_time && !dayRowTour && (
          <TimePill quiet>
 -          {formatTime(place.place_time, locale, timeFormat)}{isAfterMidnight(place.place_time) ? ' +1' : ''}
-+          {formatTime(place.place_time, locale, timeFormat)}{isAfterMidnight(place.place_time) ? ' +1' : ''}{rmpOcc('a', assignmentId)}
-           {place.end_time ? ` – ${formatTime(place.end_time, locale, timeFormat)}` : ''}
+-          {place.end_time ? ` – ${formatTime(place.end_time, locale, timeFormat)}` : ''}
++          {formatTime(place.place_time, locale, timeFormat)}{isAfterMidnight(place.place_time) ? ' +1' : ''}{rmpTag?.start ? ` ${rmpTag.start}` : ''}
++          {place.end_time ? ` – ${formatTime(place.end_time, locale, timeFormat)}${rmpTag?.end ? ` ${rmpTag.end}` : ''}` : ''}
          </TimePill>
        )}
+       {dayRowTour ? (
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..067bd96 100644
+index 128e30d..b90980f 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,6 +95,7 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
  import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
  import { rmpHidden } from '../../rmp/hidden' // RMP
  import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
-+import { rmpOcc } from '../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
++import { rmpRouteGroups } from '../../rmp/routeGroups' // RMP
  import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
  import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
  
-@@ -2476,7 +2477,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -602,7 +603,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+       // arrival with the second's departure into a phantom airport→airport leg — the
+       // flight, not a drive — and surface it as a bogus connector distance (#1394).
+       let curHasPlace = false
+-      for (const it of merged) {
++      // RMP: one path per group when neighbouring rows share nobody, as the map draws it (rmp/routeGroups; field test 5 B8).
++      for (const rmpGroup of rmpRouteGroups(merged.map(it => ({ kind: it.type, who: it.type === 'place' ? ((it.data.participants || []) as { user_id: number }[]).map(p => p.user_id) : [], it })))) {
++      for (const { it } of rmpGroup) {
+         if (it.type === 'place' && it.data.route_excluded) continue
+         const tour = it.type === 'place' ? projected.get(it.data.id) : undefined
+         if (tour?.kind === 'tour') {
+@@ -659,6 +662,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+         }
+       }
+       if (cur.length >= 2 && curHasPlace) runs.push(cur)
++      cur = []
++      curHasPlace = false
++      }
+ 
+       // Hotel bookend legs: the drive from the day's accommodation to the first located
+       // waypoint of the day (morning) and from the last one back to it (evening). Only when
+@@ -2005,7 +2011,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                   </Tooltip>
+                                 )}
+                               </div>
+-                              <DayPlanPlaceSubline place={place} cat={cat} tourTimes={tourTimes} isTourPlace={!!isTourPlace} timeFormat={timeFormat} assignmentId={assignment.id} tourStageKey={assignment.tour_stage_key} />
++                              <DayPlanPlaceSubline place={place} cat={cat} tourTimes={tourTimes} isTourPlace={!!isTourPlace} timeFormat={timeFormat} assignmentId={assignment.id} tourStageKey={assignment.tour_stage_key} rmpTag={item.rmpTag} />
+                               {/* TIME-02: the tour's end runs past the start of the day's next timed item. */}
+                               {dayRowTour && <TourOverrunLine overrun={dayItemOverrun(merged, idx, day.id, tourOfPlace)} />}
+                               {assignment.notes && (
+@@ -2289,8 +2295,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                                 // What the time pill actually says: a day in the middle of a
+                                 // span has no time of its own, and an empty pill is noise.
+                                 const timeText = [
+-                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (rmpBookingNextDay(displayTime, dispTime, day.id) ? ' +1' : '') : '', // RMP: by the booking's own date
+-                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${rmpBookingNextDay(res.reservation_end_time, endTime, day.id) ? ' +1' : ''}` : '',
++                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (rmpBookingNextDay(displayTime, dispTime, day.id) ? ' +1' : '') + (item.rmpTag?.start ? ` ${item.rmpTag.start}` : '') : '', // RMP: by the booking's own date; zone tag
++                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${rmpBookingNextDay(res.reservation_end_time, endTime, day.id) ? ' +1' : ''}${item.rmpTag?.end ? ` ${item.rmpTag.end}` : ''}` : '',
+                                 ].filter(Boolean).join(' ')
+                                 // The zone a leg's time is read in. Written out it took the width
+                                 // the route needs, so it is a globe that names it on hover.
+@@ -2365,7 +2371,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+                           {daySchedule.byReservation[day.id]?.[res.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
+                           {routeLegs[day.id]?.[res.id] && (() => {
+                             const nextPlaceId = merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
+-                            const connector = <RouteConnector seg={routeLegs[day.id]![res.id]} profile={routeProfile} />
++                            // RMP: the through-leg under a booking with no location is the leg from the row before it:
++                            // towing, slack and "another group" as on that row's own chip (Panel FT3 R10, Opus R10-2).
++                            const rmpFrom = merged.slice(0, idx).reverse().find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
++                            const connector = <RouteConnector seg={rmpFrom != null ? rmpTowSeg(routeLegs[day.id]![res.id], rmpTow.has(rmpFrom), rmpSlack.get(rmpFrom)) : routeLegs[day.id]![res.id]} profile={routeProfile} />
+                             return canEditDays && nextPlaceId != null ? (
+                               <Tooltip label={t('dayplan.transportMode.change')} placement="top">
+                                 <div role="button" tabIndex={0}  onClick={e => openIncomingLegModeMenu(e, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id])} onKeyDown={e => openLegMenuByKey(e, m => openIncomingLegModeMenu(m, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
+@@ -2476,7 +2485,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  {/* A link in a note goes to its own tab, and remarkBreaks
                                      keeps a single newline a line break — people write notes
                                      as lines, not as Markdown paragraphs. */}
 -                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{isAfterMidnight(note.time) ? `${note.time} +1` : note.time}</Markdown>
-+                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{(isAfterMidnight(note.time) ? `${note.time} +1` : note.time) + rmpOcc('n', note.id)}</Markdown>
++                                <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={markdownLinkComponents}>{(isAfterMidnight(note.time) ? `${note.time} +1` : note.time) + (item.rmpTag?.start ? ` ${item.rmpTag.start}` : '')}</Markdown>
                                </div>
                              )}
                              <RmpNotePeopleLine note={note} tripId={tripId} className="mt-0.5 text-[11px] text-content-faint" />
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-index 6273a54..fe99fb6 100644
+index 6273a54..452bf06 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-@@ -30,6 +30,7 @@ import { MPlanFlightLine } from '../MFlightLiveStrip'
- import { RmpRowPeople } from '../../../../rmp/rowContext'
- import { RmpNotePeopleLine } from '../../../../rmp/notePeople'
- import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
-+import { rmpOcc } from '../../../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
+@@ -133,7 +133,8 @@ const ROW_CODE = 'flex-none whitespace-nowrap font-geist text-[0.71875rem] text-
  
- /**
-  * The five row types of the mobile day timeline (place / manual transport /
+ // ── b3) Place row ────────────────────────────────────────────────────────────
+ 
+-export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReservations, chrome, reorder, drag, onOpen, onEdit, onRemove, overrun }: {
++export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReservations, chrome, reorder, drag, onOpen, onEdit, onRemove, overrun, rmpTag }: {
++  rmpTag?: { start: string; end: string }
+   assignment: Assignment
+   /** Its number on the map (#2584); none for a service stop. */
+   stopNumber?: number
 @@ -152,7 +153,7 @@ export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReserv
    const { t } = chrome
    const place = assignment.place
    const CatIcon = getCategoryIcon(place?.category?.icon)
 -  const time = fmtTime(place?.place_time, chrome)
-+  const time = fmtTime(place?.place_time, chrome) + (place?.place_time ? rmpOcc('a', assignment.id) : '')
++  const time = fmtTime(place?.place_time, chrome) + (place?.place_time && rmpTag?.start ? ` ${rmpTag.start}` : '') // RMP: zone tag (dayMerge rmpTagItems)
    const blurCodes = useBlurBookingCodes()
    // One line per booking on the stop (#2201). A single one keeps the bare
    // status line it always had; once there are several, the title tells them
-@@ -590,7 +591,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
+@@ -263,7 +264,8 @@ export function PlaceRow({ assignment, stopNumber, fullPlace, tour, linkedReserv
+ 
+ // ── b1) Manual transport / booking row ───────────────────────────────────────
+ 
+-export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen }: {
++export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen, rmpTag }: {
++  rmpTag?: { start: string; end: string }
+   res: TransportEntry
+   dayId: number
+   chrome: RowChrome
+@@ -279,7 +281,7 @@ export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen }: {
+   const bt = (clock: string, raw: string | null | undefined) =>
+     formatTime(clock.slice(0, 5), chrome.language, chrome.timeFormat) + (rmpBookingNextDay(raw, clock, dayId) ? ' +1' : '')
+   const time = start
+-    ? `${bt(start, getDisplayTimeForDay(res, dayId))}${phase === 'single' && end ? ` – ${bt(end, res.reservation_end_time)}` : ''}`
++    ? `${bt(start, getDisplayTimeForDay(res, dayId))}${rmpTag?.start ? ` ${rmpTag.start}` : ''}${phase === 'single' && end ? ` – ${bt(end, res.reservation_end_time)}${rmpTag?.end ? ` ${rmpTag.end}` : ''}` : ''}` // RMP: zone tags
+     : ''
+   const sub = transportSubtitle(res, chrome.t)
+   const tripId = useTripStore(st => st.trip?.id)
+@@ -577,7 +579,8 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
+ 
+ // ── b5) Day-note row ─────────────────────────────────────────────────────────
+ 
+-export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false }: {
++export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false, rmpTag }: {
++  rmpTag?: { start: string; end: string }
+   /** RMP: a tap opens the note's editor outside edit mode too, as a place row's pencil does (field test 3, B9). */
+   tapToEdit?: boolean
+   note: DayNote
+@@ -590,7 +593,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
    const skin = noteSurface(note.color)
    // The time column is a free detail line; only a leading HH:MM is a real time.
    const { time: noteTime, detail } = splitNoteTime(note.time)
 -  const time = noteTime ? fmtTime(noteTime, chrome) : ''
-+  const time = noteTime ? fmtTime(noteTime, chrome) + rmpOcc('n', note.id) : ''
++  const time = noteTime ? fmtTime(noteTime, chrome) + (rmpTag?.start ? ` ${rmpTag.start}` : '') : '' // RMP: zone tag
    const [title, ...rest] = note.text.split('\n')
    const titleExtra = rest.join('\n').trim()
  
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
-index 0afe1f7..a89426d 100644
+index 0afe1f7..78b64d0 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
 +++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
-@@ -19,6 +19,7 @@ import { SharedPlaceDetails, type SharedPlaceLike } from './SharedPlaceDetails'
- import { spanLabelKey, transportFacts, type SharedTransport } from './sharedTripModel'
- import { rmpSharedRowNotes } from '../../rmp/SharedBrief'
- import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
-+import { rmpOcc } from '../../rmp/occurrence' // RMP: which 01:xx on the fall-back night
- 
- const DAY_HEAD_SELECTED = 'color-mix(in srgb, var(--accent) 12%, transparent)'
- 
-@@ -103,6 +104,7 @@ export function SharedDayCard(p: SharedDayCardProps) {
+@@ -96,13 +96,15 @@ export function SharedDayCard(p: SharedDayCardProps) {
+             <p className="px-2 py-2.5 text-content-faint" style={fs(12, 'body')}>{t('dayplan.emptyDay')}</p>
+           ) : (
+             p.items.map(item => {
+-              if (item.type === 'transport') return <TransportRow key={item.data.__leg ? `t-${item.data.id}-leg${item.data.__leg.index}` : `t-${item.data.id}`} r={item.data} dayId={day.id} />
+-              if (item.type === 'note') return <NoteRow key={`n-${item.data.id}`} note={item.data} />
++              if (item.type === 'transport') return <TransportRow key={item.data.__leg ? `t-${item.data.id}-leg${item.data.__leg.index}` : `t-${item.data.id}`} r={item.data} dayId={day.id} tag={item.rmpTag} />
++              if (item.type === 'note') return <NoteRow key={`n-${item.data.id}`} note={item.data} tag={item.rmpTag?.start} />
+               if (!item.data.place) return null
+               return (
                  <PlaceRow
                    key={`p-${item.data.id}`}
                    place={item.data.place}
-+                  occ={rmpOcc('a', item.data.id)}
++                  occ={item.rmpTag?.start ? ` ${item.rmpTag.start}` : ''}
++                  occEnd={item.rmpTag?.end ? ` ${item.rmpTag.end}` : ''}
                    notes={rmpSharedRowNotes(item.data.notes, (item.data as { rmp_people?: string[] }).rmp_people)}
                    number={p.stopNumber[item.data.id]}
                    category={p.categories.find(c => c.id === item.data.place.category_id) ?? item.data.place.category ?? null}
@@ -571,23 +763,50 @@ index 0afe1f7..a89426d 100644
  }
  
 -export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
-+export function PlaceRow({ place, notes, number, category, occ = '' }: PlaceRowProps & { occ?: string }) {
++export function PlaceRow({ place, notes, number, category, occ = '', occEnd = '' }: PlaceRowProps & { occ?: string; occEnd?: string }) {
    const { locale } = useTranslation()
    const timeFormat = useSettingsStore(s => s.settings.time_format)
    const color = safeHexColor(category?.color, '#6366f1')
    const CatIcon = getCategoryIcon(category?.icon)
    const time = place.place_time
 -    ? `${formatTime(place.place_time, locale, timeFormat)}${isAfterMidnight(place.place_time) ? ' +1' : ''}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}` : ''}`
-+    ? `${formatTime(place.place_time, locale, timeFormat)}${isAfterMidnight(place.place_time) ? ' +1' : ''}${occ}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}` : ''}`
++    ? `${formatTime(place.place_time, locale, timeFormat)}${isAfterMidnight(place.place_time) ? ' +1' : ''}${occ}${place.end_time ? ` → ${formatTime(place.end_time, locale, timeFormat)}${occEnd}` : ''}`
      : null
    return (
      <div className="flex items-start gap-2.5 rounded-xl px-2 py-2">
+@@ -174,7 +176,7 @@ export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
+   )
+ }
+ 
+-function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
++function TransportRow({ r, dayId, tag }: { r: SharedTransport; dayId: number; tag?: { start: string; end: string } }) {
+   const { t, locale } = useTranslation()
+   const timeFormat = useSettingsStore(s => s.settings.time_format)
+   const color = typeInfo(r.type).color
+@@ -185,7 +187,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+   // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
+   // RMP: by the booking's own date where it has one (a first-day 01:30 is that morning; Panel FT3 R6, Astra).
+   const rawStart = r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)
+-  const time = [start ? formatTime(start, locale, timeFormat) + (rmpBookingNextDay(rawStart, start, dayId) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (rmpBookingNextDay(r.reservation_end_time, end, dayId) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
++  const time = [start ? formatTime(start, locale, timeFormat) + (rmpBookingNextDay(rawStart, start, dayId) ? ' +1' : '') + (tag?.start ? ` ${tag.start}` : '') : '', end ? formatTime(end, locale, timeFormat) + (rmpBookingNextDay(r.reservation_end_time, end, dayId) ? ' +1' : '') + (tag?.end ? ` ${tag.end}` : '') : ''].filter(Boolean).join(' → ') // RMP: zone tags
+   const spanKey = spanLabelKey(r.type, phase)
+   const facts = transportFacts(r, t('reservations.meta.platform'))
+   return (
+@@ -211,7 +213,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+  * the owner's text and wraps under the title, rendered as the planner renders it.
+  * In a pill, which never wraps, a sentence ran off the edge of the card.
+  */
+-function NoteRow({ note }: { note: { id: number; text: string; time?: string | null; icon?: string | null; color?: string | null } }) {
++function NoteRow({ note, tag = '' }: { note: { id: number; text: string; time?: string | null; icon?: string | null; color?: string | null }; tag?: string }) {
+   const skin = noteSurface(note.color)
+   const Icon = getNoteIcon(note.icon)
+   const { time, detail } = splitNoteTime(note.time)
 @@ -228,7 +230,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
          )}
          {(time || detail) && (
            <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
 -            {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}</TimePill>}
-+            {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}{rmpOcc('n', note.id)}</TimePill>}
++            {time && <TimePill>{time}{isAfterMidnight(time) ? ' +1' : ''}{tag ? ` ${tag}` : ''}</TimePill>}
              {detail && (
                <div data-testid="shared-note-detail" className="collab-note-md min-w-0 flex-1 basis-40 text-content-muted [overflow-wrap:anywhere]" style={{ ...fs(11.5, 'body'), lineHeight: 1.4 }}>
                  <SafeMarkdown>{detail}</SafeMarkdown>

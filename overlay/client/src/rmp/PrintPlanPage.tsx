@@ -3,7 +3,7 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
-import { rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
 import { rmpTimeCell } from './printClock'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
@@ -358,7 +358,7 @@ export default function PrintPlanPage() {
 
       {/* One schedule page per day */}
       {model.days.map(d => {
-        const rows = dayRows(d, model.placeById, who).filter(keepRow)
+        const rows = dayRows(d, model.placeById, who, reservations).filter(keepRow) // RMP: with the day's flights and other timed bookings
         // On the fall-back night written out, a tagged row shows its own CDT or CST in the time cell (Panel FT3 R7, Sol).
         // Each row's own zone decides, not only the event's (a plan with no HQ typed has none; Panel FT3 R9, Astra).
         const bothTags = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(model.zone, d.date) || rows.some(r => rmpIsFallBackNight(r.zone, d.date))
@@ -396,13 +396,17 @@ export default function PrintPlanPage() {
           <tbody>{reservations.map(r => {
             const acc = r.accommodation_id != null
             const inDate = acc ? `${fmtDate(dayDate(r.accommodation_start_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_in || ''}`
-              : fmtWhen(r.reservation_time)
-            const outDate = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
+              : `${fmtWhen(r.reservation_time)}`
+            const outDate0 = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
               : fmtWhen(r.reservation_end_time)
+            // Each end in its written zone, as the calendar exports it (field test 5 B2; Panel FT3 R10, Sol).
+            const bz = acc ? [] : rmpBookingZones(r.title, r.location)
+            const zAt = (z: string | undefined, when: unknown) => (z && when ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
+            const outDate = `${outDate0}${zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
             return (
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
-                <td>{inDate}</td><td>{outDate}</td>
+                <td>{inDate}{zAt(bz[0], r.reservation_time)}</td><td>{outDate}</td>
                 <td>{r.accommodation_name || r.location || r.place_name}</td>
                 <td>{r.confirmation_number}</td>
                 <td>{who(r.travelers)}</td>

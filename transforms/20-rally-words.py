@@ -277,4 +277,16 @@ replace(EN + 'nav.ts', [("'nav.myTrips': 'My Trips'", "'nav.myTrips': 'My plans'
 replace(EN + 'notif.ts', [("'notif.trip_invite.title': 'Trip Invitation'", "'notif.trip_invite.title': 'Plan invitation'")])
 replace(EN + 'settings.ts', [("RMP opens straight in the trip running today, or the next one coming up. That is the same trip the dashboard features.",
                               "RMP opens straight in the plan running today, or the next one coming up: the same plan the dashboard features.")])
+# Panel FT3 R10 (Sol, Astra, Opus): parking reads as parking; the checklist, dashboard and settings labels a chief meets.
+replace(EN + 'reservations.ts', [("'reservations.span.pickup': 'Pickup'", "'reservations.span.pickup': 'Until'"),
+                                 ("'reservations.span.dropOff': 'Drop-off'", "'reservations.span.dropOff': 'From'"),
+                                 ("'reservations.type.restaurant': 'Restaurant'", "'reservations.type.restaurant': 'Meal booking'")])
+replace(EN + 'todo.ts', [("'todo.filter.overdue': 'Overdue'", "'todo.filter.overdue': 'Late'"),
+                         ("'todo.detail.dueDate': 'Due date'", "'todo.detail.dueDate': 'Due by'")])
+replace(EN + 'dashboard.ts', [("'dashboard.hero.tripDates': 'Trip dates'", "'dashboard.hero.tripDates': 'Plan dates'")])
+replace(EN + 'settings.ts', [("'settings.startPageActiveTrip': 'Active trip'", "'settings.startPageActiveTrip': 'Current plan'"),
+                             ("'settings.general.travelMap': 'Travel & map'", "'settings.general.travelMap': 'Map'"),
+                             ("'settings.compactUnplanned': 'Compact markers for unplanned places'", "'settings.compactUnplanned': 'Compact markers for venues not on a day'")])
+replace(EN + 'places.ts', [("'places.filterByRating': 'Filter by rating'", "'places.filterByRating': 'Filter by rating (from the map search)'")])
+replace(EN + 'share.ts', [("'share.optHideImages': 'Without photos'", "'share.optHideImages': 'Without venue photos'")])
 print(f'rally words: {count} strings')

@@ -9,6 +9,8 @@ import { useTripStore } from '../store/tripStore'
 import { getMergedItems } from '../utils/dayMerge'
 import { dayRows } from './printModel'
 import { rmpTimeCell } from './printClock'
+import type { MergedItem } from '../utils/dayMerge'
+const tagOf = (m: MergedItem[], type: string, id: number, end = false) => { const it = m.find(i => i.type === type && i.data.id === id); return (end ? it?.rmpTag?.end : it?.rmpTag?.start) ?? '' }
 
 const DAY = 4031
 const CHI = { lat: 41.88, lng: -87.63 } // America/Chicago
@@ -136,15 +138,14 @@ describe('a zoned booking in another zone on the fall-back night', () => {
 // The occurrence on screen: the order code records it, the planner, phone and share rows print it beside the clock.
 describe('on-screen occurrence tags', () => {
   it('records CDT/CST for repeated clocks and nothing for others', async () => {
-    const { rmpOcc } = await import('./occurrence')
     useTripStore.setState({ days: [{ id: DAY, date: '2026-10-31' }] } as never)
     const d = day(fixtures.both)
-    getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
-    expect([rmpOcc('n', 1), rmpOcc('n', 4), rmpOcc('n', 3), rmpOcc('a', 5)]).toEqual(['', ' CDT', ' CST', ''])
-    // An ordinary night clears them.
+    let m = getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
+    expect([tagOf(m, 'note', 1), tagOf(m, 'note', 4), tagOf(m, 'note', 3), tagOf(m, 'place', 5)]).toEqual(['', 'CDT', 'CST', ''])
+    // An ordinary night has none.
     useTripStore.setState({ days: [{ id: DAY, date: '2026-10-24' }] } as never)
-    getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
-    expect([rmpOcc('n', 4), rmpOcc('n', 3)]).toEqual(['', ''])
+    m = getMergedItems({ dayAssignments: d.assignments, dayNotes: d.notes_items, dayTransports: [], dayId: DAY })
+    expect([tagOf(m, 'note', 4), tagOf(m, 'note', 3)]).toEqual(['', ''])
   })
 })
 
@@ -152,7 +153,6 @@ describe('on-screen occurrence tags', () => {
 // place-less row is where its own people are.
 describe('zone tags on a day spanning zones', () => {
   it('tags every timed row with its zone; a single-zone day tags nothing', async () => {
-    const { rmpOcc } = await import('./occurrence')
     const D2 = 4105
     useTripStore.setState({ days: [{ id: D2, date: '2026-11-05' }] } as never)
     const MQT = { lat: 46.35, lng: -87.4 }, BOI = { lat: 43.6, lng: -116.2 }
@@ -161,13 +161,12 @@ describe('zone tags on a day spanning zones', () => {
       { id: 62, order_index: 1, participants: [{ user_id: 11 }], place: { id: 162, name: 'Client shop', place_time: '17:30', ...BOI } },
     ]
     const notes = [{ id: 63, sort_order: 0, time: '03:50', text: 'Wake up', rmp_people: '[7,9]' }]
-    getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D2 })
-    expect([rmpOcc('a', 61), rmpOcc('a', 62), rmpOcc('n', 63)]).toEqual([' ET', ' MT', ' ET'])
-    getMergedItems({ dayAssignments: [assignments[0]], dayNotes: notes, dayTransports: [], dayId: D2 })
-    expect([rmpOcc('a', 61), rmpOcc('n', 63)]).toEqual(['', ''])
+    let m = getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D2 })
+    expect([tagOf(m, 'place', 61), tagOf(m, 'place', 62), tagOf(m, 'note', 63)]).toEqual(['ET', 'MT', 'ET'])
+    m = getMergedItems({ dayAssignments: [assignments[0]], dayNotes: notes, dayTransports: [], dayId: D2 })
+    expect([tagOf(m, 'place', 61), tagOf(m, 'note', 63)]).toEqual(['', ''])
   })
   it('on the share page, the zone from the server wins: no people are sent with the brief off (Astra R10)', async () => {
-    const { rmpOcc } = await import('./occurrence')
     const D3 = 4106
     useTripStore.setState({ days: [{ id: D3, date: '2026-11-05' }] } as never)
     const MQT = { lat: 46.35, lng: -87.4 }, BOI = { lat: 43.6, lng: -116.2 }
@@ -176,7 +175,36 @@ describe('zone tags on a day spanning zones', () => {
       { id: 72, order_index: 1, rmp_zone: 'America/Boise', place: { id: 172, name: 'Client shop', place_time: '17:30', ...BOI } },
     ]
     const notes = [{ id: 73, sort_order: 0, time: '03:50', text: 'Wake up', rmp_zone: 'America/Detroit' }]
-    getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D3 })
-    expect([rmpOcc('a', 71), rmpOcc('a', 72), rmpOcc('n', 73)]).toEqual([' ET', ' MT', ' ET'])
+    const m = getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D3 })
+    expect([tagOf(m, 'place', 71), tagOf(m, 'place', 72), tagOf(m, 'note', 73)]).toEqual(['ET', 'MT', 'ET'])
+  })
+})
+
+// Field test 5 (B2) / Panel FT3 R10 (Sol): a flight filed as "Other" prints in the day schedule, each end in its zone.
+describe('a flight in the printed day schedule', () => {
+  it('prints DL 4150 as 0600 ET–0625 CT on its day', () => {
+    const day = { id: 506, date: '2026-11-06', assignments: [], notes_items: [] }
+    const flight = { id: 9, type: 'other', title: 'DL 4150 MQT → MSP', location: 'Marquette Sawyer (MQT, Eastern) → Minneapolis–St Paul (MSP, Central)',
+      reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: [{ user_id: 7 }] }
+    const hotel = { id: 10, type: 'hotel', title: 'Best Western', reservation_time: '2026-11-06T15:00', accommodation_id: 3 }
+    const rows = dayRows(day, new Map(), () => 'Rowan', [flight, hotel])
+    expect(rows.map(r => r.what)).toEqual(['DL 4150 MQT → MSP'])
+    expect(rmpTimeCell(rows[0], '2026-11-06', false, 'America/Los_Angeles').map(p => p.text).join('')).toBe('0600 ET–0625 CT')
+    expect(rows[0].whoIds).toEqual([7])
+  })
+})
+
+// On screen too (Opus R10-5, Sol R10-4): a range across the change tags its end; a booking in the repeated hour tags
+// both clocks.
+describe('end and booking tags on screen', () => {
+  it('a service 01:50 to 01:10 shows CDT at the start and CST at the end; a Detroit shuttle shows EDT', () => {
+    useTripStore.setState({ days: [{ id: DAY, date: '2026-10-31' }] } as never)
+    const svc = { id: 81, order_index: 0, notes: 'Service', place: { id: 181, name: 'Venue 81', place_time: '01:50', end_time: '01:10', ...CHI } }
+    const shuttle = { id: 82, type: 'bus', day_id: DAY, end_day_id: DAY, title: 'Shuttle',
+      reservation_time: '2026-11-01T01:10', reservation_end_time: '2026-11-01T01:30',
+      metadata: JSON.stringify({ departure_timezone: 'America/Detroit', arrival_timezone: 'America/Detroit' }) }
+    const m = getMergedItems({ dayAssignments: [svc], dayNotes: [], dayTransports: [shuttle], dayId: DAY })
+    expect([tagOf(m, 'place', 81), tagOf(m, 'place', 81, true)]).toEqual(['CDT', 'CST'])
+    expect([tagOf(m, 'transport', 82), tagOf(m, 'transport', 82, true)]).toEqual(['EDT', 'EDT'])
   })
 })

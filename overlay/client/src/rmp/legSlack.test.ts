@@ -31,8 +31,8 @@ describe('RMP leg slack between different people', () => {
     const p = { id: 4, lat: 47.6, lng: -70.1 }
     const slack = rmpLegSlack([{ id: 12, date: '2026-10-30' }], { '12': [
       { ...a(7, '19:15', p, 0), participants: [{ user_id: 2 }] }, { ...a(8, '19:30', p, 1), participants: [{ user_id: 1 }] }] })
-    // Marked as not one drive (field test 5, B8), never as slack.
-    expect(Number.isNaN(slack.get(7))).toBe(true)
+    // Two crews with nobody in common have their own paths (rmpRouteGroups): no drive between them (field test 5, B8).
+    expect(slack.has(7)).toBe(false)
   })
   it('shows no drive between two groups\' rows', async () => {
     const { rmpTowSeg } = await import('./tow')
@@ -92,5 +92,18 @@ describe('RMP leg slack with a single end tag (Astra R10)', () => {
     const watch = { ...a(60, '00:50', chi, 0), assignment_end_time: '01:10', notes: 'Radio watch 00:50 to 01:10 (CST)' }
     const slack = rmpLegSlack([{ id: 18, date: '2026-10-31' }], { '18': [watch, { ...a(61, '01:30', chi, 1), notes: 'Pickup 01:30 (CST)' }] })
     expect(slack.get(60)).toBe(20)
+  })
+})
+
+describe('RMP leg slack follows the order the day shows (Sol R10)', () => {
+  const chi = { id: 34, lat: 41.88, lng: -87.63 }, mke = { id: 35, lat: 43.04, lng: -87.91 }
+  it('a save that stores 01:45 (CST) before 01:50 CDT still pairs the service with the handoff after it', async () => {
+    const { useTripStore } = await import('../store/tripStore')
+    useTripStore.setState({ days: [{ id: 19, date: '2026-10-31' }] } as never)
+    const svc = { ...a(70, '01:50', { ...chi, place_time: '01:50' }, 1), assignment_end_time: '01:35', notes: 'Trailer service 01:50 CDT to 01:35 CST' }
+    const handoff = { ...a(71, '01:45', { ...mke, place_time: '01:45' }, 0), notes: 'Handoff 01:45 (CST)' }
+    const slack = rmpLegSlack([{ id: 19, date: '2026-10-31' }], { '19': [handoff, svc] })
+    expect(slack.get(70)).toBe(10)
+    expect(slack.has(71)).toBe(false)
   })
 })

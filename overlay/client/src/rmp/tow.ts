@@ -8,6 +8,8 @@ import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
 import { carNumber, placeZone } from './printModel'
+import { rmpRouteGroups } from './routeGroups'
+import { getMergedItems } from '../utils/dayMerge'
 import { rmpRowEndUtc, rmpRowStartUtc, zoneFromText } from '@trek/shared'
 
 const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\b(on|onto) (the |our |a |his |her |their )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car )?trailer\b|\b(depart|leav|head|tow|driv|go|goes|going|arriv|come|bring)\w*\b[^.;]*\bwith (the |our |a )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car |[\w-]+ and (the )?)?trailer\b|\b(hook(ed|s|ing)? up|coupl(e|ed|es|ing))\b[^.;]*\btrailer\b|\btrailer\b[^.;]*\b(hooked( up)?|coupled)\b|\b(depart|leav|head|tow|driv)\w*\b[^.;]*\b[\w-]+ and (the |a )?trailer\b|\b[\w-]+ and (the |a )?trailer (leave|depart|head|to)\b/i
@@ -77,11 +79,16 @@ export function rmpTowingStops(days: Any[], assignments: Record<string, Any[]>, 
 export function rmpLegSlack(days: Any[], assignments: Record<string, Any[]>): Map<number, number> {
   const out = new Map<number, number>()
   for (const d of days) {
-    const list = (assignments[String(d.id)] || []).filter(a => !a.route_excluded)
-      .map(a => ({ a, t: minutes(a.assignment_time || a.place?.place_time), e: minutes(a.assignment_end_time || a.place?.end_time) }))
-      .sort((x, y) => (x.a.order_index ?? 0) - (y.a.order_index ?? 0))
-    for (let i = 0; i + 1 < list.length; i++) {
-      const x = list[i], y = list[i + 1]
+    // The rows in the order the day shows and routes them (dayMerge), paired as the map pairs them: within each group's
+    // own path (rmpRouteGroups). The stored order_index can differ after a time is saved (Panel FT3 R10, Sol: the chip
+    // under 01:45 described no leg the map drew).
+    const shown = getMergedItems({ dayAssignments: (assignments[String(d.id)] || []).filter(a => !a.route_excluded), dayNotes: [], dayTransports: [], dayId: d.id })
+      .filter(i => i.type === 'place' && i.data?.place?.lat != null && i.data?.place?.lng != null).map(i => i.data as Any)
+      .map(a => ({ kind: 'place', who: (a.participants || []).map((p: Any) => p.user_id) as number[], a, t: minutes(a.assignment_time || a.place?.place_time), e: minutes(a.assignment_end_time || a.place?.end_time) }))
+    const pairs: [typeof shown[number], typeof shown[number]][] = []
+    for (const g of rmpRouteGroups(shown)) for (let i = 0; i + 1 < g.length; i++) pairs.push([g[i], g[i + 1]])
+    for (const [x, y] of pairs) {
+      if (out.has(x.a.id)) continue
       if (x.t == null || y.t == null) continue
       // Only between rows of the same people (or with nobody on them): the drivers leaving HQ and the chief's row at
       // the Manoir are not one drive (Panel FT3 R2, Opus R2-3).

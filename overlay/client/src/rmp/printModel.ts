@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpIsFallBackNight, rmpRowZones, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZones, rmpIsFallBackNight, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -95,7 +95,7 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean }
 
 /** The zone of a place (IANA), from its coordinates; null without them. */
 export function placeZone(p: Any | null | undefined): string | null {
@@ -140,8 +140,30 @@ export function nameResolver(members: Any[], assigned?: Set<number>): (list?: An
   }
 }
 
-export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', ')): Row[] {
+/** A day's timed bookings (a flight entered as "Other", a ferry) as schedule rows, in their written zones: the tester
+ *  found flights only on the bookings page (field test 5; Panel FT3 R10, Sol). Stays and multi-day bookings stay there. */
+export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string): Row[] {
+  const next = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  return reservations.flatMap((r): Row[] => {
+    const st = String(r.reservation_time || ''), en = String(r.reservation_end_time || '')
+    if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || !/T\d\d:\d\d/.test(st)) return []
+    const date = st.slice(0, 10), clock = st.slice(11, 16)
+    const onDay = date === day.date ? (minutesOf(clock) ?? 0) >= RMP_DAY_CUTOFF_MINUTES : date === next(String(day.date)) && (minutesOf(clock) ?? 0) < RMP_DAY_CUTOFF_MINUTES
+    if (!onDay) return []
+    const sameNight = en && (en.slice(0, 10) === date || (en.slice(0, 10) === next(date) && (minutesOf(en.slice(11, 16)) ?? 0) < RMP_DAY_CUTOFF_MINUTES))
+    const zones = rmpBookingZones(r.title, r.location)
+    return [{
+      time: clock, end: sameNight ? en.slice(11, 16) : null, where: String(r.location || r.place_name || ''), what: String(r.title || ''),
+      who: names(r.travelers), whoIds: (r.travelers || []).map((p: Any) => p.user_id ?? p.id).filter((x: unknown) => x != null),
+      order: 2e6 + Number(r.id || 0), auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`,
+      zone: zones[0] ?? null, endZone: zones[1] ?? zones[0] ?? null, booking: true,
+    }]
+  })
+}
+
+export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', '), bookings: Any[] = []): Row[] {
   const rows: Row[] = [
+    ...bookingRows(day, bookings, names),
     ...(day.assignments || []).map((a: Any): Row => {
       const place = a.place || placeById.get(a.place_id) || {}
       const what = String(a.notes || '')
@@ -175,8 +197,8 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(dayZone, day.date)
   // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts), before sorting:
   // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
-  const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where, who: r.whoIds })))
-  rows.forEach((r, i) => { r.zone = zones[i] })
+  const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds })))
+  rows.forEach((r, i) => { r.zone = r.booking && r.zone ? r.zone : zones[i]; if (r.booking && !r.endZone) r.endZone = r.zone })
   const key = (r: Row) => (r.time == null ? -1 : both
     ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, r.zone ?? dayZone, day.date)
     : rallyKey(r.time))

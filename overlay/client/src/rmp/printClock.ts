@@ -5,7 +5,7 @@
 import { rmpOccurrenceTag, rmpRowEndUtc, rmpRowStartUtc, rmpWallOffsets } from '@trek/shared'
 import { hhmm, isNextDay, zoneShort } from './printModel'
 
-type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string }
+type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null }
 /** A piece of the time cell: plain text, or a zone tag (printed smaller). */
 export type CellPart = { text: string; tz?: boolean }
 
@@ -25,7 +25,7 @@ const shortAt = (zone: string, ms: number) => {
 const colon = (t: string | null | undefined) => hhmm(t).replace(/^(\d\d)(\d\d)$/, '$1:$2')
 
 /** The start and end abbreviations of a range when either clock is in the repeated hour, else null. */
-function rangeTags(r: CellRow, date: string): [string, string] | null {
+export function rmpRangeTags(r: CellRow, date: string): [string, string] | null {
   const zone = r.zone as string, text = r.zoneText ?? r.what
   const sd = isNextDay(r.time) ? nextDate(date) : date, s = colon(r.time)
   const ed = isNextDay(r.end) ? nextDate(date) : date, e = colon(r.end)
@@ -41,6 +41,10 @@ function rangeTags(r: CellRow, date: string): [string, string] | null {
 export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZone: string | null): CellPart[] {
   if (!r.time) return []
   const parts: CellPart[] = [{ text: hhmm(r.time) + (isNextDay(r.time) ? ' +1' : '') }]
+  // A booking between zones (a flight MQT → MSP): each clock in its own zone, "0600 ET–0625 CT".
+  if (r.end && r.zone && r.endZone && r.endZone !== r.zone) {
+    return [...parts, { text: ` ${zoneShort(r.zone, date)}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${zoneShort(r.endZone, date)}`, tz: true }]
+  }
   const w = writtenTags(r)
   if (fallBack && r.end && w.length > 1 && w[0] !== w[1]) {
     return [...parts, { text: ` ${w[0]}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${w[w.length - 1]}`, tz: true }]
@@ -48,7 +52,7 @@ export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZo
   // A range on that night whose start or end is in the repeated hour: each clock with its own occurrence, the end as
   // the feed ends it (rmpRowEndUtc): "0150 +1 CDT–0110 CST", "0130 +1 CDT–0215 CST" (Panel FT3 R9, Opus R9-1).
   if (fallBack && r.end && r.zone) {
-    const ends = rangeTags(r, date)
+    const ends = rmpRangeTags(r, date)
     if (ends) return [...parts, { text: ` ${ends[0]}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${ends[1]}`, tz: true }]
   }
   if (r.end) parts.push({ text: `–${hhmm(r.end)}` })

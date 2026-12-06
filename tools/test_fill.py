@@ -1006,5 +1006,14 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [], '_ics': 
 api, res = run(b, {('Lodge', 'Shop'): (2400, 30000)})
 check('a single end tag: 01:10 (CST) to 01:30 (CST) leaves 20 min for a 40 min drive', any('(end)' in t_ and 'leaves 20' in t_ for t_ in res.get('too_tight', [])), res.get('too_tight'))
 
+# Opus R10-3: a row for nobody in particular is remembered and stays dismissed too.
+check('B5: a memory line for nobody matches what is read back', rmp.memory_line('2026-11-05', '15:30', f'{AUTO} Wake up', set()) in rmp.memory_lines('2026-11-05 15:30 Wake up | \n'))
+# Opus R10-4: a stop whose text mentions a call still places its people and stays in the drive legs.
+_s1, _s2 = stop('10:00', lodge, 'Load up', who=(2,)), stop('12:00', shop, 'Fred Meyer; call ahead for block ice', who=(2,))
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-24', 'notes_items': [], 'assignments': [_s1, _s2]}]}
+api, res = run(b, {('Lodge', 'Shop'): (5400, 90000)})
+check('a stop mentioning a call keeps its drive leg (90 min in 120)', any('Leave for Shop' in x['text'] for x in api.added), (api.added, res.get('too_tight')))
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

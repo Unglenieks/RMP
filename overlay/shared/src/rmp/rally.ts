@@ -248,3 +248,10 @@ export function rmpOccurrenceTag(date: string, hhmm: string, zone: string | null
   if (at == null) return ''
   try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(at)).find(x => x.type === 'timeZoneName')?.value || '' } catch { return '' }
 }
+
+/** The zones a booking writes, start first: a complete pair wins (two in the title, else two in the location), then a
+ *  single zone (field test 5 B2; Panel FT3 R10, Sol). The calendar feed and the printout both read it. */
+export function rmpBookingZones(title: string | null | undefined, location: string | null | undefined): string[] {
+  const t = zonesFromText(title ?? ''), l = zonesFromText(location ?? '')
+  return t.length > 1 ? t : l.length > 1 ? l : t.length ? t : l
+}
