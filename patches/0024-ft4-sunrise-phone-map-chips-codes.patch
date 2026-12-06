@@ -1089,3 +1089,59 @@ index 51b1e7d..698bbc1 100644
          </TimePill>
        )}
        {dayRowTour ? (
+diff --git a/client/src/components/Planner/PlaceFormModal.tsx b/client/src/components/Planner/PlaceFormModal.tsx
+index a5cf73b..f45cc5c 100644
+--- a/client/src/components/Planner/PlaceFormModal.tsx
++++ b/client/src/components/Planner/PlaceFormModal.tsx
+@@ -620,7 +620,7 @@ export default function PlaceFormModal(props: PlaceFormModalProps) {
+         <div className="mb-3">
+           <RmpDeskRowHead day={S.tripDays.find(d => d.id === S.dayAssignments.find(a => a.id === S.assignmentId)?.day_id)}
+             rowsHere={S.dayAssignments.filter(a => a.day_id === S.dayAssignments.find(x => x.id === S.assignmentId)?.day_id && a.place?.id === place.id).length}
+-            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={INPUT}>
++            note={form.assignment_notes ?? ''} onNote={v => handleChange('assignment_notes', v)} fieldClass={INPUT} time={form.place_time}>
+             <TimeSection form={form} handleChange={handleChange} assignmentId={S.assignmentId} dayAssignments={S.dayAssignments}
+               hasTimeError={hasTimeError} endIsLeave={!!props.roadtripActive} tour={props.tour} t={t} />
+           </RmpDeskRowHead>
+diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/components/Map/TripRouteOverview.tsx
+index d7205af..ffc5681 100644
+--- a/client/src/components/Map/TripRouteOverview.tsx
++++ b/client/src/components/Map/TripRouteOverview.tsx
+@@ -71,7 +71,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+         {/* Same tier as the label beside it: the two read as one line rather than as a
+             heading with a number stuck under it. */}
+         <span className="text-content" style={{ fontSize: 'calc(11px * var(--fs-scale-caption, 1))', fontWeight: 600 }}>
+-          {routeDistanceLabel(overview.totalDistance, unrouted, unit, t)}
++          {overview.loading && !(overview.totalDistance > 0) ? 'working out drive times…' /* RMP */ : routeDistanceLabel(overview.totalDistance, unrouted, unit, t)}
+           {/* Still routing: the number is a partial sum, and saying so beats a total
+               that silently grows while you read it. */}
+           {overview.loading && <span className="text-content-muted" style={{ fontWeight: 400 }}>{' '}…</span>}
+@@ -118,7 +118,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+                 />
+               )}
+               <span className="text-content-muted" style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
+-                {routeDistanceLabel(day.distance, dayUnrouted, unit, t)}
++                {overview.loading && !(day.distance > 0) ? 'working out drive times…' /* RMP: not "0 mi" while the router answers (P5 R1, Fable F-7) */ : routeDistanceLabel(day.distance, dayUnrouted, unit, t)}
+               </span>
+             </>
+           )
+diff --git a/client/src/components/Tours/planner/useTourDraftStorage.ts b/client/src/components/Tours/planner/useTourDraftStorage.ts
+index 4912f08..656fa90 100644
+--- a/client/src/components/Tours/planner/useTourDraftStorage.ts
++++ b/client/src/components/Tours/planner/useTourDraftStorage.ts
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useRef } from 'react';
+ import { tourDraftRepo } from '../../../repo/tourDraftRepo';
+ import { draftFromText, type DraftPayload } from './tourPlannerDraft';
++import { rmpHidden } from '../../../rmp/hidden'; // RMP
+ 
+ /**
+  * The planner's draft kept on the account between visits, one per trip, so a
+@@ -27,6 +28,8 @@ export function useTourDraftStorage(tripId: number | string, onRestored: (draft:
+     let cancelled = false;
+     touchedRef.current = false;
+     heldRef.current = true;
++    // RMP: the tour planner is hidden: no draft to read (five 404s a session; P5 R1, Fable F-10).
++    if (rmpHidden('addon:tours')) { heldRef.current = false; return () => { cancelled = true; }; }
+     void tourDraftRepo.read(tripId).then(
+       (text) => {
+         if (cancelled || touchedRef.current) return;

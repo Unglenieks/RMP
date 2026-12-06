@@ -297,4 +297,12 @@ replace(EN + 'trip.ts', [("'trip.invite.linkTitle': 'Trip invite link'", "'trip.
                          ("'trip.settings.peopleHint': 'Who is on this trip, and the guests without an account.'", "'trip.settings.peopleHint': 'Who is on this plan, and the crew without an account.'"),
                          ("'trip.settings.addonsHint': 'Switch features on or off for this trip only. It applies to everyone on the trip.'", "'trip.settings.addonsHint': 'Switch features on or off for this plan only. It applies to everyone on the plan.'")])
 replace(EN + 'settings.ts', [("on the trip map to find fuel, parts, tires, food and more nearby", "on the plan map to find fuel, parts, tires, food and more nearby")])
+# P5 R1 (Fable F-5): the tourist words left on screens a chief opens every day.
+replace(EN + 'planner.ts', [("'planner.keepPosition': 'Keep position during route optimization'", "'planner.keepPosition': 'Keep this row where it is when the route is reordered'")])
+replace(EN + 'places.ts', [("'places.details.facts': 'Good to know'", "'places.details.facts': 'Details'"),
+                           ("'places.details.aboutBrand': 'About the chain'", "'places.details.aboutBrand': 'About the business'"),
+                           ("'places.details.pickImage': 'Pick a picture'", "'places.details.pickImage': 'Venue photo'")])
+replace(EN + 'dashboard.ts', [("'dashboard.filter.planned': 'Planned'", "'dashboard.filter.planned': 'Upcoming'"),
+                              ("'dashboard.mobile.completed': 'Completed'", "'dashboard.mobile.completed': 'Done'")])
+replace(EN + 'settings.ts', [("'settings.notifyTripInvite': 'Trip invitations'", "'settings.notifyTripInvite': 'Plan invitations'")])
 print(f'rally words: {count} strings')

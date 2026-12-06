@@ -184,9 +184,18 @@ export default function PrintPlanPage() {
   const vol = (g: number) => metric ? `${r1(g * L_PER_GAL)} L (${r1(g)} gal)` : `${r1(g)} gal (${r1(g * L_PER_GAL)} L)`
   const dist = (mi: number) => metric ? `${(mi * KM_PER_MI).toFixed(1)} km` : `${mi.toFixed(1)} mi`
   // A stage with the organiser's line attached says so on paper, with its length (Panel FT3 R1, Astra).
-  const trackNote = (p: { route_geometry?: string | null }) => {
+  // Beside it, the itinerary's figure for one run from the Fuel note, so a wrong or partial file shows (P5 R1, Fable F-12).
+  const itineraryMiles = (name: string): number | null => {
+    const key = (s: string) => s.toLowerCase().replace(/^\s*ss\s*\d+(\s*\/\s*\d+)*\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+(i{1,3}|iv|\d|run\s*\d)\s*$/, '').replace(/\s*·.*$/, '').trim()
+    const want = key(name)
+    const hit = schedule.items.find(i => i.kind === 'stage' && key(i.label) === want)
+    return hit && 'miles' in hit ? hit.miles : null
+  }
+  const trackNote = (p: { route_geometry?: string | null; name?: string }) => {
     if (!p.route_geometry) return ''
-    try { const km = rmpTrackKm(JSON.parse(p.route_geometry)); return `Stage line attached · ${metric ? `${km.toFixed(2)} km` : `${(km / KM_PER_MI).toFixed(2)} mi (${km.toFixed(2)} km)`}` } catch { return 'Stage line attached' }
+    const len = (km: number) => (metric ? `${km.toFixed(2)} km` : `${(km / KM_PER_MI).toFixed(2)} mi (${km.toFixed(2)} km)`)
+    const it = itineraryMiles(String(p.name || ''))
+    try { const km = rmpTrackKm(JSON.parse(p.route_geometry)); return `Stage line attached · ${len(km)}${it != null ? ` · itinerary ${len(it * KM_PER_MI)}` : ''}` } catch { return 'Stage line attached' }
   }
   const cons = (mpg: number) => mpg > 0 ? (metric ? `${r1(235.215 / mpg)} L/100 km (${r1(mpg)} mpg)` : `${r1(mpg)} mpg (${r1(235.215 / mpg)} L/100 km)`) : '—'
   const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
