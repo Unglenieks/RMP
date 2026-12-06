@@ -55,14 +55,16 @@ type Places = readonly { id?: number | null; lat?: number | null; lng?: number |
 /** What a route point's row says for stage routing: its venue (place id) and its stage pass ("SS2" → "2"). */
 export type RmpStageRow = { place?: number | null; pass?: string | null }
 
-/** The line of the venue at this pin: by the row's own venue id when known; by the pin alone only when one tracked venue
- *  sits there. Two tracked venues sharing a pin (Lac Plongeon and Lac au Sable Sud start at one point) never borrow each
- *  other's line (P5 R4, Opus R4-1 and Sol 3). */
+/** The line of the venue at this pin: the row's own venue's when it has one; else the one tracked venue at the pin (a
+ *  line left on a separate imported "… track" venue at the stage's pin still counts: P5 R5, Opus M-2); nothing when two
+ *  tracked venues share the pin and the row's own has no line (Lac Plongeon and Lac au Sable Sud start at one point:
+ *  they never borrow each other's; P5 R4, Opus R4-1 and Sol 3). */
 function trackAt(pt: Pt, places: Places, placeId?: number | null): RmpStageEnds | null {
   if (!places) return null
   const at = places.filter(p => p.lat != null && p.lng != null && p.route_geometry && samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) }))
   if (!at.length) return null
-  const p = placeId != null ? at.find(x => Number(x.id) === Number(placeId)) : (at.length === 1 ? at[0] : undefined)
+  const own = placeId != null ? at.find(x => Number(x.id) === Number(placeId)) : undefined
+  const p = own ?? (at.length === 1 ? at[0] : undefined)
   return p ? endsOf(p.route_geometry) : null
 }
 
@@ -77,12 +79,15 @@ export function rmpStageEndsAt(pt: Pt | null | undefined, places: Places, placeI
   return a > 0.5 && z < a / 2 ? null : ends
 }
 
-/** A pin with a tracked venue whose line the drives can't use (shared pin, reversed line): legs there are estimates via
- *  the pin, and the chips say so. */
-export function rmpStageUnresolved(pt: Pt | null | undefined, places: Places): boolean {
+/** A pin with a tracked venue whose line the drives can't use (shared pin without the row's venue, reversed line): legs
+ *  there are estimates via the pin, and the chips say so. With the row's venue id the question is settled the way the
+ *  route settles it (rmpStageEndsAt), so a leg routed by its own line is not called an estimate (P5 R5, Opus M-1, Sol 4). */
+export function rmpStageUnresolved(pt: Pt | null | undefined, places: Places, placeId?: number | null): boolean {
   if (!pt || !places) return false
   const at = places.filter(p => p.lat != null && p.lng != null && p.route_geometry && samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) }))
-  return at.length > 1 || (at.length === 1 && !rmpStageEndsAt(pt, places, at[0].id ?? null))
+  if (!at.length) return false
+  if (placeId != null) return !rmpStageEndsAt(pt, places, placeId)
+  return at.length > 1 || !rmpStageEndsAt(pt, places, at[0].id ?? null)
 }
 
 /** Where a leg from `a` to `b` is routed: out of a stage from its finish, into a stage to its start. Two rows at the

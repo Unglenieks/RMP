@@ -437,14 +437,14 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..8c50cad 100644
+index df8b115..afda27d 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -1,4 +1,7 @@
  import { ADDON_IDS } from '../../addons';
 +import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
 +import { resolveTimeZone } from '../common/timezoneService'; // RMP
-+import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, type RmpZoneRow } from '@trek/shared'; // RMP
++import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, type RmpZoneRow } from '@trek/shared'; // RMP
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
@@ -470,7 +470,7 @@ index df8b115..8c50cad 100644
  
      // Itinerary — days with assignments/notes, and the place pool
 +    // RMP: each day's zone-rule rows, kept so the bookings (loaded below) can anchor them and be read by them.
-+    const rmpDayZone = new Map<number, { zoneRows: RmpZoneRow[]; as: any[]; ns: any[] }>();
++    const rmpDayZone = new Map<number, { zoneRows: RmpZoneRow[]; as: any[]; ns: any[]; who: Map<number, number[]> }>();
      let days: PublicDay[] = [];
      let assignments: Record<number, any[]> = {};
      let dayNotes: Record<number, PublicDayNote[]> = {};
@@ -538,7 +538,7 @@ index df8b115..8c50cad 100644
 +            const paths = rmpRouteGroups(as.filter((a) => a.place?.lat != null).map((a) => ({ kind: 'place', who: who.get(Number(a.id)) ?? [], a })));
 +            if (paths.length > 1) paths.forEach((g, gi) => g.forEach((e) => { (e.a.rmp_paths ??= []).push(gi); }));
 +            ns.forEach((n, i) => { n.rmp_zone = zs[as.length + i]; if (mixed[as.length + i].length) n.rmp_mixed = mixed[as.length + i]; });
-+            rmpDayZone.set(dayId, { zoneRows, as, ns });
++            rmpDayZone.set(dayId, { zoneRows, as, ns, who });
 +          }
 +        } catch { /* the zone is an addition */ }
        }
@@ -561,7 +561,7 @@ index df8b115..8c50cad 100644
        }
      }
  
-@@ -553,6 +619,38 @@ export class ShareService {
+@@ -553,6 +619,42 @@ export class ShareService {
  
      // The owner's narrowing options (#1712) apply last, over what the flags
      // above already let through.
@@ -587,6 +587,10 @@ index df8b115..8c50cad 100644
 +          const zs = rmpRowZones(all, date);
 +          z.as.forEach((a, i) => { a.rmp_zone = zs[i]; });
 +          z.ns.forEach((n, i) => { n.rmp_zone = zs[z.as.length + i]; });
++          // The rows a flight-like booking breaks the day's line before (shared rmpFlightBreaks, the planner's rule): the
++          // share map draws no road from the airport the crew left to the one they land at, bookings shown or not (P5 R5, Sol 3).
++          const breaks = rmpFlightBreaks(z.as.filter((a) => a.place?.lat != null).map((a) => ({ id: Number(a.id), minutes: rallyClock(a.place?.place_time), who: z.who.get(Number(a.id)) ?? [] })), allBookings, date, whoOf);
++          z.as.forEach((a) => { if (breaks.has(Number(a.id))) a.rmp_break = true; });
 +          for (const r of reservations) {
 +            const s = rmpOnDay(r.reservation_time, date), e = rmpOnDay(r.reservation_end_time, date);
 +            if (s == null && e == null) continue;
@@ -600,7 +604,7 @@ index df8b115..8c50cad 100644
      let view = { assignments, days, dayNotes, places, reservations };
      if (permissions.share_travel_only) {
        const stayPlaceIds = new Set(await this.reservationsRepo.listPublicStayPlaceIdsForShare(tripId));
-@@ -574,7 +672,7 @@ export class ShareService {
+@@ -574,7 +676,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).

@@ -4,7 +4,7 @@
 // rmpDayAnchors + rmpBookingZonesAt, as patch 0021 builds it), the planner's day tags (dayMerge → rmp/dayZones) and the
 // booking cards (rmpBookingCardTags). They must give the same zone for every clock, and the hint must say what they do.
 import { describe, expect, it } from 'vitest'
-import { rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpRowZones, type RmpZoneRow } from '@trek/shared'
+import { rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRowZones, type RmpZoneRow } from '@trek/shared'
 import { rmpBookingFeedZones } from '../../../server/src/rmp/feed'
 import { useTripStore } from '../store/tripStore'
 import { getMergedItems } from '../utils/dayMerge'
@@ -110,6 +110,17 @@ describe('one booking-zone rule across the surfaces', () => {
     expect(rmpBookingCardTags({ type: 'other', title: 'Shuttle MSP (Central) → hotel', reservation_time: '2026-11-06T07:00' })).toEqual(['CT', 'CT'])
     expect(rmpBookingCardTags({ type: 'other', title: 'UA 5 UIN 13:10 → MQT 16:40 (ET)', reservation_time: '2026-11-09T13:10' })).toEqual(['zone?', 'ET'])
     expect(rmpBookingCardTags({ type: 'other', title: 'DL 9999 MQT (ET) → Mystery', reservation_time: '2026-11-06T07:00' })).toEqual(['ET', 'zone?'])
+  })
+
+  it('the share map breaks the flyers\' line at their flights, not the tow crew\'s (P5 R5, Sol 3)', () => {
+    const fri = days[1]
+    const rows = fri.assignments.map(a => ({ id: a.id, minutes: Number(a.place.place_time.slice(0, 2)) * 60 + Number(a.place.place_time.slice(3)), who: a.participants.map(p => p.user_id) }))
+    // Shop 05:00 → (DL 4150 06:00, DL 2387 08:15) → PDX 10:05: the line breaks before PDX; the tow crew's row is untouched.
+    expect([...rmpFlightBreaks(rows, bookings, fri.date, whoOf)]).toEqual([63])
+    // Without the flights (bookings hidden would not matter: the server passes every booking) no break.
+    expect(rmpFlightBreaks(rows, bookings.filter(b => b.id === 2 || b.id === 4), fri.date, whoOf).size).toBe(0)
+    // A flight for nobody in particular breaks every path.
+    expect([...rmpFlightBreaks(rows, [{ id: 99, type: 'other', title: 'DL 1 MQT → MSP', reservation_time: '2026-11-06T06:00' }], fri.date, () => [])]).toEqual([63])
   })
 
   it('a booking never reads its own ends; a multi-day end is read on its own day (feed)', () => {

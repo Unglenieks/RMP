@@ -189,9 +189,17 @@ describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin es
       { id: 2, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[46.1,-123.6]]' }, { id: 3, lat: 45.9, lng: -123.1 }]
     expect(rmpStageEndsAt(pin, shared, 1)?.end).toEqual({ lat: 45.95, lng: -123.2 })
     expect(rmpStageEndsAt(pin, shared, 2)?.end).toEqual({ lat: 46.1, lng: -123.6 })
-    expect(rmpStageEndsAt(pin, shared, 3)).toBeNull() // a venue with no line of its own borrows none
+    expect(rmpStageEndsAt(pin, shared, 3)).toBeNull() // a venue with no line of its own borrows none of TWO at the pin
     expect(rmpStageEndsAt(pin, shared)).toBeNull() // no venue id: ambiguous, the pin
     expect(rmpStageUnresolved(pin, shared)).toBe(true)
+    // P5 R5 (Opus M-1): the row's own venue settles it: its leg is routed by its line, so not an estimate.
+    expect(rmpStageUnresolved(pin, shared, 1)).toBe(false)
+    expect(rmpStageUnresolved(pin, shared, 2)).toBe(false)
+    expect(rmpStageUnresolved(pin, shared, 3)).toBe(true) // its venue has no line and two others share the pin
+    // P5 R5 (Opus M-2): a line left on ONE separate imported venue at the stage's pin is used for the stage's drives.
+    const lone = [{ id: 4, lat: 45.9, lng: -123.1 }, { id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[45.95,-123.2]]' }]
+    expect(rmpStageEndsAt(pin, lone, 4)?.end).toEqual({ lat: 45.95, lng: -123.2 })
+    expect(rmpStageUnresolved(pin, lone, 4)).toBe(false)
     expect(rmpDayStageMeters([{ place: { ...pin, id: 1 } }], shared)).toBeLessThan(rmpDayStageMeters([{ place: { ...pin, id: 2 } }], shared))
     const reversed = [{ id: 9, lat: 45.9, lng: -123.1, route_geometry: '[[45.97,-123.3],[45.95,-123.2],[45.9,-123.1]]' }]
     expect(rmpStageEndsAt(pin, reversed, 9)).toBeNull()
@@ -206,5 +214,20 @@ describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin es
     expect(rmpTowSeg(seg as never, false).noteText).toBeUndefined()
     useTripStore.setState({ places: [{ id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.97,-123.3],[45.9,-123.1]]' }] } as never)
     expect(rmpTowSeg(seg as never, false).noteText).toBe('est. via stage pin')
+    // P5 R5 (Opus M-1): at a pin two tracked venues share, the leg's own row says which line routed it: no "est." then.
+    const shared = [{ id: 1, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[45.95,-123.2]]' }, { id: 2, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[46.1,-123.6]]' }]
+    useTripStore.setState({ places: shared, assignments: { 9: [{ id: 901, place_id: 1 }, { id: 902, place_id: 2 }, { id: 903, place_id: 7 }] } } as never)
+    expect(rmpTowSeg(seg as never, false).noteText).toBe('est. via stage pin')
+    expect(rmpTowSeg(seg as never, false, undefined, { to: 901 }).noteText).toBeUndefined()
+    expect(rmpTowSeg(seg as never, false, undefined, { to: 903 }).noteText).toBe('est. via stage pin')
+  })
+  it('pairs a night departure with the first stop of its own people (P5 R5, Fable F5)', async () => {
+    const { rmpMorningSlack } = await import('./tow')
+    const days = [{ id: 1, date: '2026-11-08' }, { id: 2, date: '2026-11-09' }]
+    const notes = { 1: [{ time: '03:15', text: 'Leave for PDX', rmp_people: '[7,9]' }, { time: '01:00', text: 'Leave for the shop', rmp_people: '[11]' }] }
+    const assignments = { 2: [{ id: 21, assignment_time: '04:00', participants: [{ user_id: 7 }, { user_id: 9 }], place: { lat: 45.59, lng: -122.6 } }, { id: 22, assignment_time: '02:30', participants: [{ user_id: 11 }], place: { lat: 45.86, lng: -122.82 } }] }
+    // The flyers: 03:15 → 04:00 is 45 min; the tow crew: 01:00 → 02:30 is 90. The day's chip takes the tightest real pair, not
+    // the latest departure against the earliest stop (which would be 03:15 → 02:30, no slack at all).
+    expect(rmpMorningSlack(days as never, assignments as never, notes as never).get(2)).toBe(45)
   })
 })

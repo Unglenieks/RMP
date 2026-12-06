@@ -104,7 +104,7 @@ index 967b8f7..b18b230 100644
      lastWay,
      drawMorning ? morningHotel : null,
 diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/components/Map/TripRouteOverview.tsx
-index d7205af..d219182 100644
+index d7205af..19e46ca 100644
 --- a/client/src/components/Map/TripRouteOverview.tsx
 +++ b/client/src/components/Map/TripRouteOverview.tsx
 @@ -6,6 +6,7 @@ import { routeModeIcon } from '../Planner/routeModes'
@@ -115,15 +115,24 @@ index d7205af..d219182 100644
  
  export const TRIP_OVERVIEW_MAX_WIDTH = 320
  export const TRIP_OVERVIEW_INSET = 14
-@@ -48,6 +49,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+@@ -48,6 +49,10 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
    // and the ellipsis on the total already says the number is growing.
    const unrouted = overview.loading ? 0 : (overview.unroutedLegs ?? 0)
  
 +  const rmpHasStageTracks = ((useTripStore.getState() as { places?: { route_geometry?: string | null }[] }).places || []).some(p => !!p.route_geometry) // RMP
++  // RMP: the overview leaves out the travel days to and from the event (rmp/overviewDays); the card says so, so the total
++  // isn't taken for the whole trip's road miles (P5 R5, Opus M-3: Friday's 470-mile tow was "missing").
++  const rmpEventDaysOnly = overview.days.length < ((useTripStore.getState() as { days?: unknown[] }).days || []).filter(Boolean).length
    return (
      <div
        ref={cardRef}
-@@ -71,12 +73,18 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+@@ -66,17 +71,31 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+     >
+       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: '10px 14px 8px' }}>
+         <span className="text-content-muted" style={{ fontSize: 'calc(11px * var(--fs-scale-caption, 1))', textTransform: 'uppercase', letterSpacing: 0.4 }}>
+-          {t('map.overview.total')}
++          {t('map.overview.total')}{rmpEventDaysOnly ? ' · event days' : '' /* RMP */}
+         </span>
          {/* Same tier as the label beside it: the two read as one line rather than as a
              heading with a number stuck under it. */}
          <span className="text-content" style={{ fontSize: 'calc(11px * var(--fs-scale-caption, 1))', fontWeight: 600 }}>
@@ -134,16 +143,24 @@ index d7205af..d219182 100644
            {overview.loading && <span className="text-content-muted" style={{ fontWeight: 400 }}>{' '}…</span>}
          </span>
        </div>
-+      {/* RMP: with stage tracks attached, drives to and from a stage are routed via its venue pin (P5 R2, Sol). */}
++      {/* RMP: travel days stay off this card (rmp/overviewDays); selecting one still draws its own route. */}
++      {rmpEventDaysOnly && (
++        <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-event-days-note>
++          Travel days to and from the event are left out; select one to see its drive.
++        </div>
++      )}
++      {/* RMP: with stage tracks attached, drives into a stage go to its line's start and out of it from its finish (rmp/routeGroups);
++          where a line can't be used (a pin two tracked venues share, a line saved reversed) the leg runs via the pin and its
++          chip says "est. via stage pin" (P5 R2, Sol; P5 R4–R5, Opus). */}
 +      {rmpHasStageTracks && (
 +        <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-stage-pin-note>
-+          Drives go to each stage's track start and leave from its finish; day totals include the stages.
++          Drives go to a stage's track start and leave from its finish where its line can be used (else via the pin, marked "est."); day totals include the stages.
 +        </div>
 +      )}
        {/* A leg the router refused stays a straight line and adds nothing to the sum, so
            the total is short by however much road those legs are. Said in words rather than
            left to the reader to notice, because the number is what a fuel estimate starts from. */}
-@@ -118,7 +126,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
+@@ -118,7 +137,7 @@ export function TripRouteOverviewPanel({ overview, unit, selectedDayId, onSelect
                  />
                )}
                <span className="text-content-muted" style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
@@ -187,7 +204,7 @@ index 6a49f5f..af80d24 100644
              // not the roads between them. A real route would mean sending the
              // itinerary to a third party for every anonymous visitor of a shared
 diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
-index d406011..90edb0e 100644
+index d406011..962ef9a 100644
 --- a/client/src/pages/sharedTrip/SharedPlanView.tsx
 +++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
 @@ -5,6 +5,7 @@ import { SharedDayCard } from './SharedDayCard'
@@ -198,7 +215,7 @@ index d406011..90edb0e 100644
  
  interface Assignment {
    id: number
-@@ -69,9 +70,15 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -69,9 +70,21 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
    // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
    // The line follows every visit in order, a return to service or a stage's second pass included; only the markers
    // are drawn once per venue (Panel FT3 R2, Astra). Back-to-back rows at one venue are one point.
@@ -209,15 +226,21 @@ index d406011..90edb0e 100644
 +  // far apart to drive between (a flight): no dashed line across the country (P5 R2, Sol).
 +  const lineRows = dayAssignments.filter(a => a.accommodation_id == null && !(a as { route_excluded?: boolean }).route_excluded && !!a.place?.lat && !!a.place?.lng)
 +  const pathIds = [...new Set(lineRows.flatMap(a => (a as { rmp_paths?: number[] }).rmp_paths ?? []))]
-+  const toLine = (rows: Assignment[]) => rows.map(a => a.place as MapPlace).filter((p, i, all) => i === 0 || all[i - 1].id !== p.id)
-+  const dayLines = (pathIds.length ? pathIds.map(id => toLine(lineRows.filter(a => ((a as { rmp_paths?: number[] }).rmp_paths ?? [id]).includes(id)))) : [toLine(lineRows)])
-+    .flatMap(line => line.reduce<MapPlace[][]>((segs, p) => { const last = segs[segs.length - 1]; const prev = last?.[last.length - 1]; if (!last || (prev && rmpTooFarToDrive(prev, p))) segs.push([p]); else last.push(p); return segs }, []))
++  // RMP: and broken before a row the server marked (rmp_break: a flight carries its people there; P5 R5, Sol 3), as the
++  // planner's own map breaks at a flight.
++  const toLine = (rows: Assignment[]) => rows.reduce<MapPlace[][]>((segs, a) => {
++    const p = a.place as MapPlace, last = segs[segs.length - 1], prev = last?.[last.length - 1]
++    if (!last || (a as { rmp_break?: boolean }).rmp_break || (prev && rmpTooFarToDrive(prev, p))) segs.push([p])
++    else if (prev?.id !== p.id) last.push(p)
++    return segs
++  }, [])
++  const dayLines = (pathIds.length ? pathIds.flatMap(id => toLine(lineRows.filter(a => ((a as { rmp_paths?: number[] }).rmp_paths ?? [id]).includes(id)))) : toLine(lineRows))
 +    .filter(seg => seg.length > 1)
 +  const dayLine = dayLines.flat()
  
    return (
      <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
-@@ -80,6 +87,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -80,6 +93,7 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
          <SharedMap
            places={mapPlaces}
            line={dayLine}
@@ -225,7 +248,7 @@ index d406011..90edb0e 100644
            tracks={located(selectedDay ? dayAssignments : Object.values(assignments).flat())}
            orderByPlace={selectedNumbers.byPlace}
            cartoApiKey={data.cartoApiKey}
-@@ -90,6 +98,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
+@@ -90,6 +104,11 @@ export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap,
        </div>
  
        <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-1">
@@ -253,18 +276,47 @@ index 02287f6..e32f03a 100644
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
 diff --git a/client/src/hooks/useRouteCalculation.ts b/client/src/hooks/useRouteCalculation.ts
-index 7c92ef1..faa01ac 100644
+index 7c92ef1..d7e8dd1 100644
 --- a/client/src/hooks/useRouteCalculation.ts
 +++ b/client/src/hooks/useRouteCalculation.ts
 @@ -6,6 +6,7 @@ import { useSettingsStore } from '../store/settingsStore'
  import { useTripAddonEnabled } from '../store/tripAddonsStore'
  import { calculateRouteWithRetries, type RouteProfileKey } from '../components/Map/routeRetry'
  import { buildDayRouteRuns, hotelBookendOf, TRANSPORT_TYPES, type DayRouteInputs } from '../components/Map/dayRoutePlan'
-+import { rmpPinLeg } from '../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpPinLeg } from '../rmp/routeGroups' // RMP
  import { dayViaLookup, foldViaLegs, threadVias, viaKeyOf, viasOnDayLeg } from '../utils/dayRouteVias'
  import { resolveLegMode } from '../components/Planner/legMode'
  import type { RoadtripVia } from '@trek/shared'
-@@ -142,7 +143,8 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+@@ -83,8 +84,10 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+ 
+     // Draw straight lines immediately for snappiness, then upgrade to the real
+     // OSRM (or plugin-provided) road geometry.
++    // RMP: a straight line is an estimate, not a road: while the router works, and for a leg it refused, the stretch is
++    // drawn dashed (the walked style), so the map tells a routed road from a pending or unavailable one (P5 R5, Sol 3).
+     setRoute(straightLines())
+-    setRouteWalking([])
++    setRouteWalking(straightLines().map(() => true))
+ 
+     const tripId = useTripStore.getState().trip?.id ?? null
+     const controller = new AbortController()
+@@ -109,7 +112,9 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+         // leg so concatenated legs don't leave a duplicate at each junction. A switch
+         // between walking and riding starts a new polyline at the shared point, so the
+         // walked part can be drawn in its own style without a gap (#2532).
+-        const pushCoords = (coords: [number, number][], walks: boolean) => {
++        // RMP: a stretch the router gave no road for (`estimated`) is drawn dashed too.
++        const pushCoords = (coords: [number, number][], walksOrEstimated: boolean) => {
++          const walks = walksOrEstimated
+           if (polyline.length > 0 && walks !== polylineWalks) {
+             const joint = polyline[polyline.length - 1]
+             finishPolyline()
+@@ -137,18 +142,19 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+           try {
+             // A busy router is waited out rather than left as straight lines until the next edit.
+             const r = await calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId })
+-            pushCoords(r.coordinates.length >= 2 ? r.coordinates : straight(), mode === 'walking')
++            pushCoords(r.coordinates.length >= 2 ? r.coordinates : straight(), mode === 'walking' || r.coordinates.length < 2) // RMP: no road: dashed
+             // Leg k runs from chunk[k] to chunk[k + 1]; a hotel bookend says so on the
              // segment, which is how the phone timeline finds it (#2501).
              foldViaLegs(r.legs, stopAt, distanceUnit).forEach((leg, k) => {
                const hotelBookend = chunk[k + 1] ? hotelBookendOf(chunk[k], chunk[k + 1]) : undefined
@@ -274,6 +326,22 @@ index 7c92ef1..faa01ac 100644
              })
              if (r.vias) allVias.push(...r.vias)
            } catch (err) {
+             if (err instanceof Error && err.name === 'AbortError') throw err
+             // Routing failed for these legs — fall back to straight lines, no times.
+-            pushCoords(straight(), mode === 'walking')
++            pushCoords(straight(), true) // RMP: an estimate, drawn dashed
+           }
+           i = end
+         }
+@@ -166,7 +172,7 @@ export function useRouteCalculation(tripStore: Pick<TripStoreState, 'assignments
+   const transportSignature = useMemo(() => {
+     if (!selectedDayId) return ''
+     return reservationsForSignature
+-      .filter(r => TRANSPORT_TYPES.includes(r.type))
++      .filter(r => TRANSPORT_TYPES.includes(r.type) || rmpIsFlightLike(r)) // RMP: a flight filed as Other breaks the route too (P5 R5, Sol 3)
+       .map(r => {
+         const pos = r.day_positions?.[selectedDayId] ?? r.day_positions?.[String(selectedDayId)] ?? r.day_plan_position
+         // Include endpoints so adding/moving a departure/arrival location re-routes.
 diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/components/Map/tripRouteGeometry.ts
 index ba4ea2f..fa6c445 100644
 --- a/client/src/components/Map/tripRouteGeometry.ts

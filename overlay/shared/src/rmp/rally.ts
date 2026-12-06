@@ -511,6 +511,25 @@ export function rmpOneInstant(text: string | null | undefined, date: string, atM
   return instants.every(x => norm(x) === norm(instants[0])) && zonesFromText(s).length === pairs.length
 }
 
+/** RMP (P5 R5, Sol 3): the rows a day's drawn route breaks BEFORE because a flight-like booking carries their people there
+ *  (the planner's dayRoutePlan closes its run at such a booking; the share page gets the same breaks from the server, with
+ *  or without the bookings shown). Rows in one path (rmpRouteGroups) in order; a flight timed between two neighbours whose
+ *  travelers are the path's people (or nobody's) breaks the line at the second. Returns the ids of those rows. */
+export function rmpFlightBreaks<R extends { id: number; minutes: number | null; who: number[] }>(rows: readonly R[], bookings: readonly RmpDayBooking[], dayDate: string | null | undefined, whoOf: (id: number) => number[]): Set<number> {
+  const out = new Set<number>()
+  const flights = bookings.filter(b => rmpIsFlightLike(b)).map(b => ({ at: rmpOnDay(b.reservation_time, dayDate) ?? rmpOnDay(b.reservation_end_time, dayDate), who: whoOf(Number(b.id)) })).filter(f => f.at != null) as { at: number; who: number[] }[]
+  if (!flights.length) return out
+  for (const path of rmpRouteGroups(rows.map(r => ({ kind: 'place', who: r.who, r })))) {
+    const people = [...new Set(path.flatMap(e => e.who))]
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1].r, b = path[i].r
+      if (a.minutes == null || b.minutes == null) continue
+      if (flights.some(f => f.at >= a.minutes! && f.at <= b.minutes! && (!f.who.length || !people.length || f.who.some(u => people.includes(u))))) out.add(b.id)
+    }
+  }
+  return out
+}
+
 /** RMP: the zone of the clock a row is timed with, when its text gives one moment in several zones and the row's time is
  *  one of those clocks ("Pre-event call 20:30 ET / 18:30 MT / 17:30 PT" timed 18:30 is Mountain); null otherwise. The
  *  feed, print, planner and share page read the row through rmpRowZones, so all four agree (P5 R5, Sol 2). */

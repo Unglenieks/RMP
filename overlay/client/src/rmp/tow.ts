@@ -106,15 +106,20 @@ export function rmpMorningSlack(days: Any[], assignments: Record<string, Any[]>,
     const prevDate = new Date(`${d.date}T12:00:00Z`); prevDate.setUTCDate(prevDate.getUTCDate() - 1)
     const p = byDate.get(prevDate.toISOString().slice(0, 10)); if (!p) continue
     const after = (t: string | null | undefined) => { const m = minutes(t); return m != null && m < 240 ? m + 1440 : null }
+    // Departures and first stops paired by people, as rmpLegSlack pairs rows: two groups leaving at night never lend each
+    // other a departure (P5 R5, Fable F5). A departure or stop for nobody in particular pairs with anyone.
     const deps = [
-      ...(dayNotes[String(p.id)] || []).filter(n => LEAVE.test(noteText(n))).map(n => after(n.time)),
-      ...(assignments[String(p.id)] || []).filter(a => LEAVE.test(String(a.notes || ''))).map(a => after(a.assignment_time || a.place?.place_time)),
-    ].filter((x): x is number => x != null)
+      ...(dayNotes[String(p.id)] || []).filter(n => LEAVE.test(noteText(n))).map(n => ({ t: after(n.time), who: rmpNotePeopleIds(n) })),
+      ...(assignments[String(p.id)] || []).filter(a => LEAVE.test(String(a.notes || ''))).map(a => ({ t: after(a.assignment_time || a.place?.place_time), who: ((a.participants || []) as Any[]).map(q => Number(q.user_id)) })),
+    ].filter((x): x is { t: number; who: number[] } => x.t != null)
     if (!deps.length) continue
     const first = (assignments[String(d.id)] || []).filter(a => !a.route_excluded && a.place?.lat != null)
-      .map(a => minutes(a.assignment_time || a.place?.place_time)).filter((x): x is number => x != null && x < 600)
-    if (!first.length) continue
-    const slack = Math.min(...first) + 1440 - Math.max(...deps)
+      .map(a => ({ t: minutes(a.assignment_time || a.place?.place_time), who: ((a.participants || []) as Any[]).map(q => Number(q.user_id)) }))
+      .filter((x): x is { t: number; who: number[] } => x.t != null && x.t < 600)
+    const overlap = (a: number[], b: number[]) => !a.length || !b.length || a.some(u => b.includes(u))
+    const slacks = first.flatMap(f => deps.filter(dep => overlap(dep.who, f.who)).map(dep => f.t + 1440 - dep.t))
+    if (!slacks.length) continue
+    const slack = Math.min(...slacks)
     if (slack > 0) out.set(Number(d.id), slack)
   }
   return out
@@ -219,7 +224,7 @@ const hm = (sec: number) => { const m = Math.round(sec / 60); return m >= 60 ? `
 
 /** A drive leg out of a stop left while towing: the time ×1.25, marked "towing". With the minutes the plan leaves
  *  for the leg, a drive that doesn't fit says so ("⚠ 40 min short"). Other legs unchanged. */
-export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackMin?: number): RouteSegment {
+export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackMin?: number, legRows?: { from?: number | null; to?: number | null }): RouteSegment {
   if (seg && slackMin != null && Number.isNaN(slackMin)) {
     // Two groups' rows next to each other: not a drive anyone makes (field test 5, B8). The phone hides a leg under 50 m.
     return { ...seg, distance: 0, durationText: '', drivingText: '', distanceText: '', noteText: 'another group: not one drive' }
@@ -229,9 +234,16 @@ export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackM
   // A leg to or from a stage venue goes to its line's start or leaves its finish (routeGroups rmpStageLeg, P5 R3 Fable
   // F4). Where the line can't be used (a pin two tracked venues share, a line saved reversed) the leg runs via the pin:
   // an estimate, and the chip says so (P5 R4, Sol 3).
-  const places = ((useTripStore.getState() as Any).places || []) as Any[]
+  // The leg's own rows (assignment ids) settle which venue's line counts at a shared pin, as the route did (P5 R5, Opus M-1).
+  const state = useTripStore.getState() as Any
+  const places = (state.places || []) as Any[]
+  const placeOf = (aid?: number | null): number | null => {
+    if (aid == null) return null
+    const a = (Object.values(state.assignments || {}) as Any[][]).flat().find(x => Number(x?.id) === Number(aid))
+    return a ? (a.place_id ?? a.place?.id ?? null) : null
+  }
   const pt = (c?: [number, number]) => (c ? { lat: c[0], lng: c[1] } : null)
-  const estimate = rmpStageUnresolved(pt(seg.from), places) || rmpStageUnresolved(pt(seg.to), places)
+  const estimate = rmpStageUnresolved(pt(seg.from), places, placeOf(legRows?.from)) || rmpStageUnresolved(pt(seg.to), places, placeOf(legRows?.to))
   const notes = [seg.noteText, towing ? 'towing' : null, estimate ? 'est. via stage pin' : null]
   // Negative slack (the first row ends after the next one starts) is short by the drive and the overlap (Astra).
   const short = slackMin != null ? Math.round(sec / 60) - slackMin : 0
