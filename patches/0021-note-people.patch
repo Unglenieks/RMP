@@ -437,14 +437,14 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..c41c2d6 100644
+index df8b115..eaf91d6 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -1,4 +1,7 @@
  import { ADDON_IDS } from '../../addons';
 +import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
 +import { resolveTimeZone } from '../common/timezoneService'; // RMP
-+import { rallyClock, rmpBookingAnchors, rmpBookingEndUnknown, rmpBookingZones, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, type RmpZoneRow } from '@trek/shared'; // RMP
++import { rallyClock, rmpBookingAnchors, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, type RmpZoneRow } from '@trek/shared'; // RMP
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
@@ -593,10 +593,10 @@ index df8b115..c41c2d6 100644
 +          z.as.forEach((a, i) => { a.rmp_zone = zs[i]; });
 +          z.ns.forEach((n, i) => { n.rmp_zone = zs[z.as.length + i]; });
 +          for (const r of reservations) {
-+            const written = rmpBookingZones(r.title, r.location);
++            const written = rmpBookingZonesKnown(r.title, r.location, r.type); // RMP: an unknown departure is read where its travelers are
 +            const s = onDay(r.reservation_time, date), e = onDay(r.reservation_end_time, date);
 +            if (s != null) r.rmp_zone_start = written[0] ?? rmpTravelerZone(s, travelers.get(Number(r.id)) ?? [], all, date || null);
-+            if (e != null && !rmpBookingEndUnknown(r.title, r.location, r.type)) r.rmp_zone_end = written[written.length - 1] ?? rmpTravelerZone(e, travelers.get(Number(r.id)) ?? [], all, date || null); // RMP: no guessed arrival
++            if (e != null && !rmpBookingEndUnknown(r.title, r.location, r.type)) r.rmp_zone_end = written[1] ?? rmpTravelerZone(e, travelers.get(Number(r.id)) ?? [], all, date || null); // RMP: no guessed arrival
 +          }
 +        }
 +      } catch { /* the zone is an addition */ }

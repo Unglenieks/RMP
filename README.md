@@ -43,7 +43,7 @@ rmp.py validate plan.json            # offline check of a plan JSON
 rmp.py import plan.json              # event plan from a reviewed notice-board extraction
 rmp.py branch "Sno*Drift 2027 · Event plan" --car 262
 rmp.py fill "Sno*Drift 2027 · Car 262"   # ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out); re-runnable
-rmp.py share "Sno*Drift 2027 · Car 262" [--brief]  # read-only share link + calendar feed; --brief adds contacts, fuel plan, people per row
+rmp.py share "Sno*Drift 2027 · Car 262" [--brief | --no-brief]  # read-only share link + calendar feed; --brief adds contacts, fuel plan, people per row; an existing link keeps its other settings
 rmp.py handover "Sno*Drift 2027 · Car 262" chief@example.com   # the crew chief owns their car plan
 rmp.py check "Sno*Drift 2027 · Car 262" [--fix] [--plan plan.json]  # --fix refiles bookings, moves legacy day notes into rows, turns "[…]" people tags into row people
 rmp.py track "Sno*Drift 2027 · Car 262" "SS1 Rocky Ridge" --file ss1.kmz   # a stage's own line on the map: GPX/KML/KMZ/GeoJSON (or --via "lat,lng …", --clear)

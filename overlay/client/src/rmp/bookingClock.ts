@@ -1,7 +1,7 @@
 // RMP: a booking carries its own date, so it doesn't need the rally-night guess. 01:30 on the plan day's own date (the
 // first day of the trip, which has no evening before it) is early that morning: no "+1", sorted first; 01:30 on the
 // next date is the end of the plan day: "+1", sorted last (Panel FT3 R5, Sol). A clock with no date keeps the rule.
-import { isAfterMidnight, rallyMinutes, rmpBookingZoneSides, rmpBookingZones } from '@trek/shared'
+import { isAfterMidnight, rallyMinutes, rmpBookingZoneSides, rmpBookingZones, rmpIsFlightLike } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
 
 const dateOf = (raw: string | null | undefined) => /^(\d{4}-\d{2}-\d{2})/.exec(String(raw || ''))?.[1] ?? null
@@ -41,6 +41,7 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
     // The same rule as the calendar, the daily sheet and the crew link (P5 R4, Astra): an unknown arrival is shown as
     // "?" and left out of the calendar; an unknown departure is read where its travelers are.
     if (sides[0]) return `The end's zone isn't written and its airport isn't known: the plan shows its arrival as "?" and the calendar leaves it out. Write it, e.g. "MSP (Central)".`
+    if (!rmpIsFlightLike({ title, location })) return `The start's zone isn't written: the calendar uses ${short(sides[1] as string)} for both ends. Write it, e.g. "MQT (Eastern)".`
     return `The start's zone isn't written and its airport isn't known: the calendar reads it where its travelers are; the end is ${short(sides[1] as string)}. Write it, e.g. "MQT (Eastern)".`
   }
   if (zones.length > 1 && zones[0] !== zones[zones.length - 1]) return `Calendar: starts in ${short(zones[0])}, ends in ${short(zones[zones.length - 1])}.`

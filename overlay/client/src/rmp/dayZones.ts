@@ -1,7 +1,7 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
 import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import { rmpBookingKey, rmpDayDate } from './bookingClock'
@@ -107,9 +107,9 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       // A booking: each end in its written zone, else its endpoint's (transportTimeZone).
       // With neither, where the crew is at that time, as the feed reads it (zoneAtTime over the day's place rows; P5 R1,
       // Astra: the PDX rental showed "10:30" untagged beside "10:30 PT").
-      const r = it.data, written = rmpBookingZones(r?.title, r?.location)
+      const r = it.data, written = rmpBookingZonesKnown(r?.title, r?.location, r?.type) // RMP: an unknown departure is not the arrival's zone
       // Its travelers' zone at its time, the same rule the printout and the calendar use (P5 R2, Opus N1).
-      const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows, civil), ze = written[1] ?? written[0] ?? r?.rmp_zone_end ?? zs
+      const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows, civil), ze = written[1] ?? r?.rmp_zone_end ?? zs
       const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
       const text = `${r?.title ?? ''} ${r?.location ?? ''}`
       const tagAt = (iso: string, z: string | null): string => {

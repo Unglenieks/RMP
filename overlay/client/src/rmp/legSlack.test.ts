@@ -149,7 +149,7 @@ describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin es
     expect(rmpStagePass('TC2A Regroup In')).toBeNull()
     const notes = ['TC1 · SS1 ATC', 'SS1 · 9.68 mi', 'TC2 · SS2 ATC', 'SS2 · 9.68 mi']
     const pts = [shop, ...notes.map((n, i) => ({ ...pin, n, id: i })), parc]
-    const passOf = (p: object) => rmpStagePass((p as { n?: string }).n)
+    const passOf = (p: object) => ({ pass: rmpStagePass((p as { n?: string }).n) })
     const runs = rmpSplitAtStages([pts], places, passOf)
     // shop → start | finish, finish → start (SS2's transit) | finish, finish → parc
     expect(runs.map(r => r.map(p => [p.lat, p.lng]))).toEqual([
@@ -163,9 +163,28 @@ describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin es
     const one = rmpDayStageMeters([{ place: pin }], places)
     expect(rmpDayStageMeters([{ place: shop }, ...notes.map(n => ({ place: pin, notes: n })), { place: parc }], places)).toBeCloseTo(2 * one)
   })
-  it('no longer marks a stage leg as an estimate', async () => {
+  it('uses each venue own line where pins are shared, and the pin for a reversed line (P5 R4, Opus R4-1, Sol 3)', async () => {
+    const { rmpStageEndsAt, rmpStageUnresolved, rmpDayStageMeters } = await import('./routeGroups')
+    const shared = [{ id: 1, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[45.95,-123.2]]' },
+      { id: 2, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[46.1,-123.6]]' }, { id: 3, lat: 45.9, lng: -123.1 }]
+    expect(rmpStageEndsAt(pin, shared, 1)?.end).toEqual({ lat: 45.95, lng: -123.2 })
+    expect(rmpStageEndsAt(pin, shared, 2)?.end).toEqual({ lat: 46.1, lng: -123.6 })
+    expect(rmpStageEndsAt(pin, shared, 3)).toBeNull() // a venue with no line of its own borrows none
+    expect(rmpStageEndsAt(pin, shared)).toBeNull() // no venue id: ambiguous, the pin
+    expect(rmpStageUnresolved(pin, shared)).toBe(true)
+    expect(rmpDayStageMeters([{ place: { ...pin, id: 1 } }], shared)).toBeLessThan(rmpDayStageMeters([{ place: { ...pin, id: 2 } }], shared))
+    const reversed = [{ id: 9, lat: 45.9, lng: -123.1, route_geometry: '[[45.97,-123.3],[45.95,-123.2],[45.9,-123.1]]' }]
+    expect(rmpStageEndsAt(pin, reversed, 9)).toBeNull()
+    expect(rmpStageUnresolved(pin, reversed)).toBe(true)
+    expect(rmpStageUnresolved(pin, places)).toBe(false)
+  })
+  it('marks a leg via a stage pin as an estimate only when the line is unusable', async () => {
     const { rmpTowSeg } = await import('./tow')
     const seg = { from: [45.86, -122.82], to: [45.9, -123.1], duration: 2820, distance: 39400, durationText: '47 min', drivingText: '47 min', distanceText: '24.5 mi' }
+    const { useTripStore } = await import('../store/tripStore')
+    useTripStore.setState({ places } as never)
     expect(rmpTowSeg(seg as never, false).noteText).toBeUndefined()
+    useTripStore.setState({ places: [{ id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.97,-123.3],[45.9,-123.1]]' }] } as never)
+    expect(rmpTowSeg(seg as never, false).noteText).toBe('est. via stage pin')
   })
 })

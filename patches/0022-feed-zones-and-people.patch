@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index 88446ef..38eb016 100644
+index 88446ef..d19acb6 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -1,4 +1,6 @@
@@ -14,7 +14,7 @@ index 88446ef..38eb016 100644
  import { Injectable } from '@nestjs/common';
  import { rmpBookingTypeLabel } from '@trek/shared';
 -import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
-+import { isAfterMidnight, isTransportReservationType, rallyClock, rmpBookingZones, rmpRowEndUtc, rmpRowMixedZones, rmpRowStartUtc, rmpRowZones, rmpTravelerZone, rmpBookingEndUnknown, rmpBookingEndWritten, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, rallyClock, rmpBookingZones, rmpRowEndUtc, rmpRowMixedZones, rmpRowStartUtc, rmpRowZones, rmpTravelerZone, rmpBookingEndUnknown, rmpBookingEndWritten, rmpBookingZonesKnown, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
  
  /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
  export const CALENDAR_HEADER =
@@ -85,7 +85,7 @@ index 88446ef..38eb016 100644
        // RMP: a zone written in the booking's title ("UA 1823 08:30 (CT)") wins over its place: the place may be
        // where the crew is going, not where the clock is read. Notes don't count ("confirm by phone 06:00 ET").
 -      const written = zoneFromText(r.title ?? '');
-+      const written = writtenZones(r)[0] ?? null;
++      const written = rmpBookingZonesKnown(r.title, (r as { location?: string | null }).location, r.type)[0]; // RMP: not the arrival's zone for an unknown departure (P5 R4, Sol)
        if (written) return written;
        const stop = linkedStop(r);
        const own =

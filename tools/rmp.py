@@ -7,8 +7,9 @@
                                         participants and travelers; --owner hands it to the crew chief
     rmp fill TRIP [--rules F]           add or refresh ⚙ assumption rows (wake, meals, drive legs, bed, check-in/out)
     rmp handover TRIP EMAIL             make a crew chief's account the car plan's owner (adds them as a member first)
-    rmp share TRIP [--brief]            create the read-only share link and calendar feed, print both URLs;
-                                        --brief adds the crew brief (contacts, fuel plan, who is on each row)
+    rmp share TRIP [--brief|--no-brief] create the read-only share link and calendar feed, print both URLs;
+                                        --brief adds the crew brief (contacts, fuel plan, who is on each row),
+                                        --no-brief takes it off; an existing link keeps its other settings
     rmp shift TRIP DATE MINUTES [--from HH:MM] [--until HH:MM] [--match RE] [--dry-run]  move a car's controls by its start offset
     rmp merge-guest TRIP                (as the owner) merge the crew chief's guest into their account
     rmp check TRIP [--fix]              print a one-screen summary; report (and with --fix repair) bookings filed on the wrong day
@@ -2201,12 +2202,18 @@ def cmd_share(api: Api, args) -> None:
     # --brief or --no-brief an existing link keeps its setting: re-running share for the URLs must not take the brief
     # away from the crew (P5 R3, Opus R3-2).
     brief = getattr(args, 'brief', None)
+    cur = api.call('GET', f"/trips/{t['id']}/share-link", ok404=True) or {}
+    cur = cur if isinstance(cur, dict) else {}
     if brief is None:
-        cur = api.call('GET', f"/trips/{t['id']}/share-link", ok404=True) or {}
-        brief = bool(cur.get('share_collab')) if isinstance(cur, dict) else False
-    tok = unwrap(api.call('POST', f"/trips/{t['id']}/share-link", {
-        'share_map': True, 'share_bookings': True, 'share_packing': True, 'share_budget': False,
-        'share_collab': bool(brief)}), 'token')
+        brief = bool(cur.get('share_collab'))
+    # An existing link keeps every setting the chief chose (a client's "travel and lodging only" link stays that; P5 R4,
+    # Opus R4-4); a new link shares the map, bookings and lists, never costs.
+    body = {'share_map': True, 'share_bookings': True, 'share_packing': True, 'share_budget': False,
+            'share_travel_only': False, 'share_hide_images': False}
+    if cur.get('token'):
+        body.update({k: bool(cur[k]) for k in body if k in cur})
+    body['share_collab'] = bool(brief)
+    tok = unwrap(api.call('POST', f"/trips/{t['id']}/share-link", body), 'token')
     feed = api.call('POST', f"/trips/{t['id']}/feed/token")
     print(json.dumps({'trip_id': t['id'], 'share_url': f'{api.base}/shared/{tok}', 'calendar_feed': feed.get('feed_url')}, ensure_ascii=False))
 

@@ -51,26 +51,47 @@ function km(a: Pt, b: Pt): number {
 }
 const samePt = (a: Pt, b: Pt) => Math.abs(a.lat - b.lat) < 1e-7 && Math.abs(a.lng - b.lng) < 1e-7
 
-/** The stage track of the venue whose pin is exactly this point, from the given places; null without one. */
-export function rmpStageEndsAt(pt: Pt | null | undefined, places: readonly { lat?: number | null; lng?: number | null; route_geometry?: string | null }[] | null | undefined): RmpStageEnds | null {
-  if (!pt || !places) return null
-  for (const p of places) {
-    if (p.lat == null || p.lng == null || !p.route_geometry) continue
-    if (samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) })) return endsOf(p.route_geometry)
-  }
-  return null
+type Places = readonly { id?: number | null; lat?: number | null; lng?: number | null; route_geometry?: string | null }[] | null | undefined
+/** What a route point's row says for stage routing: its venue (place id) and its stage pass ("SS2" → "2"). */
+export type RmpStageRow = { place?: number | null; pass?: string | null }
+
+/** The line of the venue at this pin: by the row's own venue id when known; by the pin alone only when one tracked venue
+ *  sits there. Two tracked venues sharing a pin (Lac Plongeon and Lac au Sable Sud start at one point) never borrow each
+ *  other's line (P5 R4, Opus R4-1 and Sol 3). */
+function trackAt(pt: Pt, places: Places, placeId?: number | null): RmpStageEnds | null {
+  if (!places) return null
+  const at = places.filter(p => p.lat != null && p.lng != null && p.route_geometry && samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) }))
+  if (!at.length) return null
+  const p = placeId != null ? at.find(x => Number(x.id) === Number(placeId)) : (at.length === 1 ? at[0] : undefined)
+  return p ? endsOf(p.route_geometry) : null
+}
+
+/** Where drives meet a stage venue's line: its start and finish, or null to stay at the pin. Null too when the line runs
+ *  toward the pin (the pin is the stage start; a line whose finish sits there was saved reversed): the drive is then an
+ *  estimate via the pin until the chief reverses it (the stage sheet offers it; P5 R4, Sol 3). */
+export function rmpStageEndsAt(pt: Pt | null | undefined, places: Places, placeId?: number | null): RmpStageEnds | null {
+  if (!pt) return null
+  const ends = trackAt(pt, places, placeId)
+  if (!ends) return null
+  const a = km(pt, ends.start), z = km(pt, ends.end)
+  return a > 0.5 && z < a / 2 ? null : ends
+}
+
+/** A pin with a tracked venue whose line the drives can't use (shared pin, reversed line): legs there are estimates via
+ *  the pin, and the chips say so. */
+export function rmpStageUnresolved(pt: Pt | null | undefined, places: Places): boolean {
+  if (!pt || !places) return false
+  const at = places.filter(p => p.lat != null && p.lng != null && p.route_geometry && samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) }))
+  return at.length > 1 || (at.length === 1 && !rmpStageEndsAt(pt, places, at[0].id ?? null))
 }
 
 /** Where a leg from `a` to `b` is routed: out of a stage from its finish, into a stage to its start. Two rows at the
- *  same stage venue (start and finish control) keep the pins: no drive back from the finish to the start. */
-export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Parameters<typeof rmpStageEndsAt>[1], passOf?: (p: A | B) => string | null | undefined): [A, B] {
-  // Two rows at one stage venue: the same pass keeps the pins; the next pass (SS1 → SS2) is the transit from the finish
-  // back to the start.
-  if (samePt(a, b)) {
-    const pa = passOf?.(a), pb = passOf?.(b)
-    if (!(pa && pb && pa !== pb)) return [a, b]
-  }
-  const out = rmpStageEndsAt(a, places), into = rmpStageEndsAt(b, places)
+ *  same stage venue keep the pins (start and finish control of one pass), unless they are two passes (SS1 → SS2: the
+ *  transit from the finish back to the start). */
+export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Places, rowOf?: (p: A | B) => RmpStageRow | null | undefined): [A, B] {
+  const ra = rowOf?.(a), rb = rowOf?.(b)
+  if (samePt(a, b) && !(ra?.pass && rb?.pass && ra.pass !== rb.pass)) return [a, b]
+  const out = rmpStageEndsAt(a, places, ra?.place), into = rmpStageEndsAt(b, places, rb?.place)
   return [out ? { ...a, ...out.end } : a, into ? { ...b, ...into.start } : b]
 }
 
@@ -83,17 +104,17 @@ export function rmpStagePass(text: string | null | undefined): string | null {
   const m = /\bSS\s?0*(\d+)\b/i.exec(String(text ?? ''))
   return m ? m[1] : null
 }
-/** Each planned row's stage pass by its assignment id, from a day's (or a trip's) rows. */
-export function rmpStagePasses(rows: Iterable<{ id?: number | null; notes?: string | null }>): Map<number, string> {
-  const out = new Map<number, string>()
-  for (const a of rows) { const k = rmpStagePass(a.notes); if (k != null && a.id != null) out.set(Number(a.id), k) }
+/** Each planned row's venue and stage pass by its assignment id, from a day's (or a trip's) rows. */
+export function rmpStageRows(rows: Iterable<{ id?: number | null; notes?: string | null; place_id?: number | null; place?: { id?: number | null } | null }>): Map<number, RmpStageRow> {
+  const out = new Map<number, RmpStageRow>()
+  for (const a of rows) if (a.id != null) out.set(Number(a.id), { place: a.place?.id ?? a.place_id ?? null, pass: rmpStagePass(a.notes) })
   return out
 }
 
-/** A day's route runs split at each stage venue with a track: the run so far ends at the track's start, the next one
- *  begins at its finish (the line itself is drawn by the place-track layer). Rows in a row at the same venue stay
+/** A day's route runs split at each stage venue with a usable line: the run so far ends at the line's start, the next
+ *  one begins at its finish (the line itself is drawn by the place-track layer). Rows of one pass at the venue stay
  *  together at the finish. A moved point keeps its pin as `rmpPin`, for `rmpPinLeg`. A part left with one point goes. */
-export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Parameters<typeof rmpStageEndsAt>[1], passOf?: (p: T) => string | null | undefined): (T & { rmpPin?: [number, number] })[][] {
+export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Places, rowOf?: (p: T) => RmpStageRow | null | undefined): (T & { rmpPin?: [number, number] })[][] {
   if (!places || !places.some(p => p.route_geometry)) return runs
   const out: (T & { rmpPin?: [number, number] })[][] = []
   for (const run of runs) {
@@ -101,10 +122,11 @@ export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Parameters<t
     let pass: string | null = null
     for (let i = 0; i < run.length; i++) {
       const p = run[i]
-      const ends = rmpStageEndsAt(p, places)
+      const row = rowOf?.(p)
+      const ends = rmpStageEndsAt(p, places, row?.place)
       if (!ends) { cur.push(p); continue }
       const pin: [number, number] = [p.lat, p.lng]
-      const own = passOf?.(p) ?? null
+      const own = row?.pass ?? null
       const prevSame = i > 0 && samePt(run[i - 1], p)
       // A new pass: arriving at the venue, or the next stage number at it (SS1 → SS2: finish back to the start).
       const newPass = !prevSame || (own != null && pass != null && own !== pass)
@@ -122,13 +144,13 @@ export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Parameters<t
   return out
 }
 
-/** A point as a drive arrives at it (a stage's track start) or leaves it (its finish), its pin kept as `rmpPin`. */
-export function rmpStageIn<T extends Pt>(p: T, places: Parameters<typeof rmpStageEndsAt>[1]): T & { rmpPin?: [number, number] } {
-  const ends = rmpStageEndsAt(p, places)
+/** A point as a drive arrives at it (a stage's line start) or leaves it (its finish), its pin kept as `rmpPin`. */
+export function rmpStageIn<T extends Pt>(p: T, places: Places, row?: RmpStageRow | null): T & { rmpPin?: [number, number] } {
+  const ends = rmpStageEndsAt(p, places, row?.place)
   return ends ? { ...p, ...ends.start, rmpPin: [p.lat, p.lng] } : p
 }
-export function rmpStageOut<T extends Pt>(p: T, places: Parameters<typeof rmpStageEndsAt>[1]): T & { rmpPin?: [number, number] } {
-  const ends = rmpStageEndsAt(p, places)
+export function rmpStageOut<T extends Pt>(p: T, places: Places, row?: RmpStageRow | null): T & { rmpPin?: [number, number] } {
+  const ends = rmpStageEndsAt(p, places, row?.place)
   return ends ? { ...p, ...ends.end, rmpPin: [p.lat, p.lng] } : p
 }
 
@@ -139,15 +161,16 @@ export function rmpPinLeg<S extends { from?: [number, number]; to?: [number, num
   return { ...leg, ...(pa ? { from: pa } : {}), ...(pb ? { to: pb } : {}) }
 }
 
-/** The stage kilometres a day drives (in metres): each pass at a stage venue with a track counts its line once. */
-export function rmpDayStageMeters(rows: readonly { route_excluded?: unknown; notes?: string | null; place?: { lat?: number | null; lng?: number | null } | null }[], places: Parameters<typeof rmpStageEndsAt>[1]): number {
+/** The stage kilometres a day drives (in metres): each pass at a venue with its own line counts that line once (its
+ *  length is known even when its direction is not). */
+export function rmpDayStageMeters(rows: readonly { route_excluded?: unknown; notes?: string | null; place_id?: number | null; place?: { id?: number | null; lat?: number | null; lng?: number | null } | null }[], places: Places): number {
   let m = 0
   let last: Pt | null = null
   let pass: string | null = null
   for (const a of rows) {
     if (a.route_excluded || a.place?.lat == null || a.place?.lng == null) continue
     const pt = { lat: Number(a.place.lat), lng: Number(a.place.lng) }
-    const ends = rmpStageEndsAt(pt, places)
+    const ends = trackAt(pt, places, a.place.id ?? a.place_id ?? null)
     const own = rmpStagePass(a.notes)
     const same = !!last && samePt(last, pt)
     // Each pass counts once: a new venue, or the next stage number at the same one (SS1 and SS2; P5 R4, Astra).

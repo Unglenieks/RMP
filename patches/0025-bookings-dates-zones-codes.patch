@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index f04a6b5..59bfba4 100644
+index f04a6b5..62a973f 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
 @@ -1,4 +1,5 @@
@@ -27,7 +27,18 @@ index f04a6b5..59bfba4 100644
      const nearestId = await this.reservationsRepo.findNearestDayId(this.rowIdNum(tripId), datePart);
      return nearestId ?? null;
    }
-@@ -885,13 +890,15 @@ export class ReservationsService {
+@@ -648,6 +653,10 @@ export class ReservationsService {
+     if (resolvedEndDayId == null && resolvedType !== 'hotel' && reservation_end_time) {
+       resolvedEndDayId = await this.resolveDayIdFromTime(tripId, reservation_end_time);
+     }
++    // RMP: a stand-alone dated booking is filed by its own date (rally night included), not a stale day the form
++    // posted (P5 R4, Sol 9); one linked to a plan row keeps that row's day.
++    if (resolvedType !== 'hotel' && !assignment_id && rmpHasDate(reservation_time)) resolvedDayId = await this.resolveDayIdFromTime(tripId, reservation_time as string);
++    if (resolvedType !== 'hotel' && !assignment_id && rmpHasDate(reservation_end_time)) resolvedEndDayId = await this.resolveDayIdFromTime(tripId, reservation_end_time as string);
+ 
+     resolvedDayId = await this.resolvedOrNull('days', resolvedDayId);
+     resolvedEndDayId = await this.resolvedOrNull('days', resolvedEndDayId);
+@@ -885,13 +894,15 @@ export class ReservationsService {
      if (day_id == null && resolvedType !== 'hotel') {
        nextDayId = await this.resolveDayIdFromTime(tripId, nextReservationTime);
      }

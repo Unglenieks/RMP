@@ -8,7 +8,7 @@ import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
 import { carNumber, placeZone } from './printModel'
-import { rmpRouteGroups } from './routeGroups'
+import { rmpRouteGroups, rmpStageUnresolved } from './routeGroups'
 import { getMergedItems } from '../utils/dayMerge'
 import { rmpRowEndUtc, rmpRowStartUtc, zoneFromText } from '@trek/shared'
 
@@ -172,14 +172,18 @@ export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackM
   }
   if (!seg || seg.mode === 'walking' || !(seg.duration > 0)) return seg
   const sec = seg.duration * (towing ? RMP_TOW_FACTOR : 1)
-  // A leg to or from a stage venue with a track is routed to the track's start or from its finish (routeGroups
-  // rmpStageLeg, P5 R3 Fable F4), so it is no longer an estimate via the pin.
-  const notes = [seg.noteText, towing ? 'towing' : null]
+  // A leg to or from a stage venue goes to its line's start or leaves its finish (routeGroups rmpStageLeg, P5 R3 Fable
+  // F4). Where the line can't be used (a pin two tracked venues share, a line saved reversed) the leg runs via the pin:
+  // an estimate, and the chip says so (P5 R4, Sol 3).
+  const places = ((useTripStore.getState() as Any).places || []) as Any[]
+  const pt = (c?: [number, number]) => (c ? { lat: c[0], lng: c[1] } : null)
+  const estimate = rmpStageUnresolved(pt(seg.from), places) || rmpStageUnresolved(pt(seg.to), places)
+  const notes = [seg.noteText, towing ? 'towing' : null, estimate ? 'est. via stage pin' : null]
   // Negative slack (the first row ends after the next one starts) is short by the drive and the overlap (Astra).
   const short = slackMin != null ? Math.round(sec / 60) - slackMin : 0
   // Any shortfall, as fill and check report it ("49 min, the plan leaves 45"; P5 R3, Fable F7).
   if (short > 0) notes.push(`⚠ ${hm(short * 60)} short`)
-  if (!towing && short <= 0) return seg
+  if (!towing && short <= 0 && !estimate) return seg
   const text = hm(sec)
   return { ...seg, durationText: text, drivingText: text, noteText: notes.filter(Boolean).join(' · ') }
 }

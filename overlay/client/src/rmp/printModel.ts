@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpIsFallBackNight, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpIsFallBackNight, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -159,7 +159,7 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     // A booking with a clock at either end: a date-only pickup with a timed 08:15 return still prints its return (P5 R2,
     // Astra).
     if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || (!/T\d\d:\d\d/.test(st) && !/T\d\d:\d\d/.test(en))) return []
-    const zones = rmpBookingZones(r.title, r.location)
+    const zones = rmpBookingZonesKnown(r.title, r.location, r.type) // an unknown departure takes the row zone (P5 R4, Sol)
     // A flight's arrival with no zone or known airport prints "?", never the start's zone (P5 R3, Opus R3-1).
     const endUnknown = rmpBookingEndUnknown(r.title, r.location, r.type)
     const endDay = r.end_day_id ?? r.day_id
@@ -173,13 +173,13 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     if (/T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)) {
       const k = keyOf(st)
       out.push({ ...base, time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: String(r.title || '') + (oneDay ? '' : ' · starts'),
-        order: 2e6 + Number(r.id || 0), zone: zones[0] ?? null, endZone: oneDay ? (zones[1] ?? zones[0] ?? null) : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && endUnknown,
+        order: 2e6 + Number(r.id || 0), zone: zones[0] ?? null, endZone: oneDay ? (zones[1] ?? null) : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && endUnknown,
         endNextDay: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(0, 10) > String(day.date) : undefined })
     }
     if ((!oneDay || !/T\d\d:\d\d/.test(st)) && /T\d\d:\d\d/.test(en) && filedOn(endDay, en)) {
       const k = keyOf(en)
       out.push({ ...base, time: en.slice(11, 16), end: null, what: `${r.title || ''} · ends`, order: 2e6 + Number(r.id || 0) + 0.5,
-        zone: endUnknown ? null : (zones[1] ?? zones[0] ?? null), endZone: null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), resEnd: true, endUnknown })
+        zone: endUnknown ? null : (zones[1] ?? null), endZone: null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), resEnd: true, endUnknown })
     }
     return out
   })

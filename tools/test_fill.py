@@ -1336,5 +1336,11 @@ check('track direction: starts at the pin is fine', rmp.track_reversed([50.0, -1
 check('track direction: ends at the pin is reversed', rmp.track_reversed([50.05, -119.0], _line) is not None)
 check('track direction: pin midway is fine', rmp.track_reversed([50.025, -119.0], _line) is None)
 
+# P5 R4 (Opus R4-4): re-running share keeps a restricted link's other settings.
+f = _ShareFake({'token': 't', 'share_collab': False, 'share_travel_only': 1, 'share_packing': 0, 'share_hide_images': 1})
+with contextlib.redirect_stdout(io.StringIO()):
+    rmp.cmd_share(f, SimpleNamespace(trip='1', brief=None))
+check('share keeps travel-only, hidden images and lists off', f.posted[-1]['share_travel_only'] is True and f.posted[-1]['share_packing'] is False and f.posted[-1]['share_hide_images'] is True, f.posted)
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

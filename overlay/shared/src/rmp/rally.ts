@@ -147,7 +147,9 @@ export function rmpRowMixedZones(rows: RmpZoneRow[], date?: string | null): stri
     const named = [...new Set(zonesFromText(r.text))]
     // One call written in each zone ("20:30 ET / 18:30 MT / 17:30 PT") is one instant, not a split instruction
     // (P5 R3, Sol): every zone named with a clock, all the same moment.
-    if (r.minutes != null && named.length > 1 && date && rmpOneInstant(r.text, date)) return []
+    // The row's own time must be one of those clocks: retimed to 21:30 with the text still saying 20:30 ET it is a
+    // conflict, marked like a split (P5 R4, Sol 2).
+    if (r.minutes != null && named.length > 1 && date && rmpOneInstant(r.text, date, r.minutes)) return []
     if (r.minutes != null && named.length > 1) return named
     if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || named.length) return []
     const zones = new Set<string>()
@@ -415,6 +417,17 @@ export function rmpBookingEndUnknown(title: string | null | undefined, location:
   return rmpIsFlightLike({ type, title, location }) || s[0] != null
 }
 
+/** RMP: the zone each end of a booking is written in, [start, end]; null for an end it doesn't say. A flight-like
+ *  booking ("UIN → MQT (ET)") never lends one end's zone to the other: its unknown departure is read where its travelers
+ *  are, like any booking with no zone written, not in the arrival's zone (P5 R4, Sol: 13:10 Central exported as Eastern).
+ *  Anything else takes the other end's zone, as the form says. Shared by the day tags, print, share page and feed. */
+export function rmpBookingZonesKnown(title: string | null | undefined, location: string | null | undefined, type?: string | null): [string | null, string | null] {
+  const sides = rmpBookingZoneSides(title, location)
+  if (sides && rmpIsFlightLike({ type, title, location }) && (sides[0] == null || sides[1] == null)) return sides
+  const z = rmpBookingZones(title, location)
+  return [z[0] ?? null, z[z.length - 1] ?? null]
+}
+
 /** RMP: the zone a booking writes for its END: the arrival's, when it names two (or an arrow's far side); its one written
  *  zone, when it names one and is not a flight, train, bus or ferry ("Depot (Pacific)": pickup and return both Pacific;
  *  P5 R4, Astra); else null (a flight's single zone is its departure; the arrival is resolved or marked unknown). The rule
@@ -428,7 +441,7 @@ export function rmpBookingEndWritten(title: string | null | undefined, location:
 
 /** RMP: whether a text gives one moment in several zones ("20:30 ET / 18:30 MT / 17:30 PT"): at least two clocks each
  *  with its own zone, all the same instant on that date, and no zone named without a clock. */
-export function rmpOneInstant(text: string | null | undefined, date: string): boolean {
+export function rmpOneInstant(text: string | null | undefined, date: string, atMinutes?: number | null): boolean {
   const s = String(text ?? '')
   const pairs = [...s.matchAll(/\b(\d{1,2}):(\d{2})\s*\(?\b(AKST|AKDT|AKT|EST|EDT|ET|CST|CDT|CT|MST|MDT|MT|PST|PDT|PT)\b\)?/g)]
   if (pairs.length < 2) return false
@@ -436,6 +449,7 @@ export function rmpOneInstant(text: string | null | undefined, date: string): bo
   const instants = pairs.map(m => { const z = zoneOf[m[3][0]]; return z == null ? NaN : Number(m[1]) * 60 + Number(m[2]) - rmpZoneOffsetMin(z, date) })
   if (instants.some(Number.isNaN)) return false
   const norm = (x: number) => ((x % 1440) + 1440) % 1440
+  if (atMinutes != null && !pairs.some(m => Number(m[1]) * 60 + Number(m[2]) === norm(atMinutes))) return false
   return instants.every(x => norm(x) === norm(instants[0])) && zonesFromText(s).length === pairs.length
 }
 

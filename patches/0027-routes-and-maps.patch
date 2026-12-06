@@ -1,12 +1,12 @@
 diff --git a/client/src/components/Map/dayRoutePlan.ts b/client/src/components/Map/dayRoutePlan.ts
-index 967b8f7..bc615a0 100644
+index 967b8f7..b18b230 100644
 --- a/client/src/components/Map/dayRoutePlan.ts
 +++ b/client/src/components/Map/dayRoutePlan.ts
 @@ -4,6 +4,7 @@ import { getDayBookendHotels, shouldDrawMorningLeg, shouldDrawEveningLeg, type C
  import { withinDriveRange } from '@trek/shared/roadtrip'
  import type { Accommodation, AssignmentsMap, Day, Place, Reservation } from '../../types'
  import { projectedById, type TourStageStops } from './dayTourProjection'
-+import { rmpIsFlightLike, rmpRouteGroups, rmpSplitAtStages, rmpStageIn, rmpStageOut, rmpStagePasses, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpRouteGroups, rmpSplitAtStages, rmpStageIn, rmpStageOut, rmpStageRows, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
  
  export const TRANSPORT_TYPES = ['flight', 'train', 'bus', 'car', 'taxi', 'bicycle', 'cruise', 'ferry', 'cable_car', 'transit', 'transport_other']
  
@@ -81,24 +81,25 @@ index 967b8f7..bc615a0 100644
  
    // Bookend the route with the day's accommodation, so the drawn line matches the
    // sidebar's hotel legs.
-@@ -205,8 +217,9 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -205,8 +217,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
    // air/rail/sea — the check-in hotel is then the day's destination and the
    // check-out hotel its origin, which the no-time bookend default respects (#2157).
    const dayHasCarrier = dayTransports.some(r => hasCarrierEndpointOnDay(r, dayId))
 -  const firstWay = flatPts[0]
 -  const lastWay = flatPts[flatPts.length - 1]
 +  // RMP: the hotel legs go to a first stage's track start and leave a last stage's finish (rmp/routeGroups).
-+  const firstWay = flatPts[0] && rmpStageIn(flatPts[0], input.places)
-+  const lastWay = flatPts[flatPts.length - 1] && rmpStageOut(flatPts[flatPts.length - 1], input.places)
++  const rmpRows = rmpStageRows(da) // RMP: each row's venue and stage pass
++  const firstWay = flatPts[0] && rmpStageIn(flatPts[0], input.places, firstStop?.kind === 'place' ? rmpRows.get(firstStop.id) : null)
++  const lastWay = flatPts[flatPts.length - 1] && rmpStageOut(flatPts[flatPts.length - 1], input.places, lastStop?.kind === 'place' ? rmpRows.get(lastStop.id) : null)
    const morningHotel = hotelPt(bookends?.morning, 'morning')
    const eveningHotel = hotelPt(bookends?.evening, 'evening')
    const drawMorning = !!bookends && !!day && !(firstStop?.kind === 'tour' && !firstStop.start) && shouldDrawMorningLeg(bookends, day, edgeInfo(firstStop, 'first'), dayHasCarrier)
-@@ -214,7 +227,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -214,7 +228,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
    const drawEvening = !!bookends && !!day && !(lastStop?.kind === 'tour' && !lastStop.end) && shouldDrawEveningLeg(bookends, day, edgeInfo(lastStop, 'last'), dayHasCarrier)
      && (!eveningHotel || !lastWay || lastWay.isPlace || withinDriveRange(eveningHotel, lastWay))
    const runsWithHotel: DayRoutePoint[][] = withHotelBookends(
 -    runs,
-+    rmpSplitAtStages(runs, input.places, (passes => (p: DayRoutePoint) => (p.assignmentId != null ? passes.get(p.assignmentId) : null))(rmpStagePasses(da))), // RMP: legs to a stage's track start and from its finish, per pass
++    rmpSplitAtStages(runs, input.places, (p: DayRoutePoint) => (p.assignmentId != null ? rmpRows.get(p.assignmentId) : null)), // RMP: legs to a stage's track start and from its finish, per pass
      firstWay,
      lastWay,
      drawMorning ? morningHotel : null,

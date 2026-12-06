@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingZonesKnown, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -71,6 +71,8 @@ assert.equal(rmpWrittenOffsetFor('Watch (CDT) until (CST)', '01:15', 'end'), -36
 {
   const call = nw(20 * 60 + 30, 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', [7, 9, 11, 12])
   assert.deepEqual(rmpRowMixedZones([call], '2026-11-05'), [[]], 'one instant in three zones is not a split row')
+  // P5 R4 (Sol 2): retimed to 21:30 while the text still says 20:30 ET: a conflict, marked like a split.
+  assert.equal(rmpRowMixedZones([{ ...call, minutes: 21 * 60 + 30 }], '2026-11-05')[0].length, 3, 'a row time matching none of its written clocks is flagged')
   const { zoneAtTime } = await import('../overlay/shared/src/rmp/rally.ts')
   assert.equal(zoneAtTime(6 * 60 + 5, [[6 * 60, ET], [5 * 60 + 55, CT]], '2026-11-06'), CT, 'after a westbound arrival, by instant')
   assert.equal(zoneAtTime(6 * 60 + 5, [[6 * 60, ET], [5 * 60 + 55, CT]]), ET, 'without a date: wall minutes (unchanged)')
@@ -141,5 +143,9 @@ assert.equal(rmpBookingEndWritten('Equipment loan', 'Depot (Pacific)', 'other'),
 assert.equal(rmpBookingEndWritten('Dispatch', 'Marquette (Eastern)', 'other'), 'America/New_York', 'a dispatch ends in its written zone')
 assert.equal(rmpBookingEndWritten('DL 2387 08:15 (CT)', '', 'other'), null, "a flight's one zone is its departure only")
 assert.equal(rmpBookingEndWritten('UA 1 SEA 07:00 (PT) → MQT 18:05 (ET)', '', 'other'), 'America/New_York', 'the arrival zone of a pair')
+// P5 R4 (Sol): a flight with an unknown departure is not read in the arrival's zone.
+assert.deepEqual(rmpBookingZonesKnown('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', 'other'), [null, 'America/New_York'], 'unknown departure stays unknown')
+assert.deepEqual(rmpBookingZonesKnown('Shuttle Hotel → Depot (Pacific)', '', 'other'), ['America/Los_Angeles', 'America/Los_Angeles'], 'a shuttle takes the other end')
+assert.deepEqual(rmpBookingZonesKnown('DL 4150 MQT → MSP 06:25 (CT)', '', 'other'), ['America/Detroit', 'America/Chicago'], 'both ends known')
 assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone by the shared rule')
 console.log('zones: all checks passed')

@@ -89,14 +89,14 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..cb5478e 100644
+index 128e30d..0acafbb 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,6 +95,8 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
  import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
  import { rmpHidden } from '../../rmp/hidden' // RMP
  import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
-+import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpStagePasses, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpStageRows, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
 +import { rmpNoteTimeLine } from '../../rmp/noteTime' // RMP
  import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
  import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
@@ -149,9 +149,9 @@ index 128e30d..cb5478e 100644
        const viaLookup = dayViaLookup(assignments, roadtripViasByDay)
 -      const legBetween = (a: LegEnd, b: LegEnd, dayId: number, mode: string) =>
 -        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)
-+      const rmpPasses = rmpStagePasses(Object.values(assignments || {}).flat()) // RMP: each row's stage pass (SS1, SS2)
++      const rmpRows = rmpStageRows(Object.values(assignments || {}).flat()) // RMP: each row's venue and stage pass (SS1, SS2)
 +      // RMP: into a stage to its track's start, out of it from the finish; the chip stays under the same row.
-+      const legBetween = (a0: LegEnd, b0: LegEnd, dayId: number, mode: string) => { const [a, b] = rmpStageLeg(a0, b0, places, p => { const q = p as unknown as { isPlace?: boolean; id?: number }; return q.isPlace && q.id != null ? rmpPasses.get(q.id) : null }); return (
++      const legBetween = (a0: LegEnd, b0: LegEnd, dayId: number, mode: string) => { const [a, b] = rmpStageLeg(a0, b0, places, p => { const q = p as unknown as { isPlace?: boolean; id?: number }; return q.isPlace && q.id != null ? rmpRows.get(q.id) : null }); return (
 +        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)) }
  
        // Collect every leg of every day first, then fetch them a few at a time.
