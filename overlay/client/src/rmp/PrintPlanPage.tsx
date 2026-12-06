@@ -3,7 +3,7 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
-import { rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpDayHasBothTags, rmpIsFallBackNight, rmpRowStartUtc, rmpWallOffsets } from '@trek/shared' // RMP
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
@@ -60,6 +60,18 @@ function Header({ trip, rev, section }: { trip: Any; rev: string; section: strin
 const writtenTags = (r: { zoneText?: string; what: string }) => [...(r.zoneText ?? r.what).matchAll(/\b(EDT|EST|CDT|CST|MDT|MST|PDT|PST|AKDT|AKST)\b/g)].map(m => m[1])
 const writtenTag = (r: { zoneText?: string; what: string }) => writtenTags(r)[0] ?? ''
 // A range that names a tag at each end prints each after its own clock ("0130 +1 EDT–0115 EST"; Panel FT3 R8, Opus R8-3).
+// An untagged clock in the repeated hour reads as its first occurrence (as the feed exports it): print which one
+// ("0150 +1 CDT"), so the crew sees the same instant on paper as in the calendar (Panel FT3 R8, Sol).
+const nextDate = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+const resolvedTag = (r: { time: string | null; zone?: string | null; zoneText?: string; what: string }, date: string): string => {
+  const hm = hhmm(r.time).replace(/^(\d\d)(\d\d)$/, '$1:$2')
+  if (!r.zone || !/^\d\d:\d\d$/.test(hm)) return ''
+  const civil = isNextDay(r.time) ? nextDate(date) : date
+  if (rmpWallOffsets(r.zone, civil, hm).length < 2) return ''
+  const at = rmpRowStartUtc(civil, hm, r.zone, r.zoneText ?? r.what)
+  if (at == null) return ''
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: r.zone, timeZoneName: 'short' }).formatToParts(new Date(at)).find(x => x.type === 'timeZoneName')?.value || '' } catch { return '' }
+}
 const twoTags = (r: { zoneText?: string; what: string; end?: string | null }) => { const w = writtenTags(r); return r.end && w.length > 1 && w[0] !== w[1] ? w : null }
 
 export default function PrintPlanPage() {
@@ -379,7 +391,7 @@ export default function PrintPlanPage() {
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.time && bothTags && twoTags(r) ? <><span className="rmp-tz"> {twoTags(r)![0]}</span>–{hhmm(r.end)}<span className="rmp-tz"> {twoTags(r)![1]}</span></> : r.end ? `–${hhmm(r.end)}` : ''}{r.time && bothTags && twoTags(r) ? null : r.time && bothTags && writtenTag(r) ? <span className="rmp-tz"> {writtenTag(r)}</span> : r.time && r.zone && (!model.zone || zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date)) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
+                  <td className="rmp-time">{hhmm(r.time)}{isNextDay(r.time) ? ' +1' : ''}{r.time && bothTags && twoTags(r) ? <><span className="rmp-tz"> {twoTags(r)![0]}</span>–{hhmm(r.end)}<span className="rmp-tz"> {twoTags(r)![1]}</span></> : r.end ? `–${hhmm(r.end)}` : ''}{r.time && bothTags && twoTags(r) ? null : r.time && bothTags && (writtenTag(r) || resolvedTag(r, d.date)) ? <span className="rmp-tz"> {writtenTag(r) || resolvedTag(r, d.date)}</span> : r.time && r.zone && (!model.zone || zoneShort(r.zone, d.date) !== zoneShort(model.zone, d.date)) ? <span className="rmp-tz"> {zoneShort(r.zone, d.date)}</span> : null}</td>
                   <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>

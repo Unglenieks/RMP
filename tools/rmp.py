@@ -1257,8 +1257,8 @@ def cmd_fill(api: Api, args) -> None:
             untow_re = re.compile(rules['drive_legs'].get('untow_match', r'$^'), re.I)
             park_re = re.compile(rules['drive_legs'].get('park_match', r'$^'), re.I)
             # The plan's own car number ("· Car 141"); without one, any number not after a hyphen and not a duration (Opus R8-1).
-            _car = re.search(r'\bcar\s+(\d{1,4})\b', str(trip.get('title') or ''), re.I)
-            own_re = re.compile(rules['drive_legs'].get('own_power_match', r'$^').replace('{car}', _car.group(1) if _car else OWN_NO_CAR), re.I)
+            _car = re.search(r'\bCar\s+#?(\w+)', str(trip.get('title') or ''), re.I)  # as printModel.carNumber
+            own_re = re.compile(rules['drive_legs'].get('own_power_match', r'$^').replace('{car}', re.escape(_car.group(1)) if _car else OWN_NO_CAR), re.I)
             # A mark applies to its row's people (a note row, with none, to everyone), and the state carries into
             # the next day: the trailer stays hitched overnight until a row drops it.
             tow_marks = [(-1, on, who) for _, on, who in tow_carry]

@@ -7,7 +7,7 @@ import { useMemo } from 'react'
 import { useTripStore } from '../store/tripStore'
 import type { RouteSegment } from '../types'
 import { rmpNotePeopleIds } from './notePeople'
-import { placeZone } from './printModel'
+import { carNumber, placeZone } from './printModel'
 import { rmpRowStartUtc, zoneFromText } from '@trek/shared'
 
 const TOW = /\btow(ing|ed|s)?\b|\bhitch(ed|es|ing)?\b(?! lock)|\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\w-]+ )?trailer\b|\b(on|onto) (the |our |a |his |her |their )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car )?trailer\b|\b(depart|leav|head|tow|driv|go|goes|going|arriv|come|bring)\w*\b[^.;]*\bwith (the |our |a )?([\w-]+'s |[\w-]+s' )?(open |enclosed |race |car |[\w-]+ and (the )?)?trailer\b|\b(hook(ed|s|ing)? up|coupl(e|ed|es|ing))\b[^.;]*\btrailer\b|\btrailer\b[^.;]*\b(hooked( up)?|coupled)\b|\b(depart|leav|head|tow|driv)\w*\b[^.;]*\b[\w-]+ and (the |a )?trailer\b|\b[\w-]+ and (the |a )?trailer (leave|depart|head|to)\b/i
@@ -18,7 +18,7 @@ const PARK = /\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\b(lot|yard
 // The rally car leaving under its own power ends the tow for its people, unless the row tows (Panel FT3 R7, Opus R7-1).
 const OWN_SRC = String.raw`\b(drive|drives|driving) (the )?(rally |race )?car\b(?![^.;]*\btrailer)|\b{car} (leaves|drives|departs)\b(?![^.;]*\btrailer)|\bdrive {car}\b(?![^.;]*\btrailer)`
 /** The own-power rule for a plan's car number ("· Car 141" in its title); without one, any number not after a hyphen ("F-250") and not a duration ("Drive 90 min"). */
-const ownRe = (car: string | null) => new RegExp(OWN_SRC.replace(/\{car\}/g, car || String.raw`(?<![\w-])\d{2,4}(?! ?(min|mins|h|hr|hrs|hours|km|mi)\b)`), 'i')
+const ownRe = (car: string | null) => new RegExp(OWN_SRC.replace(/\{car\}/g, car ? car.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : String.raw`(?<![\w-])\d{2,4}(?! ?(min|mins|h|hr|hrs|hours|km|mi)\b)`), 'i')
 export const RMP_TOW_FACTOR = 1.25
 
 type Any = Record<string, any>
@@ -140,7 +140,7 @@ export function useRmpTowing(): Set<number> {
   const assignments = useTripStore(s => s.assignments)
   const dayNotes = useTripStore(s => s.dayNotes)
   const title = useTripStore(s => s.trip?.title)
-  const car = /\bcar\s+(\d{1,4})\b/i.exec(String(title || ''))?.[1] ?? null
+  const car = carNumber(title ?? undefined)
   return useMemo(() => rmpTowingStops(days as Any[], assignments as Any, dayNotes as Any, car), [days, assignments, dayNotes, car])
 }
 
