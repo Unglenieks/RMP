@@ -82,3 +82,10 @@ export function rmpCrewMembers<T extends { id: number }>(members: T[], tripId: n
   for (const id of picked) crew.add(id)
   return members.filter(m => crew.has(m.id))
 }
+
+/** How many people are on the plan: crew accounts among `members` plus `guestCount` separate guests; an admin or
+ *  agent account that only set the plan up is not counted (P5 R3, Fable F2: "6 people" for a crew of 5). */
+export function useRmpCrewCount(tripId: number | string | null | undefined, members: { id: number }[], guestCount = 0): number {
+  useRmpPeople(tripId)
+  return rmpCrewMembers(members, tripId).length + guestCount
+}

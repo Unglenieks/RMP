@@ -14,12 +14,19 @@ describe('RMP stage tracks on the day route', () => {
     const items = projectDayItinerary([a(1, 1), a(2, 2), a(3, 3), a(4, 2), a(5, 1)] as never, false, places as never)
     expect(items.map(i => i.kind)).toEqual(['stop', 'stop', 'stop', 'stop', 'stop'])
   })
-  it('routes the day through every stop in one run, the track venue included', () => {
+  it('routes every stop on the road, into the twice-used stage at its start and out of it at its finish', () => {
+    // P5 R3 (Fable F4): the run breaks at the stage (its line is the stage itself); every other leg stays a road leg.
     const list = [a(1, 1), a(2, 2), a(3, 3), a(4, 2), a(5, 1)]
     const runs = buildDayRouteRuns(1, { days: [{ id: 1, day_number: 1, date: '2026-10-31' }], assignments: { '1': list }, reservations: [],
       accommodations: [], optimizeFromAccommodation: false, toursEnabled: false, places } as never)
-    expect(runs.length).toBe(1)
-    expect(runs[0].map(p => [p.lat, p.lng])).toEqual(list.map(x => [x.place!.lat, x.place!.lng]))
+    expect(runs.map(r => r.map(p => [p.lat, p.lng]))).toEqual([
+      [[47.64, -70.15], [47.60, -70.20]],
+      [[47.65, -70.25], [47.70, -70.30], [47.60, -70.20]],
+      [[47.65, -70.25], [47.64, -70.15]],
+    ])
+    // Each moved point keeps its venue pin and row, so the chips land under the same rows.
+    expect(runs[1][0]).toMatchObject({ rmpPin: [47.60, -70.20], assignmentId: 2 })
+    expect(runs[1][2]).toMatchObject({ rmpPin: [47.60, -70.20], assignmentId: 4 })
   })
 })
 

@@ -1,17 +1,14 @@
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..73b81ea 100644
+index 33d6b74..c757e45 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
-@@ -1,4 +1,7 @@
--import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { chronoOrder, leadingClock, rallyMinutes, rmpInstantKey, zoneFromText } from '@trek/shared'
-+import { rmpBookingKey, rmpDayDate } from '../rmp/bookingClock' // RMP
-+import { placeZone } from '../rmp/printModel' // RMP
-+import { rmpDayContext, rmpTagItems } from '../rmp/dayZones' // RMP: each row's zone and its tags
+@@ -1,4 +1,5 @@
+ import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
++import { rmpChronoKey, rmpTagItems } from '../rmp/dayZones' // RMP: the day's order key, each row's zone and its tags
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -13,6 +16,8 @@ export interface MergedItem {
+@@ -13,6 +14,8 @@ export interface MergedItem {
    type: 'place' | 'note' | 'transport'
    sortKey: number
    data: any
@@ -20,7 +17,7 @@ index 33d6b74..73b81ea 100644
  }
  
  /** Reads a booking's time on one day, as getDisplayTimeForDay does. */
-@@ -390,15 +395,22 @@ export function chronoKeyOf(
+@@ -390,13 +393,8 @@ export function chronoKeyOf(
    dayId: number,
    getDisplayTime: DisplayTimeOf
  ): (it: MergedItem) => number | null {
@@ -29,27 +26,14 @@ index 33d6b74..73b81ea 100644
 -    if (it.type === 'note') return parseTimeToMinutes(leadingClock(it.data?.time)) // RMP: a note time may carry detail
 -    return parseTimeToMinutes(getDisplayTime(it.data, dayId))
 -  }
-+  const { clockOf, textOf, both, rowZone } = rmpDayContext(items, dayId, getDisplayTime)
-   const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
+-  const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
 -  return it => (zoned.has(it) ? (zoned.get(it) as number) : rallyMinutes(clockOf(it))) // RMP: rally day
-+  // RMP: rally day; a booking by its own date (rmp/bookingClock); on such a day every row by its instant in its own zone,
-+  // so the repeated hour reads in the order it happens (Panel FT3 R7–R9).
-+  const zoneOf = (it: MergedItem): string | null => rowZone.get(it) ?? zoneFromText(textOf(it)) ?? (it.type === 'place' ? placeZone(it.data?.place) : (it.type !== 'note' ? transportTimeZone(it.data, dayId) : null))
-+  const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
-+  const dayDate = both ? rmpDayDate(dayId) : null
-+  const shift = (it: MergedItem, k: number | null) => (k == null || !both || k < 0 ? k : rmpInstantKey(k, textOf(it), zoneOf(it) ?? dayZone, dayDate))
-+  // On such a day TREK's zoned clock slots (a booking with endpoint zones and stops near it) would stay plain clock
-+  // minutes beside instant keys, about 4 h apart: every row takes the instant key instead (Panel FT3 R8, Opus R8-2).
-+  return it => (zoned.has(it) && !both ? (zoned.get(it) as number)
-+    : it.type !== 'place' && it.type !== 'note' ? shift(it, rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId))
-+    : shift(it, rallyMinutes(clockOf(it))))
++  // RMP: rally day, bookings by their own date, instants on a two-zone day (rmp/dayZones rmpChronoKey).
++  return rmpChronoKey(items, dayId, getDisplayTime, transportTimeZone, clockOf => zonedClockSlots([...items], dayId, getDisplayTime, clockOf))
  }
  
-+
  /**
-  * The zone a booking's time on this day is read in: the departure's on the day it
-  * leaves, the arrival's on the day it lands. A leg of a multi-leg booking reads its
-@@ -704,6 +716,17 @@ export function getMergedItems(opts: {
+@@ -704,6 +702,17 @@ export function getMergedItems(opts: {
    dayTransports: any[]
    dayId: number
    getDisplayTime?: (r: any, dayId: number) => string | null
@@ -105,14 +89,14 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..c5d7a2b 100644
+index 128e30d..ad2726a 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,6 +95,8 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
  import { PlanFlightLiveLine } from './flightLive/FlightLiveStrip'
  import { rmpHidden } from '../../rmp/hidden' // RMP
  import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
-+import { rmpIsFlightLike, rmpRouteGroups, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
 +import { rmpNoteTimeLine } from '../../rmp/noteTime' // RMP
  import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
  import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
@@ -159,7 +143,19 @@ index 128e30d..c5d7a2b 100644
  
        // Hotel bookend legs: the drive from the day's accommodation to the first located
        // waypoint of the day (morning) and from the last one back to it (evening). Only when
-@@ -1962,6 +1974,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -740,8 +752,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+         days.find(d => d.id === dayId)?.default_transport_mode || routeProfile
+ 
+       const viaLookup = dayViaLookup(assignments, roadtripViasByDay)
+-      const legBetween = (a: LegEnd, b: LegEnd, dayId: number, mode: string) =>
+-        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)
++      // RMP: into a stage to its track's start, out of it from the finish; the chip stays under the same row.
++      const legBetween = (a0: LegEnd, b0: LegEnd, dayId: number, mode: string) => { const [a, b] = rmpStageLeg(a0, b0, places); return (
++        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)) }
+ 
+       // Collect every leg of every day first, then fetch them a few at a time.
+       // Each result is stored under its own key, so nothing here depends on the
+@@ -1962,6 +1975,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                              {canEditDays && !dragDisabled && <div className="dp-grip flex flex-none cursor-grab items-center text-content-faint opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-40">
                                <GripVertical size={13} strokeWidth={1.8} />
                              </div>}
@@ -172,7 +168,7 @@ index 128e30d..c5d7a2b 100644
                              <Tooltip label={isLocked ? t('planner.clickToUnlock') : t('planner.keepPosition')} placement="right">
                                <button
                                  type="button"
-@@ -1982,6 +2000,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1982,6 +2001,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  )}
                                </button>
                              </Tooltip>
@@ -180,7 +176,7 @@ index 128e30d..c5d7a2b 100644
                              <div style={{ flex: 1, minWidth: 0 }}>
                                <div className="flex min-w-0 items-center gap-1.5">
                                  {!dayRowTour && cat && (() => {
-@@ -2005,7 +2024,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2005,7 +2025,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                    </Tooltip>
                                  )}
                                </div>
@@ -189,7 +185,7 @@ index 128e30d..c5d7a2b 100644
                                {/* TIME-02: the tour's end runs past the start of the day's next timed item. */}
                                {dayRowTour && <TourOverrunLine overrun={dayItemOverrun(merged, idx, day.id, tourOfPlace)} />}
                                {assignment.notes && (
-@@ -2289,8 +2308,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2289,8 +2309,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  // What the time pill actually says: a day in the middle of a
                                  // span has no time of its own, and an empty pill is noise.
                                  const timeText = [
@@ -200,7 +196,7 @@ index 128e30d..c5d7a2b 100644
                                  ].filter(Boolean).join(' ')
                                  // The zone a leg's time is read in. Written out it took the width
                                  // the route needs, so it is a globe that names it on hover.
-@@ -2365,7 +2384,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2365,7 +2385,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                            {daySchedule.byReservation[day.id]?.[res.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
                            {routeLegs[day.id]?.[res.id] && (() => {
                              const nextPlaceId = merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
@@ -212,7 +208,7 @@ index 128e30d..c5d7a2b 100644
                              return canEditDays && nextPlaceId != null ? (
                                <Tooltip label={t('dayplan.transportMode.change')} placement="top">
                                  <div role="button" tabIndex={0}  onClick={e => openIncomingLegModeMenu(e, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id])} onKeyDown={e => openLegMenuByKey(e, m => openIncomingLegModeMenu(m, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
-@@ -2476,7 +2498,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2476,7 +2499,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  {/* A link in a note goes to its own tab, and remarkBreaks
                                      keeps a single newline a line break — people write notes
                                      as lines, not as Markdown paragraphs. */}

@@ -1,10 +1,10 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingEndUnknown, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
 import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
-import { rmpDayDate } from './bookingClock'
+import { rmpBookingKey, rmpDayDate } from './bookingClock'
 import { rmpRangeTags } from './printClock'
 import { placeZone, zoneShort } from './printModel'
 
@@ -15,6 +15,28 @@ type DisplayTimeOf = (r: MergedItem['data'], dayId: number) => string | null
 const mins = (s: string | null | undefined): number | null => {
   const m = /(?:^|T)(\d{1,2}):(\d{2})/.exec(String(s ?? ''))
   return m ? Number(m[1]) * 60 + Number(m[2]) : null
+}
+
+/** RMP: the day's order key for each row (dayMerge chronoKeyOf calls this). The rally day (00:00–03:59 after the
+ *  evening); a booking by its own date (bookingClock); on a day that orders by instant (rmpDayContext `both`) every row
+ *  by its instant in its own zone, so the repeated hour reads in the order it happens (Panel FT3 R7–R9). TREK's zoned
+ *  clock slots stay on other days; on such a day they would be plain clock minutes beside instant keys, about 4 h apart
+ *  (Panel FT3 R8, Opus R8-2). Moved out of patch 0026 (P5 R3, Fable F9). */
+export function rmpChronoKey(
+  items: readonly MergedItem[], dayId: number, getDisplayTime: DisplayTimeOf,
+  transportTimeZone: (r: MergedItem['data'], dayId: number) => string | null,
+  zonedSlots: (clockOf: (it: MergedItem) => number | null) => Map<MergedItem, number>,
+): (it: MergedItem) => number | null {
+  const { clockOf, textOf, both, rowZone } = rmpDayContext(items, dayId, getDisplayTime)
+  const zoned = zonedSlots(clockOf)
+  const zoneOf = (it: MergedItem): string | null => rowZone.get(it) ?? zoneFromText(textOf(it)) ??
+    (it.type === 'place' ? placeZone(it.data?.place) : (it.type !== 'note' ? transportTimeZone(it.data, dayId) : null))
+  const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
+  const dayDate = both ? rmpDayDate(dayId) : null
+  const shift = (it: MergedItem, k: number | null) => (k == null || !both || k < 0 ? k : rmpInstantKey(k, textOf(it), zoneOf(it) ?? dayZone, dayDate))
+  return it => (zoned.has(it) && !both ? (zoned.get(it) as number)
+    : it.type !== 'place' && it.type !== 'note' ? shift(it, rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId))
+    : shift(it, rallyMinutes(clockOf(it))))
 }
 
 /** RMP: what the day's order and its zone tags both need: each row's clock, text and zone (rmpRowZones, or the share

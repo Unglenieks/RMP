@@ -123,6 +123,14 @@ export function rmpTrackKm(pts: number[][]): number {
   return m
 }
 
+/** [start km, end km] from the venue pin when the line's end is clearly nearer the pin than its start: the pin is the
+ *  stage start, so the line runs finish → start (P5 R3, Fable F5; rmp track warns the same way). Else null. */
+export function rmpTrackReversed(pin: [number, number] | null, pts: number[][]): [number, number] | null {
+  if (!pin || pts.length < 2) return null
+  const a = rmpTrackKm([pin, pts[0]]), z = rmpTrackKm([pin, pts[pts.length - 1]])
+  return a > 0.5 && z < a / 2 ? [a, z] : null
+}
+
 /** Attach, replace or remove a place's stage track (desktop inspector and phone place sheet). */
 export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className = '' }: {
   place: Any
@@ -138,7 +146,16 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
   const cat = String(place?.category?.name ?? place?.category_name ?? '')
   if (!has && !/stage|recce|\bSS\s?\d/i.test(`${cat} ${place?.name ?? ''}`)) return null
   let km = 0
-  try { if (has) km = rmpTrackKm(JSON.parse(place.route_geometry)) } catch { /* unreadable: shown as attached */ }
+  let line: number[][] = []
+  try { if (has) { line = JSON.parse(place.route_geometry); km = rmpTrackKm(line) } } catch { /* unreadable: shown as attached */ }
+  const pin: [number, number] | null = place?.lat != null && place?.lng != null ? [Number(place.lat), Number(place.lng)] : null
+  const reversed = has ? rmpTrackReversed(pin, line) : null
+  const flip = async () => {
+    const json = JSON.stringify([...line].reverse())
+    try { await onUpdatePlace(place.id, { route_geometry: json }) } catch { /* the read-back decides */ }
+    const now = await storedTrack(place)
+    setMsg(now === json ? 'Track reversed: it now starts at the venue pin.' : now === undefined ? 'Sent; the server could not be reached to confirm.' : 'The track was not reversed. Try again.')
+  }
 
   const pick = async (f: File | undefined) => {
     if (!f) return
@@ -159,7 +176,7 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">Stage track</span>
         <span className="text-content-faint">
-          {has ? `attached · ${km.toFixed(1)} km (${(km / 1.609344).toFixed(1)} mi) · drawn on the map. Drives to and from this stage are estimates via the venue pin; put the pin at the start, and add the finish as its own venue for the drive out` : 'none: the map joins the venues by road'}
+          {has ? `attached · ${km.toFixed(1)} km (${(km / 1.609344).toFixed(1)} mi) · drawn on the map. Drives go to the line's start and leave from its finish; the day total adds its length` : 'none: the map joins the venues by road'}
         </span>
         <span className="ms-auto flex gap-2">
           <button type="button" className="underline" onClick={() => input.current?.click()}>{has ? 'Replace' : 'Attach GPX/KML/KMZ'}</button>
@@ -170,6 +187,10 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
           })() }}>Remove</button>}
         </span>
       </div>
+      {reversed && <div className="mt-1 text-warning" data-rmp-track-reversed>
+        ⚠ The line ends {reversed[1].toFixed(1)} km from the venue pin and starts {reversed[0].toFixed(1)} km away: it runs finish → start.{' '}
+        <button type="button" className="underline" onClick={() => { void flip() }}>Reverse it</button>
+      </div>}
       {msg && <div className="mt-1 text-content-faint" role="status">{msg}</div>}
       <input ref={input} type="file" accept=".gpx,.kml,.kmz,.geojson,.json,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz" className="hidden"
         onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} />

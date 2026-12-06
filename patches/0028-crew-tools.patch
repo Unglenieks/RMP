@@ -1,17 +1,28 @@
 diff --git a/client/src/components/Trips/TripShareDialog.tsx b/client/src/components/Trips/TripShareDialog.tsx
-index 004338a..0942aa8 100644
+index 004338a..88832c1 100644
 --- a/client/src/components/Trips/TripShareDialog.tsx
 +++ b/client/src/components/Trips/TripShareDialog.tsx
-@@ -15,6 +15,8 @@ import { TripMemberAvatar } from './TripMemberAvatar'
+@@ -15,6 +15,9 @@ import { TripMemberAvatar } from './TripMemberAvatar'
  import { useTripJournalSectionVisible } from './useTripJournalLink'
  import { useTripAddonRows } from './useTripAddonRows'
  import { SHARE_OPTIONS, useShareLink, useTripInviteLink, useTripMembers, type TripMembersState } from './useTripShare'
 +import { IcsSubscribeModal } from '../Planner/IcsSubscribeModal' // RMP
 +import { CalendarPlus } from 'lucide-react' // RMP
++import { useRmpCrewCount } from '../../rmp/notePeople' // RMP
  
  interface TripShareDialogProps {
    isOpen: boolean
-@@ -128,6 +130,7 @@ function OpenDialog({ onClose, tripId, tripTitle, onMembersChanged, editTrip }:
+@@ -89,7 +92,8 @@ function OpenDialog({ onClose, tripId, tripTitle, onMembersChanged, editTrip }:
+   const areas = AREAS.filter(a => shows[a.id])
+   const current = areas.find(a => a.id === area) ?? areas[0]
+   const panelOf = (id: Area) => areas.find(a => a.id === id)
+-  const persons = `${m.realMembers.length} ${t('members.persons', { count: m.realMembers.length })}`
++  const rmpPeople = useRmpCrewCount(tripId, m.realMembers, m.guests.length) // RMP: the crew (owner and guests), not the admin
++  const persons = `${rmpPeople} ${t('members.persons', { count: rmpPeople })}`
+   const withNav = areas.length > 1
+ 
+   return (
+@@ -128,6 +132,7 @@ function OpenDialog({ onClose, tripId, tripTitle, onMembersChanged, editTrip }:
            {m.canManageShare && (
              <AreaPanel area={panelOf('sharing')} shown={current.id === 'sharing'} titled>
                <PublicLink tripId={tripId} />
@@ -19,7 +30,7 @@ index 004338a..0942aa8 100644
                <InviteLink tripId={tripId} />
              </AreaPanel>
            )}
-@@ -490,6 +493,18 @@ function PublicLink({ tripId }: { tripId: number }) {
+@@ -490,6 +495,18 @@ function PublicLink({ tripId }: { tripId: number }) {
    )
  }
  
@@ -219,3 +230,103 @@ index 1a29157..7883bbd 100644
          <div className={tabs.length < 2 ? 'pt-5' : 'pt-2'}>
            {activeTab === 'plan' && (
              <SharedPlanView
+diff --git a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
+index e6ed4ac..7ca5bb3 100644
+--- a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
+@@ -13,6 +13,7 @@ import { useAssistantHints } from '../../../../components/Assistant/useAssistant
+ import { useTripOfflineStatus, type TripOfflineState } from '../../../../components/Settings/useTripOfflineStatus'
+ import { useSettingsStore } from '../../../../store/settingsStore'
+ import { rmpFuelPath, rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
++import { useRmpCrewCount } from '../../../../rmp/notePeople' // RMP
+ 
+ /** Demo tile tints per legacy tab id; plugins share the files neutral. */
+ const TILE_COLORS: Record<string, string> = {
+@@ -52,6 +53,7 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+   const is12h = useSettingsStore(s => s.settings.time_format === '12h')
+   const canEditTrip = planner.can('trip_edit', planner.trip)
+   const assistant = useAssistantAsk(planner.tripId)
++  const rmpPeople = useRmpCrewCount(planner.tripId, planner.tripMembers) // RMP: the crew, not the admin
+   // Warnings not shown yet turn the tile's line into a count; the dock gets no dot.
+   const hints = useAssistantHints(planner.tripId, { withStays: false })
+   const [list, setList] = useState<HTMLDivElement | null>(null)
+@@ -71,7 +73,7 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+       return t('mobileTrip.statDocuments', { count: planner.files.filter(f => !f.deleted_at).length })
+     }
+     if (id === 'collab') {
+-      return t('mobileTrip.statPeople', { count: planner.tripMembers.length })
++      return t('mobileTrip.statPeople', { count: rmpPeople })
+     }
+     return null
+   }
+diff --git a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+index 72fea4e..8bdcd45 100644
+--- a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
+@@ -36,6 +36,7 @@ import MLinkField from '../../../components/MLinkField';
+ import MSheet from '../../../components/MSheet';
+ import MToggle from '../../../components/MToggle';
+ import MConfirmSheet from '../../settings/MConfirmSheet';
++import { useRmpCrewCount } from '../../../../rmp/notePeople'; // RMP
+ import {
+   SHEET_FIELD as FIELD,
+   INNER_CLS,
+@@ -506,7 +507,7 @@ export default function MTripSettingsSheet({
+     journal: t('trip.journal.title'),
+     addons: t('trip.settings.addons'),
+   };
+-  const people = m.realMembers.length + m.guests.length;
++  const people = useRmpCrewCount(tripId, m.realMembers, m.guests.length); // RMP: the crew, not the admin
+ 
+   return (
+     <>
+diff --git a/client/src/components/Planner/PlacesSidebarHeader.tsx b/client/src/components/Planner/PlacesSidebarHeader.tsx
+index 6b544f1..75f3f41 100644
+--- a/client/src/components/Planner/PlacesSidebarHeader.tsx
++++ b/client/src/components/Planner/PlacesSidebarHeader.tsx
+@@ -98,7 +98,7 @@ export function PlacesHeader(S: SidebarState) {
+       <div className="relative flex items-center gap-1.5">
+         <ShowDropdown {...S} />
+         <CategoryFilter {...S} />
+-        <RatingFilter {...S} />
++        {/* RMP: no star-rating filter; rally venues have no map-search ratings (P5 R3, Fable F3) */}
+         <LocalityFilterDropdown {...S} />
+         <SortDropdown {...S} />
+       </div>
+diff --git a/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx b/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx
+index 1a9a946..664ed75 100644
+--- a/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx
++++ b/client/src/mobile/screens/trip/places/MPlacesBrowser.tsx
+@@ -24,7 +24,7 @@ import MPlacesToursModeSwitch from './MPlacesToursModeSwitch'
+ import MToursSelectionList from './MToursSelectionList'
+ import { useTourListFilters } from '../../../../components/Tours/useTourListFilters'
+ import { filterPool, firstPlannedDayNumbers, plannedPlaceIds } from './placesBrowserModel'
+-import { MCategoryFilterList, MRatingFloorChips, SquareCheck } from './MPlacesFilterControls'
++import { MCategoryFilterList, SquareCheck } from './MPlacesFilterControls'
+ import { countActivePlacesFilters } from '../../../../utils/placesFilter'
+ import { usePlacesPool } from '../../../../components/Planner/usePlacesPool'
+ import { addressWithoutCoordinates } from '../../../../components/Planner/placeCoordinates'
+@@ -290,9 +290,7 @@ export default function MPlacesBrowser({ planner, shell }: MPlacesBrowserProps)
+         {/* ── Rating + category filter panel ── */}
+         {catOpen && (
+           <div className="mt-[6px] overflow-hidden rounded-2xl border border-[color:var(--m-rowbr)] bg-[color:var(--m-glass)]">
+-            <div className="border-b border-[color:var(--m-rowbr)] px-[13px] py-[10px]">
+-              <MRatingFloorChips onPick={() => setSelectedIds(new Set())} />
+-            </div>
++            {/* RMP: no star-rating chips; rally venues have no map-search ratings (P5 R3, Fable F3) */}
+             <MCategoryFilterList categories={categories} places={poolPlaces} />
+           </div>
+         )}
+diff --git a/client/src/components/Files/FileManagerFilesView.tsx b/client/src/components/Files/FileManagerFilesView.tsx
+index d44ef4b..0adddf0 100644
+--- a/client/src/components/Files/FileManagerFilesView.tsx
++++ b/client/src/components/Files/FileManagerFilesView.tsx
+@@ -30,7 +30,7 @@ export function FilesView(S: FileManagerState) {
+             <p style={{ fontSize: 'calc(13px * var(--fs-scale-body, 1))', color: 'var(--text-secondary)', fontWeight: 500, margin: 0 }}>{t('files.dropzone')}</p>
+             <p style={{ fontSize: 'calc(11.5px * var(--fs-scale-caption, 1))', color: 'var(--text-faint)', marginTop: 3 }}>{t('files.dropzoneHint')}</p>
+             <p style={{ fontSize: 'calc(10px * var(--fs-scale-caption, 1))', color: 'var(--text-faint)', marginTop: 6, opacity: 0.7 }}>
+-              {(allowedFileTypes || 'jpg,jpeg,png,gif,webp,heic,pdf,doc,docx,xls,xlsx,txt,csv').toUpperCase().split(',').join(', ')}
++              {(allowedFileTypes || 'jpg,jpeg,png,gif,webp,heic,pdf,doc,docx,xls,xlsx,txt,csv').toUpperCase().split(',').filter(x => !/^PKPASS/.test(x.trim())).join(', ') /* RMP: wallet passes still upload, not listed */}
+             </p>
+             <span className="mt-1.5 inline-block rounded-full bg-surface-card px-2 py-[2px] font-geist font-semibold text-content-faint" style={{ fontSize: 'calc(10px * var(--fs-scale-caption, 1))' }}>{t('files.maxSize', { count: S.maxUploadMb })}</span>
+           </>

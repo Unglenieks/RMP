@@ -1,25 +1,21 @@
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index f04a6b5..ea502be 100644
+index f04a6b5..59bfba4 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
 @@ -1,4 +1,5 @@
  import { originColumns } from './reservation-origin.contract';
-+const RMP_NO_DAY_CLAMP = true; // RMP
++import { RMP_NO_DAY_CLAMP, rmpHasDate, rmpNightDate } from '../../rmp/bookingDays'; // RMP
  import type { AccommodationTimesMeta, BudgetEntry, CreateAccommodation, CreateReservationData, DatedBudgetEntry, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
  export type { CreateAccommodation, CreateReservationData, EndpointInput, ReservationEndpoint, UpdateReservationData } from './reservation-inputs';
  import type { ReservationRow, ReservationTraveler } from './reservation-rows';
-@@ -226,13 +227,23 @@ export class ReservationsService {
+@@ -226,13 +227,17 @@ export class ReservationsService {
      if (!time) return null;
      const datePart = time.slice(0, 10);
      if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
-+    // RMP: 00:00-03:59 belongs to the rally day before, as everywhere else in RMP (the CLI's check, the sort, the
-+    // feed): checked before the civil date, so a 01:30 Sunday pickup is the end of Saturday (Panel FT3 R3/R4).
-+    const hm = /T(\d{2}):(\d{2})/.exec(time);
-+    if (hm && Number(hm[1]) < 4) {
-+      const prev = new Date(`${datePart}T12:00:00Z`); prev.setUTCDate(prev.getUTCDate() - 1);
-+      const night = await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), prev.toISOString().slice(0, 10));
-+      if (night) return night.id;
-+    }
++    // RMP: 00:00-03:59 is filed on the rally day before, when the plan has it (rmp/bookingDays).
++    const rmpNight = rmpNightDate(time);
++    const night = rmpNight ? await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), rmpNight) : null;
++    if (night) return night.id;
      const exact = await this.daysRepo.findByTripAndDate(this.rowIdNum(tripId), datePart);
      if (exact) return exact.id;
      // Fallback: clamp to the nearest day in the trip so an imported booking whose
@@ -27,21 +23,17 @@ index f04a6b5..ea502be 100644
      // Skipped by callers (e.g. resyncReservationDays) that must leave a booking whose
      // date now falls outside the range untouched instead of snapping it to an edge day.
 -    if (!clampToNearest) return null;
-+    // RMP: a booking dated outside the event (an entry or permit paid weeks ahead) belongs to no day of the plan:
-+    // snapped to the first day it showed on the crew's Monday (Panel FT3 R2, Astra). It keeps its own date.
-+    if (!clampToNearest || RMP_NO_DAY_CLAMP) return null;
++    if (!clampToNearest || RMP_NO_DAY_CLAMP) return null; // RMP: no snapping to the nearest day (rmp/bookingDays)
      const nearestId = await this.reservationsRepo.findNearestDayId(this.rowIdNum(tripId), datePart);
      return nearestId ?? null;
    }
-@@ -885,13 +896,17 @@ export class ReservationsService {
+@@ -885,13 +890,15 @@ export class ReservationsService {
      if (day_id == null && resolvedType !== 'hotel') {
        nextDayId = await this.resolveDayIdFromTime(tripId, nextReservationTime);
      }
 -    if (nextDayId == null && day_id === undefined) nextDayId = current.day_id ?? null;
-+    // RMP: a full date outside the event clears the stored day (Panel FT3 R3, Astra: a registration moved back to
-+    // October 20 kept its Monday); only a time-only or omitted value keeps it.
-+    const rmpDated = (v: string | null | undefined) => !!v && /^\d{4}-\d{2}-\d{2}/.test(v);
-+    if (nextDayId == null && day_id === undefined && !(reservation_time !== undefined && rmpDated(nextReservationTime))) nextDayId = current.day_id ?? null;
++    // RMP: a full date outside the event clears the stored day (rmp/bookingDays rmpHasDate).
++    if (nextDayId == null && day_id === undefined && !(reservation_time !== undefined && rmpHasDate(nextReservationTime))) nextDayId = current.day_id ?? null;
  
      let nextEndDayId: number | null = end_day_id === undefined ? (current.end_day_id ?? null) : end_day_id;
      if (end_day_id === undefined && reservation_end_time !== undefined && resolvedType !== 'hotel') {
@@ -49,7 +41,7 @@ index f04a6b5..ea502be 100644
 +      const resolvedEnd = nextReservationEndTime ? await this.resolveDayIdFromTime(tripId, nextReservationEndTime) : null;
        nextEndDayId = nextReservationEndTime
 -        ? ((await this.resolveDayIdFromTime(tripId, nextReservationEndTime)) ?? nextEndDayId)
-+        ? (resolvedEnd ?? (/^\d{4}-\d{2}-\d{2}/.test(nextReservationEndTime) ? null : nextEndDayId)) // RMP: same for the end
++        ? (resolvedEnd ?? (rmpHasDate(nextReservationEndTime) ? null : nextEndDayId)) // RMP: same for the end
          : null;
      }
  

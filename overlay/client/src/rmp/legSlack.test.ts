@@ -15,6 +15,10 @@ describe('RMP leg slack', () => {
     const seg = { duration: 2400, mode: 'driving', durationText: '40 min', drivingText: '40 min' } as never
     expect((rmpTowSeg(seg, false, 20) as { noteText?: string }).noteText).toContain('short')
     expect((rmpTowSeg(seg, false, -10) as { noteText?: string }).noteText).toContain('50 min short')
+    // Any shortfall shows, as fill and check report it: 49 min with 45 left is 4 min short (P5 R3, Fable F7).
+    const seg49 = { duration: 2940, mode: 'driving', durationText: '49 min', drivingText: '49 min' } as never
+    expect((rmpTowSeg(seg49, false, 45) as { noteText?: string }).noteText).toContain('4 min short')
+    expect((rmpTowSeg(seg49, false, 49) as { noteText?: string }).noteText).toBeUndefined()
   })
 })
 
@@ -108,13 +112,40 @@ describe('RMP leg slack follows the order the day shows (Sol R10)', () => {
   })
 })
 
-describe('RMP stage-pin estimate on a chip (Sol P5 R1)', () => {
-  it('marks a leg that ends at a stage venue with a track', async () => {
-    const { useTripStore } = await import('../store/tripStore')
+describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin estimate, Sol P5 R1)', () => {
+  const places = [{ id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.92,-123.15],[45.95,-123.2],[45.97,-123.3]]' }, { id: 6, lat: 45.86, lng: -122.82 }]
+  const pin = { lat: 45.9, lng: -123.1 }, shop = { lat: 45.86, lng: -122.82 }, parc = { lat: 46.0, lng: -123.4 }
+  it('routes into a stage to its start and out of it from its finish', async () => {
+    const { rmpStageLeg } = await import('./routeGroups')
+    expect(rmpStageLeg(shop, pin, places)[1]).toMatchObject({ lat: 45.92, lng: -123.15 })
+    expect(rmpStageLeg(pin, parc, places)[0]).toMatchObject({ lat: 45.97, lng: -123.3 })
+    expect(rmpStageLeg(pin, pin, places)).toEqual([pin, pin])
+    expect(rmpStageLeg(shop, parc, places)).toEqual([shop, parc])
+  })
+  it('splits a run at the stage and keeps the pin on its legs', async () => {
+    const { rmpSplitAtStages, rmpPinLeg } = await import('./routeGroups')
+    const runs = rmpSplitAtStages([[shop, pin, pin, parc]], places)
+    expect(runs).toHaveLength(2)
+    expect(runs[0].map(p => [p.lat, p.lng])).toEqual([[45.86, -122.82], [45.92, -123.15]])
+    expect(runs[1].map(p => [p.lat, p.lng])).toEqual([[45.97, -123.3], [45.97, -123.3], [46.0, -123.4]])
+    const leg = rmpPinLeg({ from: [45.97, -123.3] as [number, number], to: [46.0, -123.4] as [number, number] }, runs[1][1], runs[1][2])
+    expect(leg.from).toEqual([45.9, -123.1])
+    expect(leg.to).toEqual([46.0, -123.4])
+    // A day with a stage first: the part before it has one point and goes.
+    expect(rmpSplitAtStages([[pin, parc]], places)).toHaveLength(1)
+    expect(rmpSplitAtStages([[shop, parc]], places)).toEqual([[shop, parc]])
+  })
+  it('adds each stage run once to the day total', async () => {
+    const { rmpDayStageMeters } = await import('./routeGroups')
+    const row = (p: { lat: number; lng: number }) => ({ place: p })
+    const one = rmpDayStageMeters([row(shop), row(pin), row(parc)], places)
+    expect(one).toBeGreaterThan(5000)
+    expect(rmpDayStageMeters([row(pin), row(pin), row(parc), row(pin)], places)).toBeCloseTo(2 * one)
+    expect(rmpDayStageMeters([row(shop), row(parc)], places)).toBe(0)
+  })
+  it('no longer marks a stage leg as an estimate', async () => {
     const { rmpTowSeg } = await import('./tow')
-    useTripStore.setState({ places: [{ id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[45.95,-123.2]]' }] } as never)
     const seg = { from: [45.86, -122.82], to: [45.9, -123.1], duration: 2820, distance: 39400, durationText: '47 min', drivingText: '47 min', distanceText: '24.5 mi' }
-    expect(rmpTowSeg(seg as never, false).noteText).toBe('est. via stage pin')
-    expect(rmpTowSeg({ ...seg, to: [45.0, -122.0] } as never, false).noteText).toBeUndefined()
+    expect(rmpTowSeg(seg as never, false).noteText).toBeUndefined()
   })
 })

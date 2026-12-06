@@ -955,6 +955,14 @@ def fuel_stage_km(notes: list[dict], name: str) -> float | None:
     return runs[0] if runs else None
 
 
+def track_reversed(pin: list, pts: list) -> tuple | None:
+    """(start km, end km) from the venue pin when the line's end is clearly nearer the pin than its start, else None."""
+    if len(pts) < 2:
+        return None
+    a, z = track_km([pin, pts[0][:2]]), track_km([pin, pts[-1][:2]])
+    return (a, z) if a > 0.5 and z < a / 2 else None
+
+
 def cmd_track(api: Api, args) -> None:
     """Give a stage venue its own line on the map (places.route_geometry): the organiser's GPX/KML/GeoJSON (--file),
     a road line through points (--via "lat,lng lat,lng …"), or none (--clear). TREK then draws the track instead of a
@@ -994,6 +1002,8 @@ def cmd_track(api: Api, args) -> None:
         pts = track_points({'via': [[float(x) for x in v.split(',')] for v in args.via.split()]})
     else:
         sys.exit('rmp track: give --file, --via, --from-venue or --clear')
+    if getattr(args, 'reverse', False):
+        pts = list(reversed(pts))
     km = track_km(pts)
     out = {'venue': p['name'], 'points': len(pts), 'km': round(km, 2), 'miles': round(km / 1.609344, 2)}
     if p.get('lat') is not None and p.get('lng') is not None:
@@ -1001,6 +1011,11 @@ def cmd_track(api: Api, args) -> None:
         near = min(track_km([[float(p['lat']), float(p['lng'])], q[:2]]) for q in pts)
         if near > 10:
             out['warning_far'] = f"the line's nearest point is {near:.0f} km from {p['name']}: the wrong stage, or latitude and longitude swapped?"
+        # The venue pin is the stage start: a line whose far end sits at the pin runs finish → start (P5 R3, Fable F5).
+        rev = track_reversed([float(p['lat']), float(p['lng'])], pts)
+        if rev:
+            out['warning_direction'] = f"the line ends {rev[1]:.1f} km from the {p['name']} pin and starts {rev[0]:.1f} km from it: " \
+                "it runs toward the venue pin, finish → start. Reversed? Run it again with --reverse"
     notes = unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or []
     runs = fuel_stage_runs(notes, p['name'])
     fuel = runs[0] if runs else None
@@ -2329,7 +2344,10 @@ def cmd_check(api: Api, args) -> None:
     # What the last fill reported about drive times: check can't route, so it repeats fill (P5 R2, Opus N3).
     rep = memory_report(mem.get('content')) if mem else None
     if rep is None:
-        print("  last fill reported: " + ("no report stored (filled by an older rmp fill; run rmp fill)" if mem and memory_lines(mem.get('content'))
+        # ⚙ rows with no memory note are an older fill too, not "no fill yet" (P5 R3, Fable F8).
+        auto_rows = any(str(x.get('text') or '').startswith(AUTO) for d in b['days'] for x in d.get('notes_items', []))
+        print("  last fill reported: " + ("no report stored (filled by an older rmp fill; run rmp fill)"
+                                          if (mem and memory_lines(mem.get('content'))) or auto_rows
                                           else "no fill yet (rmp fill checks the drive times)"))
     elif rep[1] == ['none']:
         print(f"  last fill reported (since {rep[0]}): no drive leg too tight")
@@ -2467,6 +2485,7 @@ def main() -> None:
     g.add_argument('--file'); g.add_argument('--via', help='"lat,lng lat,lng …": start, via points, finish'); g.add_argument('--clear', action='store_true')
     s.add_argument('--remove-source', action='store_true', help='with --from-venue: delete the old venue once the line is stored, if no row, stay or booking uses it')
     g.add_argument('--from-venue', dest='from_venue', help="copy the line of a venue made by the app's Import file (its name, or its id when several share a name) onto this stage")
+    s.add_argument('--reverse', action='store_true', help='store the line the other way round (the organiser drew it finish → start)')
     s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day, move legacy day notes into rows, turn "[…]" people tags into row people')
     s.add_argument('--plan', help="the event's plan JSON: resolves its group names (\"Tow crew\") in people tags")

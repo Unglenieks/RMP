@@ -1323,5 +1323,18 @@ for cur, flag, want in [({'token': 't', 'share_collab': True}, None, True), ({'t
         rmp.cmd_share(f, SimpleNamespace(trip='1', brief=flag))
     check(f'share keeps or sets the brief (had {cur and cur.get("share_collab")}, flag {flag})', f.posted[-1]['share_collab'] is want, f.posted)
 
+# P5 R3 (Fable F8): ⚙ rows with no memory note read as an older fill, not "no fill yet".
+_b8 = dict(_b, days=[{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'assignments': [], 'notes_items': [{'id': 5, 'time': '07:00', 'text': AUTO + ' Wake up'}]}], reservations=[])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b8), SimpleNamespace(trip='1', fix=False, plan=None))
+check('check calls ⚙ rows with no memory an older fill (Fable F8)', 'filled by an older rmp fill' in out.getvalue(), out.getvalue())
+
+# P5 R3 (Fable F5): a stage line that ends at the venue pin runs finish → start.
+_line = [[50.0, -119.0], [50.02, -119.0], [50.05, -119.0]]
+check('track direction: starts at the pin is fine', rmp.track_reversed([50.0, -119.0], _line) is None)
+check('track direction: ends at the pin is reversed', rmp.track_reversed([50.05, -119.0], _line) is not None)
+check('track direction: pin midway is fine', rmp.track_reversed([50.025, -119.0], _line) is None)
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

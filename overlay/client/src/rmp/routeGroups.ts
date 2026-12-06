@@ -18,3 +18,112 @@ export function rmpTooFarToDrive(a: { lat: number; lng: number } | null | undefi
   const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2
   return 2 * 6371 * Math.asin(Math.sqrt(h)) > 1300
 }
+
+// ── Stage tracks: drives go to the track's start and leave from its finish (P5 R3, Fable F4; field test 5, B7) ──
+// The venue stays one point for its pin, sheet and print. Only the routing of the leg into a stage (to the line's first
+// point) and out of it (from its last point) moves, and the day total adds the stage's own length. The legs keep the pin
+// as their from/to, so the phone and desktop chips find them under the same rows as before. No tour projection: that
+// turned a day with a stage run twice into straight lines on the phone (Panel FT3 R1, Opus R1-1).
+type Pt = { lat: number; lng: number }
+export interface RmpStageEnds { start: Pt; end: Pt; meters: number }
+const endsCache = new Map<string, RmpStageEnds | null>()
+function endsOf(geometry: unknown): RmpStageEnds | null {
+  if (typeof geometry !== 'string' || !geometry) return null
+  if (endsCache.has(geometry)) return endsCache.get(geometry)!
+  let out: RmpStageEnds | null = null
+  try {
+    const raw = JSON.parse(geometry)
+    const pts = (Array.isArray(raw) ? raw : []).filter((p: unknown) => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+      .map((p: number[]) => ({ lat: Number(p[0]), lng: Number(p[1]) }))
+    if (pts.length >= 2) {
+      let m = 0
+      for (let i = 1; i < pts.length; i++) m += 1000 * km(pts[i - 1], pts[i])
+      out = { start: pts[0], end: pts[pts.length - 1], meters: m }
+    }
+  } catch { /* unreadable line: the venue pin is used */ }
+  endsCache.set(geometry, out)
+  return out
+}
+function km(a: Pt, b: Pt): number {
+  const r = (d: number) => (d * Math.PI) / 180
+  const h = Math.sin(r(b.lat - a.lat) / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(r(b.lng - a.lng) / 2) ** 2
+  return 2 * 6371 * Math.asin(Math.sqrt(h))
+}
+const samePt = (a: Pt, b: Pt) => Math.abs(a.lat - b.lat) < 1e-7 && Math.abs(a.lng - b.lng) < 1e-7
+
+/** The stage track of the venue whose pin is exactly this point, from the given places; null without one. */
+export function rmpStageEndsAt(pt: Pt | null | undefined, places: readonly { lat?: number | null; lng?: number | null; route_geometry?: string | null }[] | null | undefined): RmpStageEnds | null {
+  if (!pt || !places) return null
+  for (const p of places) {
+    if (p.lat == null || p.lng == null || !p.route_geometry) continue
+    if (samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) })) return endsOf(p.route_geometry)
+  }
+  return null
+}
+
+/** Where a leg from `a` to `b` is routed: out of a stage from its finish, into a stage to its start. Two rows at the
+ *  same stage venue (start and finish control) keep the pins: no drive back from the finish to the start. */
+export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Parameters<typeof rmpStageEndsAt>[1]): [A, B] {
+  if (samePt(a, b)) return [a, b]
+  const out = rmpStageEndsAt(a, places), into = rmpStageEndsAt(b, places)
+  return [out ? { ...a, ...out.end } : a, into ? { ...b, ...into.start } : b]
+}
+
+export type RmpRoutePoint = Pt & { rmpPin?: [number, number] }
+
+/** A day's route runs split at each stage venue with a track: the run so far ends at the track's start, the next one
+ *  begins at its finish (the line itself is drawn by the place-track layer). Rows in a row at the same venue stay
+ *  together at the finish. A moved point keeps its pin as `rmpPin`, for `rmpPinLeg`. A part left with one point goes. */
+export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Parameters<typeof rmpStageEndsAt>[1]): (T & { rmpPin?: [number, number] })[][] {
+  if (!places || !places.some(p => p.route_geometry)) return runs
+  const out: (T & { rmpPin?: [number, number] })[][] = []
+  for (const run of runs) {
+    let cur: (T & { rmpPin?: [number, number] })[] = []
+    for (let i = 0; i < run.length; i++) {
+      const p = run[i]
+      const ends = rmpStageEndsAt(p, places)
+      if (!ends) { cur.push(p); continue }
+      const pin: [number, number] = [p.lat, p.lng]
+      const prevSame = i > 0 && samePt(run[i - 1], p)
+      if (!prevSame) {
+        cur.push({ ...p, ...ends.start, rmpPin: pin })
+        if (cur.length >= 2) out.push(cur)
+        cur = []
+      }
+      cur.push({ ...p, ...ends.end, rmpPin: pin })
+    }
+    if (cur.length >= 2) out.push(cur)
+  }
+  return out
+}
+
+/** A point as a drive arrives at it (a stage's track start) or leaves it (its finish), its pin kept as `rmpPin`. */
+export function rmpStageIn<T extends Pt>(p: T, places: Parameters<typeof rmpStageEndsAt>[1]): T & { rmpPin?: [number, number] } {
+  const ends = rmpStageEndsAt(p, places)
+  return ends ? { ...p, ...ends.start, rmpPin: [p.lat, p.lng] } : p
+}
+export function rmpStageOut<T extends Pt>(p: T, places: Parameters<typeof rmpStageEndsAt>[1]): T & { rmpPin?: [number, number] } {
+  const ends = rmpStageEndsAt(p, places)
+  return ends ? { ...p, ...ends.end, rmpPin: [p.lat, p.lng] } : p
+}
+
+/** A routed leg between two (possibly moved) points, with the pins back as its from/to. */
+export function rmpPinLeg<S extends { from?: [number, number]; to?: [number, number] }>(leg: S, a?: object, b?: object): S {
+  const pa = (a as { rmpPin?: [number, number] } | undefined)?.rmpPin, pb = (b as { rmpPin?: [number, number] } | undefined)?.rmpPin
+  if (!pa && !pb) return leg
+  return { ...leg, ...(pa ? { from: pa } : {}), ...(pb ? { to: pb } : {}) }
+}
+
+/** The stage kilometres a day drives (in metres): each run of rows at a stage venue with a track counts its line once. */
+export function rmpDayStageMeters(rows: readonly { route_excluded?: unknown; place?: { lat?: number | null; lng?: number | null } | null }[], places: Parameters<typeof rmpStageEndsAt>[1]): number {
+  let m = 0
+  let last: Pt | null = null
+  for (const a of rows) {
+    if (a.route_excluded || a.place?.lat == null || a.place?.lng == null) continue
+    const pt = { lat: Number(a.place.lat), lng: Number(a.place.lng) }
+    const ends = rmpStageEndsAt(pt, places)
+    if (ends && !(last && samePt(last, pt))) m += ends.meters
+    last = pt
+  }
+  return m
+}
