@@ -26,6 +26,19 @@ class Fake:
         self.next_id = 1000
 
     def call(self, method, path, body=None, **_):
+        if '/collab/notes' in path:
+            # Collab notes live in the bundle dict ('_collab'), so a second Fake on the same bundle sees fill's memory.
+            notes = self.b.setdefault('_collab', [])
+            if method == 'GET':
+                return {'notes': [dict(n) for n in notes]}
+            self.writes = getattr(self, 'writes', 0) + 1
+            if method == 'POST':
+                self.next_id += 1
+                notes.append({'id': self.next_id, 'title': body['title'], 'content': body.get('content', '')})
+            elif method == 'PUT':
+                nid = int(path.rsplit('/', 1)[1])
+                next(n for n in notes if n['id'] == nid).update(body)
+            return {}
         if method == 'GET':
             if path.endswith('/export.ics'):
                 return self.b.get('_ics', '')
@@ -421,10 +434,10 @@ for phrase in ['141 unloaded beside the trailer: walk-around', 'Trailer inventor
                'Unload tools with the trailer ramps', 'Dinner with the trailer crew', 'Passports for all four and the truck and trailer registrations',
                'F-250 leaves the shop', 'Ram 2500 leaves for service', 'Drive 90 min to the lodge', '250 leaves at 06:00']:  # not car 141: still towing (Opus R8-1)
     check(f'no change: {phrase}', _state(phrase) is None, phrase)
-# With no car number in the title: any number, but not a model ("F-250") or a duration ("Drive 90 min").
+# With no car number in the title, no number ends the tow; "drive the rally car" still does (Opus R9-3).
 check('tow.ts uses the same no-car fallback as fill', ('String.raw`' + rmp.OWN_NO_CAR + '`') in tow_ts)
 _ow0 = _re.compile(rules['own_power_match'].replace('{car}', rmp.OWN_NO_CAR), _re.I)
-for phrase, want in [('717 leaves HQ', True), ('Drive 717 to parc ferme', True), ('F-250 leaves the shop', False), ('Drive 90 min to Mattawa', False), ('Drive 45 mins', False)]:
+for phrase, want in [('717 leaves HQ', False), ('Ram 2500 leaves for service', False), ('F-250 leaves the shop', False), ('Drive 90 min to Mattawa', False), ('Drive the rally car to parc ferme', True)]:
     check(f'own power without a car number: {phrase}', bool(_ow0.search(phrase)) is want, phrase)
 
 # A dinner row for the refuel crew covers them only; the service crew still gets dinner, for its people (Sol, Astra).
@@ -775,6 +788,211 @@ api, res = run(b, {('Lodge', 'Shop'): (3000, 40000)})
 check('service ending at the second 01:35: a 50 min drive in 35 real minutes is reported', any('(end)' in t and 'leaves 35' in t for t in res.get('too_tight', [])), res.get('too_tight'))
 api, res = run(b, {('Lodge', 'Shop'): (1800, 30000)})
 check('service ending at the second 01:35: a 30 min drive fits', not any('(end)' in t for t in res.get('too_tight', [])), res.get('too_tight'))
+
+# ── Field test 5 (Nagle RallySprint, car 669; names replaced by roles) ──────────────────────────────────────────────
+mqt = {'id': 60, 'lat': 46.3536, 'lng': -87.3954, 'name': 'MQT airport'}
+pdx = {'id': 61, 'lat': 45.5871, 'lng': -122.5928, 'name': 'PDX airport'}
+fred = {'id': 62, 'lat': 45.75, 'lng': -122.87, 'name': 'Fred Meyer'}
+inn = {'id': 63, 'lat': 45.8522, 'lng': -122.8302, 'name': 'Inn'}
+svc = {'id': 64, 'lat': 45.8505, 'lng': -122.81, 'name': 'Service park'}
+biggs = {'id': 65, 'lat': 45.6683, 'lng': -120.8341, 'name': 'Biggs'}
+rrc = {'id': 66, 'lat': 46.5436, 'lng': -87.3954, 'name': 'RRC shop'}
+
+
+def run_err(bundle, drives=None, drive_fn=None):
+    """run(), also returning what fill printed on stderr (TOO TIGHT, DISMISSED)."""
+    rmp.drive = drive_fn or (lambda a, c: (drives or {}).get((a['name'], c['name'])))
+    api = Fake(bundle)
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rmp.cmd_fill(api, SimpleNamespace(trip='1', rules=None, allow_partial=False, side_trips=False))
+    return api, json.loads(out.getvalue().strip().splitlines()[-1]), err.getvalue()
+
+
+def auto_people(bundle, day_id):
+    d = next(d for d in bundle['days'] if d['id'] == day_id)
+    return [(n['time'], n['text'][2:], sorted(rmp.note_people(n))) for n in d.get('notes_items', []) if n['text'].startswith(AUTO)]
+
+
+# B3: "Leave for PDX 03:15" (+1) on Sunday's plan day. The flyers' wake-up goes before it on Sunday, their bed before
+# that; the tow crew sleeps until Monday's wake-up, and Monday has no "03:00" wake-up (it would read as Tuesday).
+def b3_bundle():
+    return {'places': [svc, inn, pdx, biggs], 'reservations': [], 'accommodations': [],
+            'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-08', 'notes_items': [],
+                      'assignments': [stop('18:45', svc, 'Pack down: car on the trailer', who=(1, 2, 3)),
+                                      stop('03:15', inn, 'Leave for PDX (key cards in the express box)', who=(1, 2))]},
+                     {'id': 2, 'day_number': 2, 'date': '2026-11-09', 'notes_items': [],
+                      'assignments': [stop('04:00', pdx, 'Return the rental', who=(1, 2)),
+                                      stop('07:00', inn, 'Tow home: check straps after 10 miles', who=(3,)),
+                                      stop('09:45', biggs, 'Fuel and coffee', who=(3,))]}]}
+b = b3_bundle()
+api, res, err = run_err(b, {('Inn', 'Biggs'): (9000, 200000)})
+sun, mon = auto_people(b, 1), auto_people(b, 2)
+wk = [r for r in sun if r[1] == 'Wake up' and (r[2] or r[0] < '04:00')]
+check('B3: flyers wake up on Sunday before the 03:15 departure', wk == [('02:15', 'Wake up', [1, 2])], sun)
+beds = [r for r in sun if r[1].startswith('Bed')]
+fly_bed = [r for r in beds if r[2] == [1, 2]]
+check('B3: flyers go to bed before their wake-up, never after the departure',
+      len(fly_bed) == 1 and rmp.rally(rmp.mins(fly_bed[0][0])) < rmp.rally(rmp.mins('02:15')) and fly_bed[0][1] == 'Bed (up at 02:15)', beds)
+check('B3: the tow crew\'s bed is for the next morning\'s wake-up', any(r[2] == [3] and r[0] == '22:00' for r in beds), beds)
+check('B3: Monday\'s wake-up is the tow crew\'s, not a 03:00 that reads as Tuesday',
+      [r for r in mon if r[1] == 'Wake up'] == [('06:00', 'Wake up', [3])] and not any(r[1] == 'Wake up' for r in sun if r[0] < '04:00' and r[0] != '02:15'), (sun, mon))
+check('B3: Monday breakfast is the tow crew\'s, before they leave at 07:00 (B6)',
+      [r for r in mon if r[1] == 'Breakfast'] == [('06:30', 'Breakfast', [3])], mon)
+api2, res2, _ = run_err(b, {('Inn', 'Biggs'): (9000, 200000)})
+check('B3: a second fill writes nothing', getattr(api2, 'writes', 0) == 0, (res2, api2.added))
+# A written wake-up after midnight ("Wake up, flyers 02:45") is theirs: no ⚙ wake-up, and a ⚙ bed only for whoever
+# has none.
+b = b3_bundle()
+b['days'][0]['notes_items'] = [{'id': 5001, 'text': 'Wake up, flyers', 'time': '02:45', 'rmp_people': '[1,2]'},
+                               {'id': 5002, 'text': 'Bed, flyers (up 02:45)', 'time': '21:00', 'rmp_people': '[1,2]'}]
+api, res, err = run_err(b, {('Inn', 'Biggs'): (9000, 200000)})
+sun = auto_people(b, 1)
+check('B3: a written early wake-up and bed cover the flyers; the tow crew still gets a bed',
+      not any(r[1] == 'Wake up' and (r[2] or r[0] < '04:00') for r in sun) and [r[2] for r in sun if r[1].startswith('Bed')] == [[3]], sun)
+# A wake-up the rule puts before 04:00 (first row 04:30) goes on the plan day before, where that clock time belongs.
+b = {'places': [lodge, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-07', 'notes_items': [], 'assignments': [stop('21:00', lodge, 'Briefing')]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-08', 'notes_items': [], 'assignments': [stop('04:30', lodge, 'Load the truck'), stop('06:00', hq, 'Parc')]}]}
+api, res, err = run_err(b, {})
+d1, d2 = auto_rows(b, 1), auto_rows(b, 2)
+check('B3: a 03:30 wake-up is filed on the day before, after its bed', ('03:30', 'Wake up') in d1 and not any(x == 'Wake up' for _, x in d2)
+      and ('21:30', 'Bed (up at 03:30)') in d1, (d1, d2))
+# No night left: the last row is at 03:00 (+1) and the next wake-up 03:30: no bed row.
+b['days'][0]['assignments'] += [stop('23:00', lodge, 'Service'), stop('01:00', lodge, 'Service'), stop('03:00', lodge, 'Service closes')]
+api, res, err = run_err(b, {})
+check('B3: no bed when there is no room before the wake-up', not any(x.startswith('Bed') for _, x in auto_rows(b, 1)), auto_rows(b, 1))
+
+# B4: flights are not drives. "Other" bookings that read as flights cover their travelers; so does a row that names a
+# flight and its time. The real warning on the same day stays.
+def b4_bundle(bookings=True):
+    return {'places': [mqt, pdx, fred], 'accommodations': [],
+            'reservations': [{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT 06:00 (ET) → MSP 06:25 (CT)', 'location': 'MQT → MSP',
+                              'reservation_time': '2026-11-06T06:00', 'reservation_end_time': '2026-11-06T06:25', 'travelers': [{'user_id': 1}, {'user_id': 2}]},
+                             {'id': 2, 'type': 'other', 'title': 'Enterprise PDX · Ram 1500 crew cab', 'location': 'PDX rental garage',
+                              'reservation_time': '2026-11-06T10:30', 'reservation_end_time': '2026-11-09T04:00', 'travelers': [{'user_id': 1}, {'user_id': 2}]}] if bookings else [],
+            'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06',
+                      'notes_items': [{'id': 6001, 'text': 'Leave PDX in the rental pickup for Fred Meyer', 'time': '10:45', 'rmp_people': '[1,2]'}],
+                      'assignments': [stop('05:00', mqt, 'At MQT for the 06:00 flight' if bookings else 'At MQT for DL 4150 06:00', who=(1, 2)),
+                                      stop('10:30', pdx, 'Land PDX (DL 2387 10:05), bags, rental pickup', who=(1, 2)),
+                                      stop('11:30', fred, 'Water, ice, coolers', who=(1, 2))]}]}
+B4_DRIVES = {('MQT airport', 'PDX airport'): (2197 * 60, 3500000), ('PDX airport', 'Fred Meyer'): (49 * 60, 40000)}
+for label, bk in (('an Other booking that reads as a flight', True), ('a row naming the flight and its time', False)):
+    b = b4_bundle(bk)
+    api, res, err = run_err(b, B4_DRIVES)
+    check(f'B4: {label} is not a drive (no row, no report)', not any('PDX airport (' in x['text'] for x in api.added)
+          and not any('2197' in t or 'MQT airport →' in t for t in res['too_tight']), (api.added, res['too_tight']))
+    check(f'B4: {label}: the real warning stays (49 min, the plan leaves 45)', any('Fred Meyer: the drive takes 49 min' in t and 'leaves 45' in t for t in res['too_tight']), res['too_tight'])
+# A flight booking for one of two people: the other one's leg is still a drive.
+b = b4_bundle(True)
+b['days'][0]['assignments'][0]['notes'] = 'At MQT'
+b['days'][0]['assignments'][1]['notes'] = 'At PDX'  # "Land PDX (DL 2387 10:05)" would say all three flew
+b['days'][0]['assignments'][0]['participants'].append({'user_id': 3})
+b['days'][0]['assignments'][1]['participants'].append({'user_id': 3})
+api, res, err = run_err(b, B4_DRIVES)
+check('B4: only the travelers are taken off the leg', any('2197' in t for t in res['too_tight']), res['too_tight'])
+# A booking of type flight counts as well; an Other booking that doesn't read as transport (the rental) does not.
+check('B4: transport_match leaves a rental alone', not rmp.re.search(json.loads(rmp.DEFAULT_RULES.read_text())['drive_legs']['transport_match'], 'Enterprise PDX · Ram 1500 crew cab\nPDX rental garage'), '')
+b = b4_bundle(True)
+b['reservations'][0].update({'type': 'flight', 'title': 'Outbound'})
+api, res, err = run_err(b, B4_DRIVES)
+check('B4: a flight-type booking is not a drive', not any('2197' in t for t in res['too_tight']), res['too_tight'])
+# Monday: the flyers carried the trailer state from Sunday's "car on the trailer"; flying home is not towing, and the
+# tow crew's drive still is.
+b = {'places': [svc, inn, pdx, rrc, biggs], 'accommodations': [],
+     'reservations': [{'id': 3, 'type': 'other', 'title': 'DL 1712 PDX 06:00 (PT) → MSP 11:25 (CT)', 'location': 'PDX → MSP',
+                       'reservation_time': '2026-11-09T06:00', 'reservation_end_time': '2026-11-09T11:25', 'travelers': [{'user_id': 1}, {'user_id': 2}]}],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-08', 'notes_items': [],
+               'assignments': [stop('18:45', svc, 'Pack down: car on the trailer', who=(1, 2, 3))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-09', 'notes_items': [],
+               'assignments': [stop('04:00', pdx, 'Return the rental; check two tool cases', who=(1, 2)),
+                               stop('07:00', inn, 'Tow home', who=(3,)), stop('09:45', biggs, 'Fuel and coffee', who=(3,)),
+                               stop('16:00', rrc, 'Back at the shop', who=(1, 2))]}]}
+api, res, err = run_err(b, {('PDX airport', 'RRC shop'): (2724 * 60 / 1.25, 3500000), ('Inn', 'Biggs'): (9000, 200000)})
+check('B4: no "2724 min towing" for two people flying home', not any('RRC shop' in t for t in res['too_tight']) and not any('RRC shop' in x['text'] for x in api.added), res['too_tight'])
+check('B4: the tow crew still tows', any('Biggs' in t and 'towing' in t for t in res['too_tight']) or any('Biggs' in x['text'] and 'towing' in x['text'] for x in api.added), (res['too_tight'], api.added))
+
+# B5: the chief's review survives a re-run. fill remembers the ⚙ rows it proposed in its own collab note; a deleted one
+# isn't added again while fill would propose exactly that row, and a real change proposes it again.
+_ft5 = json.loads((_fx / 'nagle-car669-reviewed.json').read_text())
+b = copy.deepcopy(_ft5)
+api, res, err = run_err(b, drive_fn=_drive)
+mem = [n for n in b.get('_collab', []) if n['title'] == '⚙ fill memory']
+check('B5: fill keeps one memory note with a line per row it proposed', len(mem) == 1 and len(rmp.memory_lines(mem[0]['content'])) == res['added'] + res['kept'], (res, mem))
+_mon = next(d for d in b['days'] if d['date'] == '2026-11-09')
+_del = [n for d in b['days'] for n in d['notes_items'] if n['text'].startswith(AUTO) and any(w in n['text'] for w in ('Breakfast', 'Check in', 'Bed'))]
+for d in b['days']:
+    d['notes_items'] = [n for n in d['notes_items'] if n not in _del]
+api, res, err = run_err(b, drive_fn=_drive)
+check('B5: deleted ⚙ rows are not added again', res['added'] == 0 and res['dismissed'] == len(_del) and len(_del) >= 3 and 'DISMISSED' in err, (res, err))
+check('B5: a run with nothing changed writes nothing (memory included)', getattr(api, 'writes', 0) == 0, (getattr(api, 'writes', 0), api.added))
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(Fake(b), SimpleNamespace(trip='1', fix=False, plan=None))
+check('B5: check counts the dismissed rows', f'⚙ dismissed {len(_del)}:' in out.getvalue(), out.getvalue()[-400:])
+# A real change: the tow crew leaves at 06:45, not 07:00. Their breakfast moves, so it is proposed again.
+next(a for a in _mon['assignments'] if a['notes'].startswith('Tow home'))['assignment_time'] = '06:45'
+api, res, err = run_err(b, drive_fn=_drive)
+check('B5: a moved stop proposes its row again', any(x['text'] == f'{AUTO} Breakfast' and x['time'] == '06:15' for x in api.added), (api.added, res))
+# Deleting a line in the memory note brings that row back.
+mem = next(n for n in b['_collab'] if n['title'] == '⚙ fill memory')
+gone = next(n['text'][2:] for n in _del if 'Check in' in n['text'])
+mem['content'] = '\n'.join(ln for ln in mem['content'].splitlines() if gone not in ln)
+api, res, err = run_err(b, drive_fn=_drive)
+check('B5: a line deleted from the memory note brings its row back', any(gone in x['text'] for x in api.added), (api.added, res))
+# branch creates the memory note with the copy, before the crew are on it (a note posted later notifies them).
+check('B5: branch makes the memory note before adding people', "mem_title = fill_memory_title()" in pathlib.Path(rmp.__file__).read_text(), '')
+
+# B6: meals follow the people.
+b = copy.deepcopy(_ft5)
+api, res, err = run_err(b, drive_fn=_drive)
+by_date = {d['date']: auto_people(b, d['id']) for d in b['days']}
+check('B6: a call (by phone) gives Crew 3 no Thursday dinner', not any(r[1] == 'Dinner' and 10 in r[2] for r in by_date['2026-11-05']), by_date['2026-11-05'])
+check('B6: no Saturday breakfast for Crew 3, who arrives from home', not any(r[1] == 'Breakfast' and 10 in r[2] for r in by_date['2026-11-07']), by_date['2026-11-07'])
+check('B6: Monday breakfast before the tow crew leaves at 07:00', [r for r in by_date['2026-11-09'] if r[1] == 'Breakfast'] == [('06:30', 'Breakfast', [11, 12])], by_date['2026-11-09'])
+check('B6: every ⚙ meal names its people', all(r[2] for rs_ in by_date.values() for r in rs_ if r[1].split(' on the road')[0] in ('Breakfast', 'Lunch', 'Dinner')), by_date)
+check('B6: no Monday dinner for the flyers, home at 16:00', not any(r[1].startswith('Dinner') and 7 in r[2] for r in by_date['2026-11-09']), by_date['2026-11-09'])
+co = [r for r in by_date['2026-11-08'] if r[1].startswith('Check out')]
+check('B6: Crew 3 checks out before going to service at 07:30', ('07:15', 'Check out: Best Western Oak Meadows Inn', [10]) in co, co)
+check('B6: the flyers\' 03:15 check-out is on Sunday\'s plan day, before they leave', any(r[2] == [7, 9] and r[0] in ('03:00', '03:15') for r in co), co)
+check('B6: the tow crew\'s "check out" row covers their room only', not any(r[1].startswith('Check out') for r in by_date['2026-11-09']), by_date['2026-11-09'])
+ci = [r for r in by_date['2026-11-06'] if r[1].startswith('Check in')]
+check('B6: two rooms at one hotel keep their own people', sorted(r[2] for r in ci) == [[7, 9], [11, 12]], ci)
+# Lunch only for the people there by then: a crew member whose first row is at 16:30 gets dinner, not lunch.
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'notes_items': [{'id': 7001, 'text': 'Team call by phone', 'time': '09:00', 'rmp_people': '[1,2,3]'}],
+               'assignments': [stop('08:00', lodge, 'Load', who=(1, 2)), stop('16:30', lodge, 'Walk-around', who=(1, 2, 3))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-07', 'notes_items': [], 'assignments': [stop('08:00', lodge, 'Service', who=(1, 2, 3))]}]}
+api, res, err = run_err(b, {})
+ms = {r[1]: r[2] for r in auto_people(b, 1)}
+check('B6: lunch for the people there by then, dinner once they are', ms.get('Lunch') == [1, 2] and ms.get('Dinner') == [1, 2, 3], ms)
+check('B6: remote_match reads calls but not a crew call', all(bool(rmp.re.search(json.loads(rmp.DEFAULT_RULES.read_text())['people']['remote_match'], t, rmp.re.I)) is w
+      for t, w in [('Pre-event call, all team', True), ('Brief by phone', True), ('Zoom debrief', True), ('Crew call 06:00 at service', False), ('Call time 07:00', False), ('Service park opens', False)]), '')
+
+# The first fill of field test 5's car plan (fixture: the plan before fill, names replaced by roles), end to end.
+b = json.loads((_fx / 'nagle-car669-first.json').read_text())
+api, res, err = run_err(b, drive_fn=_drive)
+by_date = {d['date']: auto_people(b, d['id']) for d in b['days']}
+check('FT5 first fill: flyers up at 02:15 on Sunday, in bed before it',
+      ('02:15', 'Wake up', [7, 9]) in by_date['2026-11-08'] and any(r[1] == 'Bed (up at 02:15)' and r[2] == [7, 9] and '18:00' < r[0] < '23:59' for r in by_date['2026-11-08']), by_date['2026-11-08'])
+check('FT5 first fill: no Monday wake-up before 04:00 (it would read as Tuesday)', not any(r[1] == 'Wake up' and r[0] < '04:00' for r in by_date['2026-11-09']), by_date['2026-11-09'])
+check('FT5 first fill: no flight reported as a drive', not any('Airport' in t and ('Sawyer' in t or 'RRC shop' in t) for t in res['too_tight']), res['too_tight'])
+check('FT5 first fill: no Thursday meal for Crew 3 (on the call by phone)', not any(10 in r[2] for r in by_date['2026-11-05']), by_date['2026-11-05'])
+check('FT5 first fill: no Monday dinner without people or for the flyers at home', not any(r[1].startswith('Dinner') and (not r[2] or 7 in r[2]) for r in by_date['2026-11-09']), by_date['2026-11-09'])
+
+# F13: shift moves times, never words; rows whose text names a clock time or the first car are listed.
+b = {'places': [lodge], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-08', 'notes_items': [],
+               'assignments': [stop('09:13', lodge, 'TC0 MTC Out · Parc exposé (first car)'), stop('10:03', lodge, 'TC1 · SS1 ATC (transit 25.40 mi)'),
+                               stop('10:30', lodge, 'TC1A due 10:30 for car 1')]}]}
+api = Fake(b)
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_shift(api, SimpleNamespace(trip='1', date='2026-11-08', minutes=13, from_=None, until=None, match=r'\b(MTC|TC|SS) ?[0-9]', dry_run=True, legs=None))
+_o = out.getvalue()
+check('F13: shift lists rows whose text names a time or the first car, and changes no text',
+      json.loads(_o.strip().splitlines()[-1])['check_text'] == 2 and "(first car)" in _o and "due 10:30" in _o and 'transit 25.40' not in _o.split('CHECK TEXT')[-1]
+      and not getattr(api, 'puts', None), _o)
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

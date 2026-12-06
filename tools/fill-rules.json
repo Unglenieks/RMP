@@ -1,9 +1,17 @@
 {
   "_doc": "Rules for `rmp fill`. Every row it adds starts with ⚙ and is replaced on the next run. Times are HH:MM; minutes are integers.",
+  "people": {
+    "_doc": "Who a ⚙ row is for (field test 5, B6). A row matching remote_match (a call, by phone, Zoom) doesn't place its people: it doesn't make them part of the day's team, so it gives them no meals. A lunch or dinner is for the people with a row by the end of its window; on a person's last day with rows, only while they still have rows. A breakfast is for the people with a row by breakfast_by, not for people already up from an early start, and not for people whose first row is an arrival (arrival_match) unless they slept at one of the plan's stays. Every ⚙ meal names its people.",
+    "remote_match": "\\bby (phone|video|zoom|teams)\\b|\\bon the phone\\b|\\bvia (phone|zoom|teams|meet|video|skype)\\b|\\bzoom\\b|\\bremote(ly)?\\b|\\b(video|phone|conference|zoom|teams) ?call\\b|(?<!crew )(?<!roll )\\bcalls?\\b(?! (time|sheet)\\b)|\\bdial(s|ing)?[- ]in\\b",
+    "arrival_match": "\\barriv(e|es|ed|ing|al)\\b",
+    "breakfast_by": "12:00"
+  },
   "wake": {
     "match": "\\bwake\\b",
     "minutes_before_first": 60,
-    "text": "Wake up"
+    "text": "Wake up",
+    "night_gap_minutes": 240,
+    "_night_doc": "A row after midnight (00:00-03:59, still the evening's plan day) that a person reaches after night_gap_minutes without rows of theirs is an early start (\"Leave for PDX 03:15\"): their wake-up goes before it on the same plan day, their bed before that, and they are already up for the next day's wake-up and breakfast. A wake-up the rule puts before 04:00 goes on the plan day before, where that clock time belongs (field test 5, B3)."
   },
   "meals": [
     {
@@ -42,7 +50,17 @@
     "_own_power_doc": "{car} is the plan's own car number (from \"· Car 141\" in its title): \"F-250 leaves\" is the tow vehicle, not the car (Panel FT3 R8, Opus R8-1).",
     "own_power_match": "\\b(drive|drives|driving) (the )?(rally |race )?car\\b(?![^.;]*\\btrailer)|\\b{car} (leaves|drives|departs)\\b(?![^.;]*\\btrailer)|\\bdrive {car}\\b(?![^.;]*\\btrailer)",
     "park_match": "\\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\\b(lot|yard|pole|bay)\\b|\\bhitch lock\\b",
-    "untow_match": "\\bno trailer\\b|\\bwithout (the |a )?trailer\\b|\\btrailer stays\\b|\\bunhitch|\\bdrop(ped|s)? (off )?(the )?trailer|\\btrailer (parked|dropped|off)|\\bpark(ed|s|ing)? (the )?([\\w-]+ and (the )?)?trailer\\b|\\bleav(e|es|ing) (the )?([\\w-]+ and (the )?)?trailer (at|in|on|by|behind)\\b|\\btrailer parking\\b|\\btrailer\\b[^.]*\\bpark it\\b|\\b(move|put) (the )?trailer (to|in|into) "
+    "untow_match": "\\bno trailer\\b|\\bwithout (the |a )?trailer\\b|\\btrailer stays\\b|\\bunhitch|\\bdrop(ped|s)? (off )?(the )?trailer|\\btrailer (parked|dropped|off)|\\bpark(ed|s|ing)? (the )?([\\w-]+ and (the )?)?trailer\\b|\\bleav(e|es|ing) (the )?([\\w-]+ and (the )?)?trailer (at|in|on|by|behind)\\b|\\btrailer parking\\b|\\btrailer\\b[^.]*\\bpark it\\b|\\b(move|put) (the )?trailer (to|in|into) ",
+    "transport_types": [
+      "flight",
+      "train",
+      "bus",
+      "ferry",
+      "cruise"
+    ],
+    "transport_match": "(?i:\\b(flight|fly|flies|flying|airlines?|train|amtrak|via rail|ferry|greyhound|bus)\\b)|\\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\\d))[A-Z]{2} ?\\d{2,4}\\b|\\b[A-Z]{3}\\b[^→\\n]*(→|->)[^→\\n]*\\b[A-Z]{3}\\b",
+    "flight_row_match": "\\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\\d))[A-Z]{2} ?\\d{2,4}\\b[^.;\\n]{0,16}?\\b(\\d{1,2}:\\d{2})|\\b(\\d{1,2}:\\d{2})\\s*(\\([A-Z]{2,4}\\)\\s*)?(?i:(flight|train|ferry))\\b|(?i:\\b(flight|train|ferry))\\s+(?i:at\\s+)?(\\d{1,2}:\\d{2})",
+    "_transport_doc": "A leg is not a drive for the people a flight, train, bus or ferry takes in its window: a booking of a transport_types type, or an Other booking whose title or location reads as one (transport_match: an airline code and number, airports with →), with those people as travelers (none: everyone); or a row of theirs between the two stops that names a flight with a time inside the window (flight_row_match: \"DL 4150 06:00\", \"6:00 flight\"). No ⚙ row, no too-tight report, and the people flying stop towing when the flight leaves (field test 5, B4). Both patterns are case-sensitive except their (?i:…) parts."
   },
   "bed": {
     "match": "\\bbed(time)?\\b",
@@ -60,5 +78,9 @@
     "before": 20,
     "after": 40,
     "step": 15
+  },
+  "memory": {
+    "_doc": "fill keeps the ⚙ rows it proposed on its last run in a collab note with this title, one line per row (date, time, text, people). A row it proposed that is no longer on the plan was dismissed by the chief: fill doesn't add it again while it would propose exactly that row (same day, time, text and people). A change in the plan that changes the row proposes it again. Delete a line in the note to bring a row back (field test 5, B5).",
+    "note_title": "⚙ fill memory"
   }
 }

@@ -17,8 +17,8 @@ const UNTOW = /\bno trailer\b|\bwithout (the |a )?trailer\b|\btrailer stays\b|\b
 const PARK = /\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\b(lot|yard|pole|bay)\b|\bhitch lock\b/i
 // The rally car leaving under its own power ends the tow for its people, unless the row tows (Panel FT3 R7, Opus R7-1).
 const OWN_SRC = String.raw`\b(drive|drives|driving) (the )?(rally |race )?car\b(?![^.;]*\btrailer)|\b{car} (leaves|drives|departs)\b(?![^.;]*\btrailer)|\bdrive {car}\b(?![^.;]*\btrailer)`
-/** The own-power rule for a plan's car number ("· Car 141" in its title); without one, any number not after a hyphen ("F-250") and not a duration ("Drive 90 min"). */
-const ownRe = (car: string | null) => new RegExp(OWN_SRC.replace(/\{car\}/g, car ? car.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : String.raw`(?<![\w-])\d{2,4}(?! ?(min|mins|h|hr|hrs|hours|km|mi)\b)`), 'i')
+/** The own-power rule for a plan's car number ("· Car 141" in its title); without one, no number matches (Opus R9-3: "Ram 2500 leaves"). */
+const ownRe = (car: string | null) => new RegExp(OWN_SRC.replace(/\{car\}/g, car ? car.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : String.raw`(?!x)x`), 'i')
 export const RMP_TOW_FACTOR = 1.25
 
 type Any = Record<string, any>
