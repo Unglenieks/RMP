@@ -437,59 +437,32 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..afda27d 100644
+index df8b115..d0d1953 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
-@@ -1,4 +1,7 @@
+@@ -1,4 +1,5 @@
  import { ADDON_IDS } from '../../addons';
-+import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
-+import { resolveTimeZone } from '../common/timezoneService'; // RMP
-+import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRouteGroups, rmpRowMixedZones, rmpRowZones, type RmpZoneRow } from '@trek/shared'; // RMP
++import { rmpShareBookingBrief, rmpShareEnrichLoaded, rmpShareFeedToken, rmpShareNote, rmpSharePeople, rmpShareStayTitles, rmpShareTracks } from '../../rmp/share'; // RMP
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
-@@ -230,6 +233,16 @@ export class ShareService {
-   ) {}
- 
-   /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
-+  /** RMP: the trip's calendar feed token, when its owner turned the feed on, for the crew brief's "Add to calendar"
-+   *  (field test 4, F5: crew without logins only get the share link). */
-+  private async rmpFeedToken(tripId: number): Promise<string | null> {
-+    try {
-+      const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+        .execute('select feed_token from trips where id = ?', [tripId], 'all')) as { feed_token: string | null }[];
-+      return rows[0]?.feed_token || null;
-+    } catch { return null; }
-+  }
-+
-   async verifyTripAccess(tripId: string, userId: number): Promise<Trip | undefined> {
-     return await this.trips.findAccessible(tripId, userId);
-   }
-@@ -373,6 +386,8 @@ export class ShareService {
+@@ -373,6 +374,7 @@ export class ShareService {
      };
  
      // Itinerary — days with assignments/notes, and the place pool
-+    // RMP: each day's zone-rule rows, kept so the bookings (loaded below) can anchor them and be read by them.
-+    const rmpDayZone = new Map<number, { zoneRows: RmpZoneRow[]; as: any[]; ns: any[]; who: Map<number, number[]> }>();
++    let rmpAll: { assignments: any[]; notes: any[] } = { assignments: [], notes: [] }; // RMP: the rows, for rmp/share.ts below
      let days: PublicDay[] = [];
      let assignments: Record<number, any[]> = {};
      let dayNotes: Record<number, PublicDayNote[]> = {};
-@@ -389,6 +404,14 @@ export class ShareService {
+@@ -389,6 +391,7 @@ export class ShareService {
          const placeIds = [...new Set(allAssignments.map((a) => a.place_id))];
          const tagsByPlace = await this.queryHelpers.loadTagsByPlaceIds(placeIds, { compact: true });
  
-+        // RMP: stage lines (places.route_geometry) for the shared map, drawn from what is stored: no routing request
-+        // for an anonymous visitor (Panel FT3 R1, Astra).
-+        const rmpTracks = new Map<number, string>();
-+        try {
-+          const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+            .execute('select id, route_geometry from places where trip_id = ? and route_geometry is not null', [Number(tripId)], 'all')) as { id: number; route_geometry: string }[];
-+          for (const r of rows) rmpTracks.set(Number(r.id), r.route_geometry);
-+        } catch { /* the line is an addition */ }
++        const rmpTracks = await rmpShareTracks(this.dayNotes.getEntityManager(), Number(tripId)); // RMP: stage lines for the map (rmp/share.ts)
          const byDay: Record<number, any[]> = {};
          for (const a of allAssignments) {
            if (!byDay[a.day_id]) byDay[a.day_id] = [];
-@@ -405,6 +428,7 @@ export class ShareService {
+@@ -405,6 +408,7 @@ export class ShareService {
              place: {
                id: a.place_id,
                name: a.place_name,
@@ -497,119 +470,54 @@ index df8b115..afda27d 100644
                description: a.place_description,
                lat: a.lat,
                lng: a.lng,
-@@ -437,11 +461,45 @@ export class ShareService {
+@@ -437,11 +441,14 @@ export class ShareService {
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
-+        // RMP crew brief: a note's people by name too (Panel FT2 F5), under the same switch as the rows'.
-+        const rmpPeople = permissions.share_collab ? await rmpTripPeople(this.dayNotes.getEntityManager(), Number(tripId)) : null;
++        const rmpPeople = await rmpSharePeople(this.dayNotes.getEntityManager(), Number(tripId), permissions.share_collab); // RMP: names under the Crew brief
          for (const n of allNotes) {
            if (!notesByDay[n.day_id]) notesByDay[n.day_id] = [];
 -          notesByDay[n.day_id].push(publicDayNote(n));
-+          const pub = publicDayNote({ ...n, rmp_people: undefined });
-+          notesByDay[n.day_id].push(rmpPeople ? { ...pub, rmp_people: rmpNoteNames(n.rmp_people, rmpPeople) } : pub);
++          notesByDay[n.day_id].push(rmpShareNote(publicDayNote({ ...n, rmp_people: undefined }), n, rmpPeople)); // RMP: a note's people by name, under the brief
          }
          dayNotes = notesByDay;
++        rmpAll = { assignments: allAssignments, notes: allNotes }; // RMP
 +
-+        // RMP: each row's zone, worked out here by the rule the calendar feed and printout use (rmpRowZones: a
-+        // place-less row is where its own people are). Only the zone goes out, brief or not: the page can't work it out
-+        // from names, or with the people hidden (Panel FT3 R10, Astra: the Marquette wake-up read Mountain time).
-+        try {
-+          const ids = allAssignments.map((a) => Number(a.id));
-+          const who = new Map<number, number[]>();
-+          if (ids.length) {
-+            const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+              .execute(`select assignment_id, user_id from assignment_participants where assignment_id in (${ids.map(() => '?').join(',')})`, ids, 'all')) as { assignment_id: number; user_id: number }[];
-+            for (const r of rows) who.set(Number(r.assignment_id), [...(who.get(Number(r.assignment_id)) ?? []), Number(r.user_id)]);
-+          }
-+          const clock = (s: unknown): number | null => { const m = /^(\d{1,2}):(\d{2})/.exec(typeof s === 'string' ? s.trim() : ''); return m ? rallyClock(`${m[1].padStart(2, '0')}:${m[2]}`) : null; };
-+          const rawNotes = new Map(allNotes.map((n) => [Number(n.id), n] as const));
-+          for (const dayId of dayIds) {
-+            const as = byDay[dayId] ?? [], ns = (notesByDay[dayId] ?? []) as any[];
-+            const zoneRows = [
-+              ...as.map((a) => ({ minutes: clock(a.place.place_time), text: String(a.notes ?? ''), placeZone: resolveTimeZone(a.place.lat, a.place.lng), hasPlace: true, who: who.get(Number(a.id)) ?? [] })),
-+              ...ns.map((n) => ({ minutes: clock(n.time), text: `${n.text ?? ''} ${n.time ?? ''}`, placeZone: null, hasPlace: false, who: rmpNoteIds((rawNotes.get(Number(n.id)) as { rmp_people?: string | null } | undefined)?.rmp_people) })),
-+            ];
-+            const rmpDate = String((days.find((d) => Number(d.id) === Number(dayId)) as { date?: string | null } | undefined)?.date ?? '') || null;
-+            const zs = rmpRowZones(zoneRows, rmpDate), mixed = rmpRowMixedZones(zoneRows, rmpDate);
-+            as.forEach((a, i) => { a.rmp_zone = zs[i]; if (mixed[i].length) a.rmp_mixed = mixed[i]; });
-+            // Which path (group) each row is on, when the day splits into groups, as numbers only: the share map draws
-+            // one line per path without being sent anyone's people (P5 R2, Sol).
-+            const paths = rmpRouteGroups(as.filter((a) => a.place?.lat != null).map((a) => ({ kind: 'place', who: who.get(Number(a.id)) ?? [], a })));
-+            if (paths.length > 1) paths.forEach((g, gi) => g.forEach((e) => { (e.a.rmp_paths ??= []).push(gi); }));
-+            ns.forEach((n, i) => { n.rmp_zone = zs[as.length + i]; if (mixed[as.length + i].length) n.rmp_mixed = mixed[as.length + i]; });
-+            rmpDayZone.set(dayId, { zoneRows, as, ns, who });
-+          }
-+        } catch { /* the zone is an addition */ }
        }
  
        // Named columns, not p.*: the pool used to travel whole, which put the
-@@ -500,7 +558,15 @@ export class ShareService {
+@@ -493,6 +500,7 @@ export class ShareService {
+           accommodation_end_day_id: a.end_day_id == null ? null : Number(a.end_day_id),
+           accommodation_check_in: a.check_in, accommodation_check_out: a.check_out } : r;
+       });
++      accommodations = rmpShareStayTitles(accommodations as { id: number }[], reservations); // RMP: room titles for the day pills (P6 R1, Neon 3)
+       // RMP crew brief: who each booking is for, by name (field test 3, F12). Booking references stay off the link.
+       if (permissions.share_collab) {
+         const byRes = new Map<number, string[]>();
+@@ -500,7 +508,7 @@ export class ShareService {
            const n = rmpPublicName(tr.username);
            if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
          }
 -        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(Number(r.id)) ?? [] }));
-+        // The booking's code too, under the same switch (field test 4, B8: the crew at the desk had nothing to quote);
-+        // the owner turns the brief on knowing it carries phone numbers and codes.
-+        const codes = new Map<number, string>();
-+        try {
-+          const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+            .execute('select id, confirmation_number from reservations where trip_id = ?', [Number(tripId)], 'all')) as { id: number; confirmation_number: string | null }[];
-+          for (const r of rows) if (r.confirmation_number) codes.set(Number(r.id), String(r.confirmation_number));
-+        } catch { /* the code is an addition */ }
-+        reservations = reservations.map((r: any) => ({ ...r, rmp_people: byRes.get(Number(r.id)) ?? [], rmp_code: codes.get(Number(r.id)) ?? null }));
++        reservations = await rmpShareBookingBrief(this.dayNotes.getEntityManager(), Number(tripId), reservations, byRes); // RMP: who each booking is for, and its code
        }
      }
  
-@@ -553,6 +619,42 @@ export class ShareService {
+@@ -553,6 +561,8 @@ export class ShareService {
  
      // The owner's narrowing options (#1712) apply last, over what the flags
      // above already let through.
-+    // RMP: the bookings' zones and the rows they anchor, by the ONE rule the feed and printout use (rmpBookingZonesAt and
-+    // rmpDayAnchors in shared rally.ts): a booking's known ends are places its travelers are at, and a booking's unwritten
-+    // clock is read where they are, the other bookings' ends counted (P5 R2, Opus N1/N2; P5 R5, Opus R5-1). Only zones go
-+    // out, never the travelers.
-+    if (rmpDayZone.size) {
-+      try {
-+        // Every booking of the plan anchors its travelers, whether or not the link shows bookings: hiding them must not
-+        // change a row's zone (P5 R3, Sol). Only the displayed bookings get zones written on them.
-+        const allBookings = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+          .execute('select id, title, location, type, reservation_time, reservation_end_time from reservations where trip_id = ?', [Number(tripId)], 'all')) as { id: number; title: string | null; location: string | null; type: string | null; reservation_time: string | null; reservation_end_time: string | null }[];
-+        const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
-+          .execute('select rt.reservation_id, rt.user_id from reservation_travelers rt join reservations r on r.id = rt.reservation_id where r.trip_id = ?', [Number(tripId)], 'all')) as { reservation_id: number; user_id: number }[];
-+        const travelers = new Map<number, number[]>();
-+        for (const r of rows) travelers.set(Number(r.reservation_id), [...(travelers.get(Number(r.reservation_id)) ?? []), Number(r.user_id)]);
-+        const whoOf = (id: number) => travelers.get(id) ?? [];
-+        const dateOf = new Map(days.map((d) => [Number(d.id), String((d as { date?: string | null }).date ?? '')] as const));
-+        for (const [dayId, z] of rmpDayZone) {
-+          const date = dateOf.get(Number(dayId)) || null;
-+          const all = [...z.zoneRows, ...rmpDayAnchors(allBookings, date, whoOf)];
-+          const zs = rmpRowZones(all, date);
-+          z.as.forEach((a, i) => { a.rmp_zone = zs[i]; });
-+          z.ns.forEach((n, i) => { n.rmp_zone = zs[z.as.length + i]; });
-+          // The rows a flight-like booking breaks the day's line before (shared rmpFlightBreaks, the planner's rule): the
-+          // share map draws no road from the airport the crew left to the one they land at, bookings shown or not (P5 R5, Sol 3).
-+          const breaks = rmpFlightBreaks(z.as.filter((a) => a.place?.lat != null).map((a) => ({ id: Number(a.id), minutes: rallyClock(a.place?.place_time), who: z.who.get(Number(a.id)) ?? [] })), allBookings, date, whoOf);
-+          z.as.forEach((a) => { if (breaks.has(Number(a.id))) a.rmp_break = true; });
-+          for (const r of reservations) {
-+            const s = rmpOnDay(r.reservation_time, date), e = rmpOnDay(r.reservation_end_time, date);
-+            if (s == null && e == null) continue;
-+            const zz = rmpBookingZonesAt({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: s, endMin: e, who: whoOf(Number(r.id)) }, all, date);
-+            if (s != null) r.rmp_zone_start = zz.start;
-+            if (e != null && !zz.endUnknown) r.rmp_zone_end = zz.end; // RMP: no guessed arrival
-+          }
-+        }
-+      } catch { /* the zone is an addition */ }
-+    }
++    // RMP: each row's zone, path and flight break, and each booking's two clock zones, by the one shared rule (rmp/share.ts).
++    await rmpShareEnrichLoaded(this.dayNotes.getEntityManager(), Number(tripId), { days, assignments, notes: dayNotes, rawNotes: rmpAll.notes, reservations }, rmpAll.assignments.map((a) => Number(a.id)));
      let view = { assignments, days, dayNotes, places, reservations };
      if (permissions.share_travel_only) {
        const stayPlaceIds = new Set(await this.reservationsRepo.listPublicStayPlaceIdsForShare(tripId));
-@@ -574,7 +676,7 @@ export class ShareService {
+@@ -574,7 +584,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).
 -      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))) } : null,
-+      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))), feed_token: await this.rmpFeedToken(Number(tripId)) } : null,
++      rmp_brief: permissions.share_collab ? { notes: rmpBriefNotes(await this.rmpNotes.listForTrip(Number(tripId))), feed_token: await rmpShareFeedToken(this.dayNotes.getEntityManager(), Number(tripId)) } : null,
      };
    }
  

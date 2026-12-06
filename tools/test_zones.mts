@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingZonesKnown, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpOneInstantZone, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingEndUnknown, rmpBookingZonesKnown, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpOneInstantZone, rmpClockConflict, rmpBoundZones, rmpFlightBreaks, rmpIsFlightLike, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -71,8 +71,12 @@ assert.equal(rmpWrittenOffsetFor('Watch (CDT) until (CST)', '01:15', 'end'), -36
 {
   const call = nw(20 * 60 + 30, 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', [7, 9, 11, 12])
   assert.deepEqual(rmpRowMixedZones([call], '2026-11-05'), [[]], 'one instant in three zones is not a split row')
-  // P5 R4 (Sol 2): retimed to 21:30 while the text still says 20:30 ET: a conflict, marked like a split.
-  assert.equal(rmpRowMixedZones([{ ...call, minutes: 21 * 60 + 30 }], '2026-11-05')[0].length, 3, 'a row time matching none of its written clocks is flagged')
+  // P5 R4 (Sol 2) / P6 R1 (Sol 2): retimed to 21:30 while the text still says 20:30 ET: a clock conflict with its own
+  // diagnostic (no timed calendar alert, ⚠ on every surface), not a split row.
+  assert.deepEqual(rmpRowMixedZones([{ ...call, minutes: 21 * 60 + 30 }], '2026-11-05'), [[]], 'a clock conflict is not a split')
+  assert.equal(rmpClockConflict(call.text, '2026-11-05', 21 * 60 + 30), 'timed 21:30, written 20:30 ET / 18:30 MT / 17:30 PT')
+  assert.equal(rmpClockConflict(call.text, '2026-11-05', 17 * 60 + 30), null, 'one of the written clocks: no conflict')
+  assert.equal(rmpClockConflict('Dinner 18:00 ET', '2026-11-05', 19 * 60), null, 'one clock is not a conflict (the written zone wins)')
   const { zoneAtTime } = await import('../overlay/shared/src/rmp/rally.ts')
   assert.equal(zoneAtTime(6 * 60 + 5, [[6 * 60, ET], [5 * 60 + 55, CT]], '2026-11-06'), CT, 'after a westbound arrival, by instant')
   assert.equal(zoneAtTime(6 * 60 + 5, [[6 * 60, ET], [5 * 60 + 55, CT]]), ET, 'without a date: wall minutes (unchanged)')
@@ -189,12 +193,41 @@ assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone 
   // The booking's own ends never anchor its own clocks.
   const typo = { id: 11, type: 'other', title: 'DL 1234 Minneapolis 13:10 → MQT 09:00 (ET)', location: '', reservation_time: `${MON}T13:10`, reservation_end_time: `${MON}T09:00` }
   assert.equal(rmpBookingZonesAt({ ...typo, who: FLY, startMin: 13 * 60 + 10, endMin: 9 * 60 }, [...rows, ...rmpDayAnchors([typo], MON, () => FLY)], MON).start, CT)
-  // The feed and the share page read bookings through the shared rule.
+  // The feed and the share page read bookings through the shared rule (the share's adapter is overlay/server/src/rmp/share.ts;
+  // patch 0021 only calls it: P6 R1, Neon 5).
+  const share = readFileSync(new URL('../overlay/server/src/rmp/share.ts', import.meta.url), 'utf8')
   assert.match(feed, /^\+.*rmpBookingFeedZones\(/m, 'the feed reads every booking clock through rmp/feed.ts → rmpBookingZonesAt')
-  assert.match(feed, /^\+.*rmpBookingZonesAt\(/m, 'the share page reads every booking clock through rmpBookingZonesAt')
-  assert.match(feed, /^\+.*rmpDayAnchors\(/m, 'the share page anchors each day with rmpDayAnchors')
+  assert.match(feed, /^\+.*rmpShareEnrichLoaded\(/m, 'the share page calls the overlay adapter')
+  assert.match(share, /rmpBookingZonesAt\(/, 'the share adapter reads every booking clock through rmpBookingZonesAt')
+  assert.match(share, /rmpDayAnchors\(/, 'the share adapter anchors each day with rmpDayAnchors')
+  assert.match(share, /placeZone: r\.place_id != null/, "the share adapter passes the booking's own linked place (P6 R1, Sol 1)")
   assert.doesNotMatch(feed, /^\+.*rmpTravelerZone\(/m, 'no surface has a booking-zone rule of its own any more')
   assert.doesNotMatch(print, /rmpTravelerZone\(/, 'printModel has no booking-zone rule of its own')
+  const p21 = readdirSync(dir).filter(f => f.startsWith('0021-')).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n')
+  assert.doesNotMatch(p21, /^\+.*(rmpRowZones|rmpBookingZonesAt|rmpFlightBreaks|rmpRouteGroups)\(/m, 'the share patch computes nothing inline: it calls rmp/share.ts')
+}
+
+// P6 R1 (Astra 1, Sol 2): "to" separates a flight's ends like the arrow; an unknown arrival stays unknown either way.
+{
+  assert.deepEqual(rmpBookingZonesKnown('DL 4150 MQT to MSP (CT)', '', 'other'), ['America/Detroit', CT], '"MQT to MSP (CT)" is Detroit then Chicago')
+  assert.deepEqual(rmpBookingZonesKnown('Flight out of MSP 13:10 (CT)', 'MSP to UIN', 'other'), [CT, null], 'an unknown arrival after "to"')
+  assert.equal(rmpBookingEndUnknown('Flight out of MSP 13:10 (CT)', 'MSP to UIN', 'other'), true, 'no timed end for it')
+  assert.deepEqual(rmpBookingZonesKnown('Tow to main time control', '', 'other'), [null, null], '"to" in a drive is not a separator')
+  // P6 R1 (Astra 2): a pair of three-letter words is a flight only when both are airports the app knows.
+  assert.equal(rmpIsFlightLike({ type: 'other', title: 'Tow RRC → MTC' }), false, 'a tow between two three-letter places is a drive')
+  assert.equal(rmpIsFlightLike({ type: 'other', title: 'MQT to MSP' }), true)
+  assert.equal(rmpIsFlightLike({ type: 'other', title: 'UA 5 UIN 13:10 → MQT 16:40 (ET)' }), true, 'an airline number of one digit still counts')
+  assert.equal(rmpIsFlightLike({ type: 'other', title: 'US 30 to St Helens' }), false)
+  // P6 R1 (Sol 2): a zone bound to the clock decides a row; one only mentioned in prose does not hide a split.
+  assert.deepEqual(rmpBoundZones('Dinner 18:00 ET'), [ET]); assert.deepEqual(rmpBoundZones('Dinner (ET)'), [ET]); assert.deepEqual(rmpBoundZones('Marquette crew eat on Eastern time'), [])
+  const split = [pw(16 * 60 + 30, 'RRC shop', ET, [7, 9]), pw(17 * 60 + 30, 'Client shop', MT, [11, 12]), nw(18 * 60, 'Dinner at home, Marquette crew eat on Eastern time', [7, 9, 11, 12]), nw(18 * 60, 'Dinner at home (ET)', [7, 9, 11, 12])]
+  assert.deepEqual(rmpRowMixedZones(split).map(m => m.sort()), [[], [], [ET, MT].sort(), []], 'prose does not hide the split; a bound zone decides')
+  // P6 R1 (Neon 1): a flight breaks only its own travelers' legs. Car 669's Friday: the tow crew's Boise → Baker City → Biggs
+  // Junction line ends at the all-team hotel row; the flyers' two flights must not break it.
+  const FRI = '2026-11-06', FLY = [7, 9], TOW = [11, 12]
+  const rows = [{ id: 51, minutes: 5 * 60, who: FLY }, { id: 53, minutes: 5 * 60, who: TOW }, { id: 54, minutes: 7 * 60, who: TOW }, { id: 55, minutes: 12 * 60, who: TOW }, { id: 56, minutes: 10 * 60 + 5, who: FLY }, { id: 60, minutes: 16 * 60 + 30, who: [] as number[] }]
+  const flights = [{ id: 1, type: 'other', title: 'DL 4150 MQT 06:00 (ET) → MSP 06:25 (CT)', reservation_time: `${FRI}T06:00`, reservation_end_time: `${FRI}T06:25` }, { id: 3, type: 'other', title: 'DL 2387 MSP 08:15 (CT) → PDX 10:05 (PT)', reservation_time: `${FRI}T08:15`, reservation_end_time: `${FRI}T10:05` }]
+  assert.deepEqual([...rmpFlightBreaks(rows, flights, FRI, () => FLY)], [56], 'only the flyers\' PDX arrival is a break; Baker City and Biggs Junction are not')
 }
 
 // P5 R5 (Sol 2): a one-instant call timed with one of its written clocks is in THAT clock's zone.

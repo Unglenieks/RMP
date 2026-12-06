@@ -110,6 +110,19 @@ export function zonesFromText(text: string | null | undefined): string[] {
   return found.sort((a, b) => a[0] - b[0]).map(f => f[1])
 }
 
+/** The zones a text binds to its clock or writes as a tag ("18:00 ET", "(ET)", "(MSP, Central)"), as opposed to a zone
+ *  only mentioned in prose ("Marquette crew eat on Eastern time"); a bound zone is an instruction for the row's clock. */
+export function rmpBoundZones(text: string | null | undefined): string[] {
+  if (!text) return []
+  const names: Record<string, string> = { 'America/New_York': 'eastern', 'America/Chicago': 'central', 'America/Denver': 'mountain', 'America/Los_Angeles': 'pacific', 'America/Anchorage': 'alaska' }
+  const out: string[] = []
+  for (const [abbrRe, , zone] of ZONE_TAGS) {
+    if (abbrRe.test(text) || new RegExp(`\\((?:[^()]*,\\s*)?${names[zone]}\\)`, 'i').test(text)) out.push(zone)
+  }
+  for (const m of text.matchAll(/\b((?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)\/[A-Za-z_]+(?:\/[A-Za-z_]+)?)\b/g)) out.push(m[1])
+  return out
+}
+
 /** One row of a day for zone purposes: its rally minutes, its text, and the zone of its place by
  *  coordinates (null for a row without a place). */
 export interface RmpZoneRow { minutes: number | null; text: string; placeZone: string | null; hasPlace: boolean; who?: number[]; /** the booking an anchor row stands for (rmpBookingAnchors) */ booking?: number | null }
@@ -148,12 +161,13 @@ export function rmpRowMixedZones(rows: RmpZoneRow[], date?: string | null): stri
     // in two zones however its people are set (P5 R2, Sol); one written zone decides it.
     const named = [...new Set(zonesFromText(r.text))]
     // One call written in each zone ("20:30 ET / 18:30 MT / 17:30 PT") is one instant, not a split instruction
-    // (P5 R3, Sol): every zone named with a clock, all the same moment.
-    // The row's own time must be one of those clocks: retimed to 21:30 with the text still saying 20:30 ET it is a
-    // conflict, marked like a split (P5 R4, Sol 2).
-    if (r.minutes != null && named.length > 1 && date && rmpOneInstant(r.text, date, r.minutes)) return []
+    // (P5 R3, Sol): every zone named with a clock, all the same moment. A row timed with none of those clocks is a
+    // clock conflict, which rmpRowClockConflicts reports on its own (P6 R1, Sol 2), not a split.
+    if (r.minutes != null && named.length > 1 && date && rmpOneInstant(r.text, date)) return []
     if (r.minutes != null && named.length > 1) return named
-    if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || named.length) return []
+    // One zone written for the clock ("18:00 ET", "(ET)") decides the row; a zone only mentioned in prose ("Marquette
+    // crew eat on Eastern time") does not hide that its people are in two zones (P6 R1, Sol 2).
+    if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || rmpBoundZones(r.text).length) return []
     const zones = new Set<string>()
     for (const u of r.who) {
       const own = places.filter(p => p.who!.includes(u)).map(p => [p.minutes as number, p.placeZone] as [number, string | null])
@@ -322,8 +336,12 @@ export function rmpBookingZones(title: string | null | undefined, location: stri
  *  service park" at "Depot (Pacific)": Pacific, P5 R5, Astra 2); for a flight it stays unknown (the arrow says the ends
  *  differ, and one zone can't say which end it belongs to). `type` as the booking's type; omitted, the text decides. */
 export function rmpBookingZoneSides(title: string | null | undefined, location: string | null | undefined, type?: string | null): [string | null, string | null] | null {
+  // "to" separates the ends of a flight-like booking too ("DL 4150 MQT to MSP (CT)", "MSP to UIN"), as the arrow does
+  // (P6 R1, Astra 1, Sol 2: the pair was read as one text and both clocks came out Central). Only there: "Tow to main
+  // time control" and "Shuttle to hotel" are one place-less booking.
+  const flightLike = rmpIsFlightLike({ type: type ?? 'other', title, location })
   const split = (s: string | null | undefined): [string, string] | null => {
-    const m = /^(.*?)(?:→|->)(.*)$/s.exec(String(s ?? ''))
+    const m = (flightLike ? /^(.*?)(?:→|->|\bto\b)(.*)$/s : /^(.*?)(?:→|->)(.*)$/s).exec(String(s ?? ''))
     return m ? [m[1], m[2]] : null
   }
   const tt = split(title), ll = split(location)
@@ -334,7 +352,7 @@ export function rmpBookingZoneSides(title: string | null | undefined, location: 
     return null
   }
   const a = side(0), b = side(1)
-  if (a == null && b == null && !rmpIsFlightLike({ type: type ?? 'other', title, location })) {
+  if (a == null && b == null && !flightLike) {
     const lone = zonesFromText(`${tt ? '' : title ?? ''} ${ll ? '' : location ?? ''}`)
     if (lone.length) return [lone[0], lone[lone.length - 1]]
   }
@@ -359,6 +377,9 @@ const AIRPORT_ZONE: Record<string, string> = Object.fromEntries(Object.entries({
   'America/Anchorage': 'ANC FAI',
   'Pacific/Honolulu': 'HNL OGG',
 }).flatMap(([zone, codes]) => codes.split(' ').map(c => [c, zone])))
+
+/** Whether a three-letter code is an airport the app knows ("MQT"; "UIN" and "MTC" are not). */
+export const rmpAirportKnown = (code: string | null | undefined): boolean => !!code && code in AIRPORT_ZONE
 
 /** The zones of the airports a text names by IATA code, in order ("MQT → MSP": Detroit, Chicago). */
 export function rmpAirportZones(text: string): string[] {
@@ -520,14 +541,35 @@ export function rmpFlightBreaks<R extends { id: number; minutes: number | null; 
   const flights = bookings.filter(b => rmpIsFlightLike(b)).map(b => ({ at: rmpOnDay(b.reservation_time, dayDate) ?? rmpOnDay(b.reservation_end_time, dayDate), who: whoOf(Number(b.id)) })).filter(f => f.at != null) as { at: number; who: number[] }[]
   if (!flights.length) return out
   for (const path of rmpRouteGroups(rows.map(r => ({ kind: 'place', who: r.who, r })))) {
-    const people = [...new Set(path.flatMap(e => e.who))]
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1].r, b = path[i].r
       if (a.minutes == null || b.minutes == null) continue
-      if (flights.some(f => f.at >= a.minutes! && f.at <= b.minutes! && (!f.who.length || !people.length || f.who.some(u => people.includes(u))))) out.add(b.id)
+      // The LEG's own travelers: the people on both rows, else the row that names people (a row for nobody in particular
+      // is everyone's). Not the whole path's: the all-team hotel row at the end of the tow crew's path put the flyers on it,
+      // and their flights broke the 329-mile Boise tow (P6 R1, Neon 1, Astra 2, Sol 3).
+      const legWho = a.who.length && b.who.length ? a.who.filter(u => b.who.includes(u)) : (a.who.length ? a.who : b.who)
+      if (flights.some(f => f.at >= a.minutes! && f.at <= b.minutes! && (!f.who.length || !legWho.length || f.who.some(u => legWho.includes(u))))) out.add(b.id)
     }
   }
   return out
+}
+
+/** RMP (P6 R1, Sol 2): a row whose text gives one moment in several zones ("Pre-event call 20:30 ET / 18:30 MT / 17:30 PT")
+ *  but whose own time is none of those clocks (retimed to 21:30): the diagnostic ("timed 21:30, written 20:30 ET / 18:30 MT /
+ *  17:30 PT"), or null. Such a row gets no timed calendar alert, a ⚠ on every surface and this text in its editor, the
+ *  day sheet and `rmp check`, until the time or the text is fixed. */
+export function rmpClockConflict(text: string | null | undefined, date: string | null | undefined, atMinutes: number | null | undefined): string | null {
+  if (!date || atMinutes == null || !rmpOneInstant(text, date)) return null
+  const norm = ((atMinutes % 1440) + 1440) % 1440
+  const pairs = [...String(text ?? '').matchAll(/\b(\d{1,2}):(\d{2})\s*\(?\b(AKST|AKDT|AKT|EST|EDT|ET|CST|CDT|CT|MST|MDT|MT|PST|PDT|PT)\b\)?/g)]
+  if (pairs.some(m => Number(m[1]) * 60 + Number(m[2]) === norm)) return null
+  const hh = `${String(Math.floor(norm / 60)).padStart(2, '0')}:${String(norm % 60).padStart(2, '0')}`
+  return `timed ${hh}, written ${pairs.map(m => `${m[1].padStart(2, '0')}:${m[2]} ${m[3]}`).join(' / ')}`
+}
+
+/** For each row of a day, its clock conflict (rmpClockConflict) or null. */
+export function rmpRowClockConflicts(rows: readonly RmpZoneRow[], date?: string | null): (string | null)[] {
+  return rows.map(r => rmpClockConflict(r.text, date, r.minutes))
 }
 
 /** RMP: the zone of the clock a row is timed with, when its text gives one moment in several zones and the row's time is
@@ -546,8 +588,9 @@ export function rmpOneInstantZone(text: string | null | undefined, date: string 
 // RMP: a booking that reads as a flight, train, bus or ferry: the same rule as fill's transport_match (tools/fill-rules.json;
 // test_fill.py checks the two agree). Written without inline (?i:) groups, which not every browser takes.
 const RMP_TRANSPORT_WORDS = /\b(flight|fly|flies|flying|airlines?|train|amtrak|via rail|ferry|greyhound|bus)\b/i
-const RMP_FLIGHT_NO = /\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\d))[A-Z]{2} ?\d{2,4}\b/
-const RMP_AIRPORT_PAIR = /\b[A-Z]{3}\b[^→\n]*(→|->)[^→\n]*\b[A-Z]{3}\b/
+// An airline code and number, one to four digits ("UA 5", "DL 4150"); road, stage and control numbers are excluded by their prefixes.
+const RMP_FLIGHT_NO = /\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\d))[A-Z]{2} ?\d{1,4}\b/
+const RMP_AIRPORT_PAIR = /\b([A-Z]{3})\b[^→\n]*?(→|->|\bto\b)[^→\n]*?\b([A-Z]{3})\b/
 
 /** Whether a booking is a flight-like leg nobody drives (an "Other" booking "DL 4150 MQT → MSP"; P5 R1, Sol: the flyers'
  *  road line ran from Michigan to Oregon). Transport types are flights by their type. */
@@ -556,6 +599,13 @@ export function rmpIsFlightLike(r: { type?: string | null; title?: string | null
   if (['flight', 'train', 'bus', 'ferry', 'cruise'].includes(String(r.type))) return true
   if (String(r.type) !== 'other') return false
   const text = `${r.title ?? ''} ${r.location ?? ''}`
-  return RMP_TRANSPORT_WORDS.test(text) || RMP_FLIGHT_NO.test(text) || RMP_AIRPORT_PAIR.test(text)
+  return RMP_TRANSPORT_WORDS.test(text) || RMP_FLIGHT_NO.test(text) || rmpAirportPair(text)
+}
+
+/** A pair of airport codes the app knows, either side of → or "to" ("MQT → MSP", "MQT to MSP"): a flight by itself. Two
+ *  three-letter words are not ("Tow RRC → MTC" is a drive; P6 R1, Astra 2); a flight word or number still counts. */
+export function rmpAirportPair(text: string): boolean {
+  for (const m of text.matchAll(new RegExp(RMP_AIRPORT_PAIR.source, 'g'))) if (rmpAirportKnown(m[1]) && rmpAirportKnown(m[3])) return true
+  return false
 }
 

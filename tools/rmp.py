@@ -1001,8 +1001,11 @@ def cmd_track(api: Api, args) -> None:
         pts = track_points({'file': args.file})
     elif args.via:
         pts = track_points({'via': [[float(x) for x in v.split(',')] for v in args.via.split()]})
+    elif getattr(args, 'reverse', False) and p.get('route_geometry'):
+        # --reverse alone: turn the stored line round (a line saved finish → start; rmp check names it; P6 R1, Opus N2).
+        pts = json.loads(p['route_geometry'])
     else:
-        sys.exit('rmp track: give --file, --via, --from-venue or --clear')
+        sys.exit('rmp track: give --file, --via, --from-venue, --clear, or --reverse alone to turn the stored line round')
     if getattr(args, 'reverse', False):
         pts = list(reversed(pts))
     km = track_km(pts)
@@ -1129,6 +1132,53 @@ AIRPORTS = frozenset(('ATL BOS BWI CLT CVG CLE CMH DCA IAD FLL JFK LGA EWR MCO M
                       'ORD MDW MSP MKE STL MCI DFW DAL IAH HOU AUS SAT MSY MEM BNA OMA DSM GRB ATW MSN RST DLH CID TUL OKC LIT IMT IWD RHI CWA EAU LSE YWG '
                       'DEN SLC ABQ COS BZN BIL JAC GJT ASE EGE BOI PHX TUS YYC YEG '
                       'LAX SFO OAK SJC SAN SMF SEA PDX GEG LAS RNO BUR ONT SNA PSP EUG MFR RDM YVR YLW YYJ ANC FAI HNL OGG').split())
+
+# The ends of a flight-like booking: "A → B", "A -> B" or "A to B" (P6 R1, Astra 1); for anything else only the arrow.
+AIRPORT_PAIR = re.compile(r'\b([A-Z]{3})\b[^→\n]*?(→|->|\bto\b)[^→\n]*?\b([A-Z]{3})\b')
+FLIGHT_SPLIT = re.compile(r'^(.*?)(?:→|->|\bto\b)(.*)$', re.S)
+ARROW_SPLIT = re.compile(r'^(.*?)(?:→|->)(.*)$', re.S)
+
+
+def airport_pair(text: str) -> bool:
+    """Two airport codes the app knows either side of → or "to": a flight by itself. Two three-letter words are not
+    ("Tow RRC → MTC"; P6 R1, Astra 2). The same rule as rally.ts rmpAirportPair."""
+    return any(m.group(1) in AIRPORTS and m.group(3) in AIRPORTS for m in AIRPORT_PAIR.finditer(text))
+
+
+def is_transport_text(match: re.Pattern, text: str) -> bool:
+    """Whether an Other booking's text reads as a flight, train, bus or ferry: fill-rules transport_match (a word, or an
+    airline code and number) or a pair of known airports."""
+    return bool(match.search(text)) or airport_pair(text)
+
+
+_CLOCK_ZONE = re.compile(r'\b(\d{1,2}):(\d{2})\s*\(?\b(AKST|AKDT|AKT|EST|EDT|ET|CST|CDT|CT|MST|MDT|MT|PST|PDT|PT)\b\)?')
+_ZONE_OF = {'E': 'America/New_York', 'C': 'America/Chicago', 'M': 'America/Denver', 'P': 'America/Los_Angeles', 'A': 'America/Anchorage'}
+_ANY_ZONE = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?:eastern|central|mountain|pacific|alaska) time\b|\b(?:E|C|M|P|AK)[SD]?T\b|\b(?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)/[A-Za-z_]+', re.I)
+
+
+def clock_conflict(text: str, date: str | None, minutes: int | None) -> str | None:
+    """A row whose text gives one moment in several zones ("20:30 ET / 18:30 MT / 17:30 PT") but whose own time is none
+    of those clocks: "timed 21:30, written 20:30 ET / 18:30 MT / 17:30 PT", else None (shared rally.ts rmpClockConflict)."""
+    if not date or minutes is None:
+        return None
+    pairs = _CLOCK_ZONE.findall(text or '')
+    if len(pairs) < 2 or len(_ANY_ZONE.findall(text or '')) != len(pairs):
+        return None
+    import zoneinfo
+    insts = set()
+    for h, m, z in pairs:
+        try:
+            tz = zoneinfo.ZoneInfo(_ZONE_OF[z[0]])
+        except (KeyError, zoneinfo.ZoneInfoNotFoundError):
+            return None
+        off = tz.utcoffset(datetime.datetime(*[int(x) for x in date.split('-')], 12)) or datetime.timedelta()
+        insts.add((int(h) * 60 + int(m) - int(off.total_seconds() // 60)) % 1440)
+    if len(insts) != 1:
+        return None
+    norm = minutes % 1440
+    if any(int(h) * 60 + int(m) == norm for h, m, _ in pairs):
+        return None
+    return f"timed {norm // 60:02d}:{norm % 60:02d}, written {' / '.join(f'{int(h):02d}:{m} {z}' for h, m, z in pairs)}"
 
 
 def memory_line(date: str | None, t: str, text: str, ids) -> str:
@@ -1459,7 +1509,7 @@ def cmd_fill(api: Api, args) -> None:
         transport: list[tuple[int, int, set]] = []
         for bk in b.get('reservations', []):
             typ = str(bk.get('type') or '').lower()
-            if typ in t_types or (typ == 'other' and t_match.search(f"{bk.get('title') or ''}\n{bk.get('location') or ''}")):
+            if typ in t_types or (typ == 'other' and is_transport_text(t_match, f"{bk.get('title') or ''}\n{bk.get('location') or ''}")):
                 iv = booking_span_on(bk, d.get('date'))
                 if iv:
                     transport.append((iv[0], iv[1], {x['user_id'] for x in bk.get('travelers') or []}))
@@ -2011,12 +2061,13 @@ def cmd_fill(api: Api, args) -> None:
                 text = f"Bed (up at {hhmm(wake_r % 1440)})"
             if bed_r >= wake_r:
                 continue  # no night left before they are up: no bed row
-            plan[d['id']].append((bed_r % 1440, text))
             # Someone with a room on other nights but none tonight is put to bed because a row that day names them:
             # say so, as it is likely the row (a walk-around naming the local crew member who arrives Saturday) that is
-            # wrong (P5 R4, Sol 6, Neon 6, Opus).
+            # wrong (P5 R4, Sol 6, Neon 6, Opus), and leave THEIR bed to the chief: no ⚙ bed by a hotel they have no room
+            # at (P6 R1, Sol 7). The others on the row keep theirs.
             # Only someone whose rows that day are by one of their own hotels: at the event with no room that night.
             # The tow crew asleep at home in Boise before an early start is not (their rows are 700 km away).
+            flagged: set = set()
             for person in sorted((people_ or team) - lodged_before.get(nxt, set())):
                 pts = stay_pts.get(person) or []
                 near = any(r_.get('place') and r_['place'].get('lat') is not None and person in (r_['who'] or set())
@@ -2027,7 +2078,14 @@ def cmd_fill(api: Api, args) -> None:
                 # Name the row(s) that place them, so the chief knows what to change (P5 R5, Sol 5).
                 named_ = [f"'{hhmm(r_['t'] % 1440) + ' ' if r_['t'] is not None else ''}{' '.join(str(r_['text']).split())[:40]}'" for r_ in rs if person in (r_['who'] or set())]
                 checks.append(f"{d.get('date')} ⚙ {text} for {who_}: no stay booked that night, though they have a room on "
-                              f"other nights; {'the row ' + ' and '.join(named_[:3]) + ' names' if named_ else 'a row that day names'} them. If they arrive later, take them off that row and run fill again")
+                              f"other nights; {'the row ' + ' and '.join(named_[:3]) + ' names' if named_ else 'a row that day names'} them; no ⚙ bed written for them. If they arrive later, take them off that row and run fill again")
+                flagged.add(person)
+            if flagged:
+                people_ = (people_ or set(team)) - flagged
+                explicit = True
+                if not people_:
+                    continue  # everyone on the row is flagged: no bed row at all
+            plan[d['id']].append((bed_r % 1440, text))
             if explicit:
                 key_ = (d['id'], text, hhmm(bed_r % 1440))
                 who_of[key_] = who_of.get(key_, set()) | people_
@@ -2377,11 +2435,11 @@ def cmd_check(api: Api, args) -> None:
         if r.get('accommodation_id') is not None:
             continue
         text = f"{r.get('title') or ''} {r.get('location') or ''}"
-        if not _tm.search(text):
+        if not is_transport_text(_tm, text):
             continue
         sides = None
         for src in (r.get('title') or '', r.get('location') or ''):
-            m = re.match(r'^(.*?)(?:→|->)(.*)$', src, re.S)
+            m = FLIGHT_SPLIT.match(src)  # "MQT to MSP" splits like "MQT → MSP" for a flight (P6 R1, Astra 1)
             if m:
                 sides = sides or [m.group(1), m.group(2)]
                 sides = [sides[i] if _names_zone(sides[i]) else (m.group(i + 1) if _names_zone(m.group(i + 1)) else sides[i]) for i in (0, 1)]
@@ -2394,16 +2452,54 @@ def cmd_check(api: Api, args) -> None:
     # while it is the one line at that pin; say how to move it onto the stage (P5 R5, Opus M-2).
     _pl = [p for p in b.get('places', []) if p.get('lat') is not None and p.get('lng') is not None]
     _at = lambda p, q: abs(float(p['lat']) - float(q['lat'])) < 1e-7 and abs(float(p['lng']) - float(q['lng'])) < 1e-7
+    _base = lambda n: re.split(r'\s*[·|]\s*', str(n or ''))[0].strip().lower()
+    _ss = lambda n: set(re.findall(r'\bSS\s?0*(\d+)', str(n or ''), re.I))
     for p in _pl:
         if p.get('route_geometry'):
             continue
         srcs = [q for q in _pl if q['id'] != p['id'] and q.get('route_geometry') and _at(p, q)]
         used = any(a.get('place_id') == p['id'] for d in b['days'] for a in d.get('assignments', []))
-        if srcs and used:
-            names = '; '.join(f"'{q['name']}' (#{q['id']})" for q in srcs)
-            print(f"  ⚠ track: '{p['name']}' has no line of its own; {names} at the same pin {'has' if len(srcs) == 1 else 'have'} one"
+        if not (srcs and used):
+            continue
+        names = '; '.join(f"'{q['name']}' (#{q['id']})" for q in srcs)
+        # The line that is this stage's: named for it (its base name, before " · "), or sharing its SS numbers. A pin two
+        # stages share must never get a ready-to-run command that moves the OTHER stage's line (P6 R1, Opus N1, Sol 5).
+        mine = [q for q in srcs if _base(q['name']).startswith(_base(p['name'])) or (_ss(p['name']) and _ss(q['name']) and _ss(p['name']) & _ss(q['name']))]
+        if len(srcs) == 1 or len(mine) == 1:
+            src = (mine or srcs)[0]
+            print(f"  ⚠ track: '{p['name']}' has no line of its own; '{src['name']}' (#{src['id']}) at the same pin has one"
                   f"{' (used for its drives while it is the only one)' if len(srcs) == 1 else ' (two lines at one pin: drives run via the pin, marked est.)'}:"
-                  f" rmp track TRIP '{p['name']}' --from-venue {srcs[0]['id']} --remove-source")
+                  f" rmp track TRIP '{p['name']}' --from-venue {src['id']} --remove-source")
+        else:
+            print(f"  ⚠ track: '{p['name']}' has no line of its own; {names} at the same pin have one, and none is clearly this stage's"
+                  f" (drives run via the pin, marked est.): pick the one that is this stage's line and run rmp track TRIP '{p['name']}' --from-venue ID --remove-source")
+    # A stage line saved finish → start: its drives run via the pin until it is reversed (P6 R1, Opus N2).
+    for p in _pl:
+        try:
+            pts = json.loads(p['route_geometry']) if p.get('route_geometry') else None
+        except (TypeError, ValueError):
+            pts = None
+        rev = track_reversed([float(p['lat']), float(p['lng'])], pts) if pts else None
+        if rev:
+            print(f"  ⚠ track: '{p['name']}' runs finish → start (its line ends {rev[1]:.1f} km from the pin and starts {rev[0]:.1f} km away):"
+                  f" open its sheet and press Reverse it, or rmp track TRIP '{p['name']}' --reverse; until then its drives run via the pin, marked est.")
+    # Rows left off the day's drive ("Off route", TREK's route_excluded): side trips, or stale workarounds (P6 R1, Opus N5).
+    _off = [(d.get('date'), a) for d in sorted(b['days'], key=lambda d: d['day_number']) for a in d.get('assignments', []) if a.get('route_excluded')]
+    if _off:
+        print(f"  off route: {len(_off)} row(s) kept on the day but left off the drive and its times: "
+              + '; '.join(f"{dt} {(a.get('assignment_time') or (a.get('place') or {}).get('place_time') or '')[:5]} {str(a.get('notes') or (a.get('place') or {}).get('name') or '')[:40]}".strip() for dt, a in _off[:8])
+              + (' …' if len(_off) > 8 else '') + " (the row's sheet has the route toggle)")
+    # A row timed with none of the clocks its text writes ("20:30 ET / 18:30 MT / 17:30 PT" retimed to 21:30): the calendar
+    # gives it no alarm time until the time or the text is fixed (P6 R1, Sol 2).
+    for d in sorted(b['days'], key=lambda d: d['day_number']):
+        for a in d.get('assignments', []):
+            c = clock_conflict(str(a.get('notes') or ''), d.get('date'), mins(a.get('assignment_time') or (a.get('place') or {}).get('place_time')))
+            if c:
+                print(f"  ⚠ clock: {d.get('date')} '{str(a.get('notes') or '')[:50]}' is {c}: fix the time or the text; the calendar carries no alarm time until they agree")
+        for n in d.get('notes_items', []):
+            c = clock_conflict(f"{n.get('text') or ''} {n.get('time') or ''}", d.get('date'), mins(n.get('time')))
+            if c:
+                print(f"  ⚠ clock: {d.get('date')} '{str(n.get('text') or '')[:50]}' is {c}: fix the time or the text; the calendar carries no alarm time until they agree")
     # ⚙ rows fill proposed and the chief deleted: fill doesn't add them again (field test 5, B5).
     mem_title = fill_memory_title()
     mem = memory_note(unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or [], mem_title)
@@ -2560,7 +2656,7 @@ def main() -> None:
     g.add_argument('--file'); g.add_argument('--via', help='"lat,lng lat,lng …": start, via points, finish'); g.add_argument('--clear', action='store_true')
     s.add_argument('--remove-source', action='store_true', help='with --from-venue: delete the old venue once the line is stored, if no row, stay or booking uses it')
     g.add_argument('--from-venue', dest='from_venue', help="copy the line of a venue made by the app's Import file (its name, or its id when several share a name) onto this stage")
-    s.add_argument('--reverse', action='store_true', help='store the line the other way round (the organiser drew it finish → start)')
+    s.add_argument('--reverse', action='store_true', help='store the line the other way round (the organiser drew it finish → start); alone, reverses the line the venue already has')
     s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser('check'); s.add_argument('trip'); s.add_argument('--fix', action='store_true', help='refile bookings dated on another day, move legacy day notes into rows, turn "[…]" people tags into row people')
     s.add_argument('--plan', help="the event's plan JSON: resolves its group names (\"Tow crew\") in people tags")

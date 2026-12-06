@@ -252,7 +252,7 @@ index 128e30d..acf6369 100644
                              )}
                              <RmpNotePeopleLine note={note} tripId={tripId} className="mt-0.5 text-[11px] text-content-faint" />
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-index 6273a54..452bf06 100644
+index 6273a54..b1762a1 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 @@ -133,7 +133,8 @@ const ROW_CODE = 'flex-none whitespace-nowrap font-geist text-[0.71875rem] text-
@@ -293,7 +293,19 @@ index 6273a54..452bf06 100644
      : ''
    const sub = transportSubtitle(res, chrome.t)
    const tripId = useTripStore(st => st.trip?.id)
-@@ -577,7 +579,8 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
+@@ -513,8 +515,9 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
+ }
+ 
+ export function ConnRow({ seg, onTap }: { seg: RouteSegment; onTap?: (e: MouseEvent) => void }) {
+-  // RMP: rows at the same venue (eight at the service park on a rally day) have no drive between them.
+-  if (seg.distance < 50) return null
++  // RMP: rows at the same venue (eight at the service park on a rally day) have no drive between them; a stand-in leg
++  // (drive times pending, or the router gave no road) shows its status (rmp/routeGroups rmpPlaceholderLegs).
++  if (seg.distance < 50 && !(seg as { rmpStatus?: string }).rmpStatus) return null
+   // Tap to change the leg's mode (#1281).
+   const inner = <TravelLine seg={seg} />
+   const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
+@@ -577,7 +580,8 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
  
  // ── b5) Day-note row ─────────────────────────────────────────────────────────
  
@@ -303,7 +315,7 @@ index 6273a54..452bf06 100644
    /** RMP: a tap opens the note's editor outside edit mode too, as a place row's pencil does (field test 3, B9). */
    tapToEdit?: boolean
    note: DayNote
-@@ -590,7 +593,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
+@@ -590,7 +594,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
    const skin = noteSurface(note.color)
    // The time column is a free detail line; only a leading HH:MM is a real time.
    const { time: noteTime, detail } = splitNoteTime(note.time)
@@ -377,15 +389,24 @@ index 7895963..da39ebc 100644
                  />
                )
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
-index 0afe1f7..a2a17f3 100644
+index 0afe1f7..830c2ba 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
 +++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
+@@ -31,7 +31,7 @@ export interface SharedDayCardProps {
+   onToggleCollapse: () => void
+   /** The day's rows, merged and ordered the way the planner orders them. */
+   items: MergedItem[]
+-  stays: { id: number; place_name?: string | null; start_day_id?: number | null; end_day_id?: number | null }[]
++  stays: { id: number; place_name?: string | null; start_day_id?: number | null; end_day_id?: number | null; rmp_title?: string | null }[] // RMP: rmp_title, the room's booking title
+   placeCount: number
+   stopNumber: Record<number, number>
+   categories: { id: number; color?: string | null; icon?: string | null }[]
 @@ -74,7 +74,7 @@ export function SharedDayCard(p: SharedDayCardProps) {
                {date && <span className="flex-none whitespace-nowrap text-content-faint" style={fs(11)}>{date}</span>}
              </span>
              <span className="mt-1.5 flex min-w-0 flex-wrap items-center gap-1">
 -              {p.stays.map(stay => <StayPill key={stay.id} stay={stay} dayId={day.id} />)}
-+              {rmpStayGroups(p.stays, day.id).map(([stay, n]) => <StayPill key={stay.id} stay={stay} dayId={day.id} count={n} />) /* RMP: three rooms at one hotel are one pill, ×3 (P5 R1, Opus F7) */}
++              {rmpStayGroups(p.stays, day.id).map(([stay, n, rooms]) => <StayPill key={stay.id} stay={stay} dayId={day.id} count={n} rooms={rooms} />) /* RMP: three rooms at one hotel are one pill naming the rooms (P5 R1, Opus F7; P6 R1, Neon 3) */}
                {!p.travelOnly && <SoftPill>{p.placeCount} {t('shared.places', { count: p.placeCount })}</SoftPill>}
              </span>
            </span>
@@ -407,35 +428,37 @@ index 0afe1f7..a2a17f3 100644
                    notes={rmpSharedRowNotes(item.data.notes, (item.data as { rmp_people?: string[] }).rmp_people)}
                    number={p.stopNumber[item.data.id]}
                    category={p.categories.find(c => c.id === item.data.place.category_id) ?? item.data.place.category ?? null}
-@@ -117,7 +119,17 @@ export function SharedDayCard(p: SharedDayCardProps) {
+@@ -117,7 +119,19 @@ export function SharedDayCard(p: SharedDayCardProps) {
  }
  
  /** A stay on this day, its check-in green and its check-out red, as the planner marks them. */
 -function StayPill({ stay, dayId }: { stay: SharedDayCardProps['stays'][number]; dayId: number }) {
 +/** RMP: the day's stays, one per hotel and check-in/out state, with how many rooms. */
-+function rmpStayGroups<S extends { id: number; place_name?: string | null; start_day_id?: number | null; end_day_id?: number | null }>(stays: S[], dayId: number): [S, number][] {
-+  const m = new Map<string, [S, number]>()
++function rmpStayGroups<S extends { id: number; place_name?: string | null; start_day_id?: number | null; end_day_id?: number | null; rmp_title?: string | null }>(stays: S[], dayId: number): [S, number, string[]][] {
++  const m = new Map<string, [S, number, string[]]>()
++  // The room's own name, without the hotel's ("Best Western · room 1 (crew)" → "room 1 (crew)"), as the planner's pills.
++  const room = (s: S) => { const t = String(s.rmp_title ?? '').trim(), h = String(s.place_name ?? '').trim(); return t && t !== h ? t.replace(new RegExp(`^${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[·,:-]\\s*`), '') : '' }
 +  for (const s of stays) {
 +    const k = `${s.place_name ?? s.id}|${s.start_day_id === dayId}|${s.end_day_id === dayId}`
-+    const e = m.get(k); if (e) e[1] += 1; else m.set(k, [s, 1])
++    const e = m.get(k); if (e) { e[1] += 1; if (room(s)) e[2].push(room(s)) } else m.set(k, [s, 1, room(s) ? [room(s)] : []])
 +  }
 +  return [...m.values()]
 +}
 +
-+function StayPill({ stay, dayId, count = 1 }: { stay: SharedDayCardProps['stays'][number]; dayId: number; count?: number }) {
++function StayPill({ stay, dayId, count = 1, rooms = [] }: { stay: SharedDayCardProps['stays'][number]; dayId: number; count?: number; rooms?: string[] }) {
    const { t } = useTranslation()
    const isCheckIn = stay.start_day_id === dayId
    const isCheckOut = stay.end_day_id === dayId
-@@ -128,7 +140,7 @@ function StayPill({ stay, dayId }: { stay: SharedDayCardProps['stays'][number];
+@@ -128,7 +142,7 @@ function StayPill({ stay, dayId }: { stay: SharedDayCardProps['stays'][number];
      <Tooltip label={state ? `${state}: ${name}` : name}>
        <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-surface-card px-2 py-[2px] font-geist text-content-secondary shadow-sm" style={fs(10.5)}>
          <Hotel size={11} strokeWidth={2} className={`flex-none ${tone}`} />
 -        <span className="truncate">{name}</span>
-+        <span className="truncate">{name}{count > 1 ? ` ×${count}` : ''}</span>
++        <span className="truncate">{name}{rooms.length ? ` · ${rooms.join(', ')}` : count > 1 ? ` ×${count}` : ''}</span>
        </span>
      </Tooltip>
    )
-@@ -141,13 +153,13 @@ export interface PlaceRowProps {
+@@ -141,13 +155,13 @@ export interface PlaceRowProps {
    category: { color?: string | null; icon?: string | null } | null
  }
  
@@ -451,7 +474,7 @@ index 0afe1f7..a2a17f3 100644
      : null
    return (
      <div className="flex items-start gap-2.5 rounded-xl px-2 py-2">
-@@ -174,7 +186,7 @@ export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
+@@ -174,7 +188,7 @@ export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
    )
  }
  
@@ -460,7 +483,7 @@ index 0afe1f7..a2a17f3 100644
    const { t, locale } = useTranslation()
    const timeFormat = useSettingsStore(s => s.settings.time_format)
    const color = typeInfo(r.type).color
-@@ -185,7 +197,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+@@ -185,7 +199,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
    // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
    // RMP: by the booking's own date where it has one (a first-day 01:30 is that morning; Panel FT3 R6, Astra).
    const rawStart = r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)
@@ -469,7 +492,7 @@ index 0afe1f7..a2a17f3 100644
    const spanKey = spanLabelKey(r.type, phase)
    const facts = transportFacts(r, t('reservations.meta.platform'))
    return (
-@@ -211,7 +223,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+@@ -211,7 +225,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
   * the owner's text and wraps under the title, rendered as the planner renders it.
   * In a pill, which never wraps, a sentence ran off the edge of the card.
   */
@@ -478,7 +501,7 @@ index 0afe1f7..a2a17f3 100644
    const skin = noteSurface(note.color)
    const Icon = getNoteIcon(note.icon)
    const { time, detail } = splitNoteTime(note.time)
-@@ -228,7 +240,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
+@@ -228,7 +242,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
          )}
          {(time || detail) && (
            <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
@@ -576,3 +599,45 @@ index d5eced2..a1903d5 100644
      if (a.end_day_id === day.id) {
        chips.push({ ...stay, key: `out-${a.id}`, variant: 'checkout', time: a.check_out || null })
      } else if (a.start_day_id === day.id) {
+diff --git a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+index 8b703ff..7f473f9 100644
+--- a/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
++++ b/client/src/components/Planner/DayPlanSidebarNoteModal.tsx
+@@ -13,6 +13,7 @@ import { EditorField, INPUT, TEXTAREA } from '../shared/dialogParts'
+ import { EYEBROW } from './bookings/bookingParts'
+ import { tintOf } from './planParts'
+ import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../rmp/noteTime'
++import { rmpDayDate } from '../../rmp/bookingClock' // RMP
+ import { RmpNotePeoplePicker } from '../../rmp/notePeople'
+ import { useTripStore } from '../../store/tripStore'
+ 
+@@ -161,7 +162,7 @@ function OpenNoteDialog({ dayId, ui, setNoteUi, cancelNote, saveNote, onRequestD
+ 
+         {/* Right: what it says. */}
+         <div className="flex min-w-0 flex-col gap-3">
+-          <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} onValidity={setRmpTimeOk} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} />
++          <RmpNoteTimeField value={ui.time} onChange={v => patch({ time: v })} onValidity={setRmpTimeOk} inputClassName={INPUT} label={<span className={EYEBROW} style={fs(9.5)}>{t('dayplan.noteTime')}</span>} text={ui.text} date={rmpDayDate(day)} />
+           <RmpNotePeoplePicker tripId={rmpTripId} value={ui.people ?? []} onChange={ids => patch({ people: ids })} label={<span className={EYEBROW} style={fs(9.5)}>Who it's for</span>} />
+           <div className="min-w-0">
+             <div className="mb-[5px] flex flex-wrap items-center justify-between gap-2">
+diff --git a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+index 311ac24..36f92f0 100644
+--- a/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MNoteSheet.tsx
+@@ -10,6 +10,7 @@ import { dayNoteDraft, writeDayNote } from '../../../../hooks/useDayNotes'
+ import { Eyebrow, FIELD_AREA_CLS, FIELD_CLS, FormSheetBody, FormSheetFooter, FormSheetHeader } from './PlSheetChrome'
+ import type { DayNote } from '../../../../types'
+ import { RmpNoteTimeField, rmpJoinNote, rmpNoteClock, rmpNoteDetail } from '../../../../rmp/noteTime'
++import { rmpDayDate } from '../../../../rmp/bookingClock' // RMP
+ import { RmpNotePeoplePicker } from '../../../../rmp/notePeople'
+ import type { TripPlanner } from '../MTripShell'
+ 
+@@ -192,7 +193,7 @@ export default function MNoteSheet({ planner, open, payload, onClose }: MNoteShe
+           className={FIELD_CLS}
+         />
+ 
+-        <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} onValidity={setRmpTimeOk} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} /></div>
++        <div className="mt-3"><RmpNoteTimeField value={detail} onChange={setDetail} onValidity={setRmpTimeOk} inputClassName={FIELD_CLS} label={<Eyebrow className="uppercase">{t('dayplan.noteTime')}</Eyebrow>} text={title} date={rmpDayDate(dayId)} /></div>
+         <div className="mt-3"><RmpNotePeoplePicker tripId={tripId} value={people} onChange={setPeople} label={<Eyebrow className="uppercase">Who it's for</Eyebrow>} chipClass="min-h-[36px]" /></div>
+         <div className="mb-[6px] mt-3 flex items-center justify-between gap-2">
+           <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>

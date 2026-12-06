@@ -1019,10 +1019,15 @@ check('a stop mentioning a call keeps its drive leg (90 min in 120)', any('Leave
 # The map's flight rule (overlay/client/src/rmp/routeGroups.ts rmpIsFlightLike) agrees with fill's transport_match.
 _rg = (pathlib.Path(__file__).parent.parent / 'overlay/shared/src/rmp/rally.ts').read_text()  # the map's and feed's flight rule
 _js = {k: _re.search(rf'^const {k} = /(.*)/(i?)$', _rg, _re.M) for k in ('RMP_TRANSPORT_WORDS', 'RMP_FLIGHT_NO', 'RMP_AIRPORT_PAIR')}
-_jsre = [_re.compile(m.group(1), _re.I if m.group(2) else 0) for m in _js.values()]
+_jsre = [_re.compile(m.group(1), _re.I if m.group(2) else 0) for k, m in _js.items() if k != 'RMP_AIRPORT_PAIR']
+_jspair = _re.compile(_js['RMP_AIRPORT_PAIR'].group(1))
+_js_flight = lambda ph: any(r.search(ph) for r in _jsre) or any(m.group(1) in rmp.AIRPORTS and m.group(3) in rmp.AIRPORTS for m in _jspair.finditer(ph))
 _py = _re.compile(rules['drive_legs']['transport_match'] if 'transport_match' in rules.get('drive_legs', {}) else rules['transport_match'])
-for _ph in ['DL 4150 MQT → MSP', 'Enterprise PDX · Ram 1500 crew cab', 'Amtrak Cascades', 'Service space SS1 to SS4', 'AC 8642 YUL', 'Greyhound to Boise', 'US 30 to St Helens', 'Ferry to the island']:
-    check(f'map and fill agree a booking is a flight: {_ph}', any(r.search(_ph) for r in _jsre) == bool(_py.search(_ph)), _ph)
+# P6 R1 (Astra 2): a pair of three-letter words is a flight only when both are known airports; "to" joins a pair too.
+for _ph in ['DL 4150 MQT → MSP', 'Enterprise PDX · Ram 1500 crew cab', 'Amtrak Cascades', 'Service space SS1 to SS4', 'AC 8642 YUL', 'Greyhound to Boise', 'US 30 to St Helens', 'Ferry to the island',
+            'Tow RRC → MTC', 'MQT to MSP', 'MSP to UIN', 'Tow to main time control']:
+    check(f'map and fill agree a booking is a flight: {_ph}', _js_flight(_ph) == rmp.is_transport_text(_py, _ph), (_ph, _js_flight(_ph), rmp.is_transport_text(_py, _ph)))
+check('a tow between three-letter places is not a flight', not rmp.is_transport_text(_py, 'Tow RRC → MTC') and rmp.is_transport_text(_py, 'MQT to MSP') and not rmp.is_transport_text(_py, 'MSP to UIN'), '')
 
 # P5 R1 (Sol): a trip that starts with an afternoon row (packing at the shop at 16:30) gets no first-day wake-up.
 b = {'places': [hq], 'reservations': [], 'accommodations': [],
@@ -1363,15 +1368,16 @@ if not any(p_['user_id'] == 10 for p_ in _walk.get('participants') or []):
     _walk.setdefault('participants', []).append({'user_id': 10})
 api, res, err = run_err(b, drive_fn=_drive)
 _fri_bed = any(r[1].startswith('Bed') and 10 in r[2] for r in auto_people(b, _fri['id']))
-check('fixture: Crew 3 gets a Friday bed from the walk-around row', _fri_bed, auto_people(b, _fri['id']))
+# P6 R1 (Sol 7): the CHECK names the rows and the bed is left to the chief: no ⚙ bed by a hotel Crew 3 has no room at.
+check('Crew 3 gets no Friday ⚙ bed from the walk-around row (CHECK instead)', not _fri_bed, auto_people(b, _fri['id']))
 check('no CHECK for crew up early from home (Boise tow crew on Thursday)', not any(c.startswith('2026-11-05') for c in res['check']), res['check'])
-check('a Friday bed for Crew 3 (room from Saturday) is reported', (not _fri_bed) or any(c.startswith('2026-11-06') and 'no stay booked that night' in c for c in res['check']), (res['check'], err[-600:]))
-check('the report is printed as CHECK', (not _fri_bed) or 'CHECK: 2026-11-06' in err, err[-600:])
+check('a Friday bed for Crew 3 (room from Saturday) is reported', any(c.startswith('2026-11-06') and 'no stay booked that night' in c and 'no ⚙ bed written' in c for c in res['check']), (res['check'], err[-600:]))
+check('the report is printed as CHECK', 'CHECK: 2026-11-06' in err, err[-600:])
 # P5 R5 (Fable F2): check repeats the last fill's CHECK lines, under the stored report, until the next fill.
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rmp.cmd_check(Fake(b), SimpleNamespace(trip='1', fix=False, plan=None))
-check('check repeats fill\'s CHECK lines', (not _fri_bed) or ('CHECK: 2026-11-06' in out.getvalue() and 'no stay booked that night' in out.getvalue()), out.getvalue()[-900:])
+check('check repeats fill\'s CHECK lines', 'CHECK: 2026-11-06' in out.getvalue() and 'no stay booked that night' in out.getvalue(), out.getvalue()[-900:])
 check('CHECK lines are not counted as tight legs', ' drive leg(s) too tight' in out.getvalue() and f"{len(res['too_tight'])} drive leg(s) too tight" in out.getvalue(), out.getvalue()[-900:])
 
 # P5 R5 (Neon 3): check reads a three-letter code as an airport only when the app knows it (the same table as rally.ts).
@@ -1402,6 +1408,56 @@ out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rmp.cmd_check(_CheckFake(_b11), SimpleNamespace(trip='1', fix=False, plan=None))
 check('no track warning once the stage has its own line', '⚠ track:' not in out.getvalue(), out.getvalue())
+
+# P6 R1 (Astra 1, Sol 2): "to" separates a flight's ends like the arrow; an unknown arrival is flagged either way.
+_b12 = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT to MSP (CT)', 'location': '', 'travelers': []},
+                              {'id': 2, 'type': 'other', 'title': 'Flight out of MSP 13:10 (CT)', 'location': 'MSP to UIN', 'travelers': []},
+                              {'id': 3, 'type': 'other', 'title': 'Tow RRC → MTC', 'location': '', 'travelers': []}])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b12), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check accepts "MQT to MSP (CT)"', 'DL 4150' not in v, v)
+check('check flags "MSP to UIN" for its arrival', "'Flight out of MSP 13:10 (CT)' names no zone or airport for its arrival:" in v, v)
+check('check leaves a tow between three-letter places alone', 'Tow RRC' not in v, v)
+
+# P6 R1 (Opus N1, Sol 5): at a pin two stages share, the suggestion names the stage's own line, or none.
+_b13 = dict(_b, places=[{'id': 70, 'name': 'Lac Plongeon · SS4/11', 'lat': 47.7, 'lng': -70.2},
+                        {'id': 74, 'name': 'Lac au Sable Sud · SS7', 'lat': 47.7, 'lng': -70.2},
+                        {'id': 75, 'name': 'Lac au Sable Sud track · SS7', 'lat': 47.7, 'lng': -70.2, 'route_geometry': '[[47.7,-70.2],[47.75,-70.21]]'},
+                        {'id': 76, 'name': 'Lac Plongeon track · SS4/11', 'lat': 47.7, 'lng': -70.2, 'route_geometry': '[[47.7,-70.2],[47.6,-70.3]]'}],
+            days=[{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'assignments': [{'id': 11, 'place_id': 70, 'notes': 'SS4', 'participants': []}, {'id': 12, 'place_id': 74, 'notes': 'SS7', 'participants': []}], 'notes_items': []}], reservations=[])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b13), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('the shared-pin suggestion names each stage\'s own line', "'Lac Plongeon · SS4/11' --from-venue 76 --remove-source" in v and "'Lac au Sable Sud · SS7' --from-venue 75 --remove-source" in v, v)
+check('never the other stage\'s line', "'Lac Plongeon · SS4/11' --from-venue 75" not in v, v)
+_b13['places'][2]['name'] = 'Imported track A'; _b13['places'][3]['name'] = 'Imported track B'
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b13), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('an ambiguous pin gets no ready-to-run command', '--from-venue ID' in v and '--from-venue 75 --remove-source' not in v and '--from-venue 76 --remove-source' not in v and 'none is clearly this stage' in v, v)
+
+# P6 R1 (Opus N2, N5): a line saved finish → start, and rows left off the drive, are reported.
+_b14 = dict(_b, places=[{'id': 1, 'name': 'SS1 Nehalem', 'lat': 45.9, 'lng': -123.1, 'route_geometry': '[[45.97,-123.3],[45.95,-123.2],[45.9,-123.1]]'}],
+            days=[{'id': 1, 'day_number': 1, 'date': '2026-11-08', 'assignments': [{'id': 11, 'place_id': 1, 'notes': 'SS1', 'participants': [], 'assignment_time': '09:00', 'route_excluded': True}], 'notes_items': []}], reservations=[])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b14), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check reports a reversed stage line', "⚠ track: 'SS1 Nehalem' runs finish → start" in v and 'Reverse it' in v, v)
+check('check lists off-route rows', 'off route: 1 row(s)' in v and '2026-11-08 09:00 SS1' in v, v)
+
+# P6 R1 (Sol 2): a call timed with none of its written clocks is a clock conflict; a matching clock is not.
+check('clock conflict: 21:30 against 20:30 ET / 18:30 MT / 17:30 PT', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', '2026-11-05', 21 * 60 + 30) == 'timed 21:30, written 20:30 ET / 18:30 MT / 17:30 PT', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', '2026-11-05', 21 * 60 + 30))
+check('no conflict when the time is one of the clocks', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', '2026-11-05', 18 * 60 + 30) is None and rmp.clock_conflict('Dinner 18:00 ET', '2026-11-05', 19 * 60) is None, '')
+_b15 = dict(_b, days=[{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'assignments': [], 'notes_items': [{'id': 5, 'text': 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', 'time': '21:30'}]}], reservations=[])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b15), SimpleNamespace(trip='1', fix=False, plan=None))
+check('check warns about the clock conflict', "⚠ clock: 2026-11-05 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT' is timed 21:30, written" in out.getvalue(), out.getvalue())
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

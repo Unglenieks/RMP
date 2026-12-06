@@ -62,9 +62,10 @@
       "ferry",
       "cruise"
     ],
-    "transport_match": "(?i:\\b(flight|fly|flies|flying|airlines?|train|amtrak|via rail|ferry|greyhound|bus)\\b)|\\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\\d))[A-Z]{2} ?\\d{2,4}\\b|\\b[A-Z]{3}\\b[^→\\n]*(→|->)[^→\\n]*\\b[A-Z]{3}\\b",
+    "transport_match": "(?i:\\b(flight|fly|flies|flying|airlines?|train|amtrak|via rail|ferry|greyhound|bus)\\b)|\\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\\d))[A-Z]{2} ?\\d{1,4}\\b",
+    "airport_pair": "two airport codes the app knows (tools/rmp.py AIRPORTS, the table in overlay/shared/src/rmp/rally.ts) either side of →, -> or 'to': MQT → MSP, MQT to MSP. Two three-letter words are not a flight (Tow RRC → MTC). Checked by is_transport_text, not by transport_match",
     "flight_row_match": "\\b(?!(?:US|SS|TC|RZ|SR|CR|ST|RT|RD|HW|HY|OR|WA|ID|MI|ON|QC|ME|PM|AM)(?: ?\\d))[A-Z]{2} ?\\d{2,4}\\b[^.;\\n]{0,16}?\\b(\\d{1,2}:\\d{2})|\\b(\\d{1,2}:\\d{2})\\s*(\\([A-Z]{2,4}\\)\\s*)?(?i:(flight|train|ferry))\\b|(?i:\\b(flight|train|ferry))\\s+(?i:at\\s+)?(\\d{1,2}:\\d{2})",
-    "_transport_doc": "A leg is not a drive for the people a flight, train, bus or ferry takes in its window: a booking of a transport_types type, or an Other booking whose title or location reads as one (transport_match: an airline code and number, airports with →), with those people as travelers (none: everyone); or a row of theirs between the two stops that names a flight with a time inside the window (flight_row_match: \"DL 4150 06:00\", \"6:00 flight\"). No ⚙ row, no too-tight report, and the people flying stop towing when the flight leaves (field test 5, B4). Both patterns are case-sensitive except their (?i:…) parts."
+    "_transport_doc": "A leg is not a drive for the people a flight, train, bus or ferry takes in its window: a booking of a transport_types type, or an Other booking whose title or location reads as one (transport_match: a flight word or an airline code and number; airport_pair: two known airports with → or to), with those people as travelers (none: everyone); or a row of theirs between the two stops that names a flight with a time inside the window (flight_row_match: \"DL 4150 06:00\", \"6:00 flight\"). No ⚙ row, no too-tight report, and the people flying stop towing when the flight leaves (field test 5, B4). Both patterns are case-sensitive except their (?i:…) parts."
   },
   "bed": {
     "match": "\\bbed(time)?\\b",

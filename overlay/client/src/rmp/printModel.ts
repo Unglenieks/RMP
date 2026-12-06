@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -95,7 +95,7 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean; sortKey?: number; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[]; resId?: number; resEnd?: boolean; endUnknown?: boolean }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean; sortKey?: number; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[]; resId?: number; resEnd?: boolean; endUnknown?: boolean; /** the row's time is none of the clocks its text writes (rmpClockConflict) */ conflict?: string }
 
 /** The zone of a place (IANA), from its coordinates; null without them. */
 export function placeZone(p: Any | null | undefined): string | null {
@@ -246,6 +246,8 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const zones = rmpRowZones([...zoneRows, ...anchors], day.date).slice(0, zoneRows.length)
   // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
   rmpRowMixedZones(zoneRows, day.date).forEach((m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends
+  // A row timed with none of its written clocks says so on paper, as on screen and in the feed (P6 R1, Sol 2).
+  rmpRowClockConflicts(zoneRows, day.date).forEach((c, i) => { if (c) rows[i].conflict = c })
   rows.forEach((r, i) => { if (!r.booking) r.zone = zones[i] })
   // A booking orders by its own date (sortKey); everything else by the rally-day clock.
   const key = (r: Row) => (r.time == null ? -1e4 : r.sortKey != null && (!both || r.sortKey < 0) ? r.sortKey : both

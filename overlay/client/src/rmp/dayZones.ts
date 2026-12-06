@@ -1,7 +1,7 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import { rmpBookingKey, rmpDayDate } from './bookingClock'
@@ -73,8 +73,16 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
   const mixed = new Map<MergedItem, string[]>()
   const ms = rmpRowMixedZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })), civil)
   list.forEach((it, i) => { const m = it.data && Array.isArray(it.data.rmp_mixed) ? (it.data.rmp_mixed as string[]) : ms[i]; if (m.length > 1) mixed.set(it, m) })
-  return { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin }
+  // A row timed with none of the clocks its text writes (shared rmpClockConflict; the share page gets it from the server):
+  // every surface marks it and the calendar gives it no alarm time (P6 R1, Sol 2).
+  const conflict = new Map<MergedItem, string>()
+  const cs = rmpRowClockConflicts(zoneRows, civil)
+  list.forEach((it, i) => { const c = (it.data && typeof it.data.rmp_conflict === 'string' ? it.data.rmp_conflict : null) ?? cs[i]; if (c) conflict.set(it, c) })
+  return { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin, conflict }
 }
+
+/** The short tag a clock conflict shows beside a clock, on every surface. */
+export const RMP_CONFLICT_TAG = '⚠ time ≠ text'
 
 /** RMP: the zone tag beside each clock on screen (planner, phone timeline, share page), carried on the merged row
  *  (`rmpTag`), as on paper and in the calendar: on the night the clocks go back, which of the two 01:xx a clock means
@@ -82,7 +90,7 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
  *  between zones, each end's (Panel FT3 R9–R10, Sol, Opus; field test 5, B9). Pure: it sets fields on the rows it is
  *  given, which getMergedItems creates for each call. */
 export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: DisplayTimeOf, transportTimeZone: (r: MergedItem['data'], dayId: number) => string | null): MergedItem[] {
-  const { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin } = rmpDayContext(items, dayId, getDisplayTime)
+  const { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin, conflict } = rmpDayContext(items, dayId, getDisplayTime)
   const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const civilOf = (rm: number) => { const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
   const multiZone = !!civil && new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => zoneShort(z as string, civil))).size > 1
@@ -102,6 +110,7 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       if (!start && multiZone && z) start = zoneShort(z, civil)
       const mz = mixed.get(it)
       if (mz) start = [...new Set(mz.map(x => zoneShort(x, civil)))].join('/')
+      if (conflict.has(it)) { start = RMP_CONFLICT_TAG; end = '' }
       if (start || end) it.rmpTag = { start, end }
     } else {
       // A booking: each end in its written zone, else its endpoint's (transportTimeZone).

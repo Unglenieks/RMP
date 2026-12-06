@@ -400,7 +400,7 @@ export default function PrintPlanPage() {
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
                   <td className="rmp-time">{rmpTimeCell(r, d.date, bothTags, headZone).map((p, i) => (p.tz ? <span key={i} className="rmp-tz">{p.text}</span> : <span key={i}>{p.text}</span>))}</td>
-                  <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
+                  <td>{r.where}</td><td>{r.what}{r.conflict ? <span className="rmp-sub"> ⚠ Clock conflict: {r.conflict}. Fix the time or the text; the calendar carries no alarm time until they agree.</span> : null}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>
               {/* In the table's foot, so it prints with the day's last rows, never alone on a page (Panel FT3 R1, Astra). */}
@@ -427,7 +427,9 @@ export default function PrintPlanPage() {
             // appendix and the day page agree (P5 R3, Astra).
             // A booking on no day sheet (filed outside the plan's days) gets only what it writes, each end in its place: an
             // unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
-            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [] }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
+            // A booking on no day sheet (filed outside the plan's days, or a parking space: P6 R1, Opus N4) reads what it writes,
+            // else its own place's zone, each end in place: an unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
+            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], placeZone: placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : model.placeById.get(Number(r.place_id))) }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
             const bz: (string | undefined)[] = acc ? [] : [res.start, res.end]
             // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
             const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))

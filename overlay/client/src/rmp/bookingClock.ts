@@ -1,8 +1,10 @@
 // RMP: a booking carries its own date, so it doesn't need the rally-night guess. 01:30 on the plan day's own date (the
 // first day of the trip, which has no evening before it) is early that morning: no "+1", sorted first; 01:30 on the
 // next date is the end of the plan day: "+1", sorted last (Panel FT3 R5, Sol). A clock with no date keeps the rule.
-import { isAfterMidnight, rallyMinutes, rmpBookingEndUnknown, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesKnown, rmpIsFlightLike } from '@trek/shared'
+import { isAfterMidnight, rallyClock, rallyMinutes, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesAt, rmpBookingZonesKnown, rmpDayAnchors, rmpIsFlightLike, rmpOnDay, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
+import { placeZone } from './printModel'
+import { rmpTravelerIds } from './routeGroups'
 
 const dateOf = (raw: string | null | undefined) => /^(\d{4}-\d{2}-\d{2})/.exec(String(raw || ''))?.[1] ?? null
 // Days known outside the signed-in store: the signed-out share page tells us its days (Panel FT3 R6, Astra).
@@ -57,19 +59,45 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
 
 /** The zone tags beside a booking's two clocks on the booking cards (share Bookings tab, phone and desktop cards), by the
  *  rule every surface uses (shared rmpBookingZonesKnown with the booking's type): "06:00 ET → 06:25 CT" (P5 R1, Opus F3).
- *  An end the booking doesn't say: the server's answer on the share page (rmp_zone_start/end, its travelers' zone), else
- *  "zone?" on a booking written with an arrow, else nothing (P5 R5, Astra 3: a shuttle's arrival said "zone?" where the
- *  calendar used Central). */
-export function rmpBookingCardTags(r: { title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; rmp_zone_start?: string | null; rmp_zone_end?: string | null }): [string, string] {
+ *  An end the booking doesn't say: the same computed result every other surface shows, from the signed-in plan in the
+ *  store (rmpBookingZonesInPlan: the booking's day rows, the other bookings' ends and its own place) or, signed out, the
+ *  server's answer on the share page (rmp_zone_start/end). An end nobody can resolve (a flight's unknown arrival) reads
+ *  "?" as on the plan, print and feed, never "zone?" (P6 R1, Sol 1, Fable F1, Opus N3). */
+export function rmpBookingCardTags(r: { id?: number; day_id?: number | null; place_id?: number | null; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; rmp_zone_start?: string | null; rmp_zone_end?: string | null; travelers?: { user_id?: number; id?: number }[] }): [string, string] {
   if (r.type === 'hotel') return ['', '']
-  const known = rmpBookingZonesKnown(r.title, r.location, r.type)
   const sides = rmpBookingZoneSides(r.title, r.location, r.type)
-  const endUnknown = rmpBookingEndUnknown(r.title, r.location, r.type)
-  const zs = known[0] ?? r.rmp_zone_start ?? null, ze = endUnknown ? null : known[1] ?? r.rmp_zone_end ?? null
-  if (!zs && !ze) return sides ? ['zone?', 'zone?'] : ['', '']
-  const at = (z: string, iso?: string | null) => {
+  const z = rmpBookingZonesInPlan(r) ?? (() => { const k = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, who: [], startMin: null, endMin: null }, []); return { start: k.start ?? r.rmp_zone_start ?? null, end: k.endUnknown ? null : k.end ?? r.rmp_zone_end ?? null, endUnknown: k.endUnknown } })()
+  if (!z.start && !z.end) return sides ? ['?', '?'] : ['', '']
+  const at = (zone: string, iso?: string | null) => {
     const d = /^\d{4}-\d{2}-\d{2}/.test(String(iso || '')) ? String(iso).slice(0, 10) : new Date().toISOString().slice(0, 10)
-    try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || '' } catch { return '' }
+    try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || '' } catch { return '' }
   }
-  return [zs ? at(zs, r.reservation_time) : 'zone?', ze ? at(ze, r.reservation_end_time || r.reservation_time) : 'zone?']
+  return [z.start ? at(z.start, r.reservation_time) : '?', z.end ? at(z.end, r.reservation_end_time || r.reservation_time) : '?']
+}
+
+/** RMP: a booking's two clock zones from the signed-in plan in the store, by THE rule (shared rmpBookingZonesAt) with the
+ *  inputs the feed, print and share page give it: the booking's plan day's venue rows (their people and places), every
+ *  booking's known ends (rmpDayAnchors) and the booking's own linked place. Null when the store holds no plan (signed out)
+ *  or the booking is on no plan day. */
+export function rmpBookingZonesInPlan(r: { id?: number; day_id?: number | null; place_id?: number | null; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; travelers?: { user_id?: number; id?: number }[] }): RmpBookingZones | null {
+  const st = useTripStore.getState() as { days?: { id: number; date?: string | null }[]; assignments?: Record<string, Record<string, unknown>[]>; reservations?: Record<string, unknown>[]; places?: { id: number; lat?: number | null; lng?: number | null }[] }
+  const days = st.days || []
+  if (!days.length) return null
+  const iso = String(r.reservation_time || r.reservation_end_time || '')
+  const civil = dateOf(iso)
+  // The plan day: the one the booking is filed on, else its own date (00:00–03:59 is the night before's, when the plan has it).
+  const prev = civil ? (() => { const d = new Date(`${civil}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) })() : null
+  const day = days.find(d => r.day_id != null && d.id === r.day_id) ?? (civil && isAfterMidnight(iso) ? days.find(d => d.date === prev) : undefined) ?? days.find(d => d.date === civil)
+  if (!day?.date) return null
+  const rows: RmpZoneRow[] = (st.assignments?.[String(day.id)] || []).flatMap(a => {
+    const place = a.place as { lat?: number | null; lng?: number | null; place_time?: string | null } | undefined
+    const t = rallyClock((a.assignment_time as string | null) || place?.place_time)
+    if (t == null || place?.lat == null) return []
+    return [{ minutes: t, text: String(a.notes ?? ''), placeZone: placeZone(place), hasPlace: true, who: ((a.participants as { user_id: number }[] | undefined) || []).map(p => Number(p.user_id)) }]
+  })
+  const all = (st.reservations || []) as unknown as (RmpDayBooking & { travelers?: { user_id?: number; id?: number }[] })[]
+  const whoOf = (id: number) => rmpTravelerIds(all.find(x => Number(x.id) === id))
+  const own = r.place_id != null ? placeZone((st.places || []).find(p => Number(p.id) === Number(r.place_id))) : null
+  return rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: rmpTravelerIds(r), placeZone: own,
+    startMin: rmpOnDay(r.reservation_time, day.date), endMin: rmpOnDay(r.reservation_end_time, day.date) }, [...rows, ...rmpDayAnchors(all, day.date, whoOf)], day.date)
 }
