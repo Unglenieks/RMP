@@ -5,7 +5,7 @@
 import { rmpOccurrenceTag, rmpRowEndUtc, rmpRowStartUtc, rmpWallOffsets } from '@trek/shared'
 import { hhmm, isNextDay, zoneShort } from './printModel'
 
-type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null }
+type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null; nextDay?: boolean; endNextDay?: boolean }
 /** A piece of the time cell: plain text, or a zone tag (printed smaller). */
 export type CellPart = { text: string; tz?: boolean }
 
@@ -16,7 +16,7 @@ const nextDate = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTC
 /** The occurrence an untagged clock in the repeated hour resolves to in the row's zone, or ''. */
 function resolvedTag(r: CellRow, date: string): string {
   const hm = hhmm(r.time).replace(/^(\d\d)(\d\d)$/, '$1:$2')
-  return rmpOccurrenceTag(isNextDay(r.time) ? nextDate(date) : date, hm, r.zone, r.zoneText ?? r.what)
+  return rmpOccurrenceTag((r.nextDay ?? isNextDay(r.time)) ? nextDate(date) : date, hm, r.zone, r.zoneText ?? r.what)
 }
 
 const shortAt = (zone: string, ms: number) => {
@@ -27,8 +27,8 @@ const colon = (t: string | null | undefined) => hhmm(t).replace(/^(\d\d)(\d\d)$/
 /** The start and end abbreviations of a range when either clock is in the repeated hour, else null. */
 export function rmpRangeTags(r: CellRow, date: string): [string, string] | null {
   const zone = r.zone as string, text = r.zoneText ?? r.what
-  const sd = isNextDay(r.time) ? nextDate(date) : date, s = colon(r.time)
-  const ed = isNextDay(r.end) ? nextDate(date) : date, e = colon(r.end)
+  const sd = (r.nextDay ?? isNextDay(r.time)) ? nextDate(date) : date, s = colon(r.time)
+  const ed = (r.endNextDay ?? isNextDay(r.end)) ? nextDate(date) : date, e = colon(r.end)
   if (!/^\d\d:\d\d$/.test(s) || !/^\d\d:\d\d$/.test(e)) return null
   if (rmpWallOffsets(zone, sd, s).length < 2 && rmpWallOffsets(zone, ed, e).length < 2) return null
   const offs = rmpWallOffsets(zone, sd, s)
@@ -40,7 +40,7 @@ export function rmpRangeTags(r: CellRow, date: string): [string, string] | null 
 /** The time cell of a print row on a day (`fallBack`: the night the clocks go back, or a day naming both tags). */
 export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZone: string | null): CellPart[] {
   if (!r.time) return []
-  const parts: CellPart[] = [{ text: hhmm(r.time) + (isNextDay(r.time) ? ' +1' : '') }]
+  const parts: CellPart[] = [{ text: hhmm(r.time) + ((r.nextDay ?? isNextDay(r.time)) ? ' +1' : '') }]
   // A booking between zones (a flight MQT → MSP): each clock in its own zone, "0600 ET–0625 CT".
   if (r.end && r.zone && r.endZone && r.endZone !== r.zone) {
     return [...parts, { text: ` ${zoneShort(r.zone, date)}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${zoneShort(r.endZone, date)}`, tz: true }]

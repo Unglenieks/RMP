@@ -284,12 +284,12 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..f35f7ad 100644
+index 33d6b74..8edba2f 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,7 @@
 -import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpBookingZones, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowZones, zoneFromText } from '@trek/shared'
++import { chronoOrder, leadingClock, rallyMinutes, rmpDayHasBothTags, rmpInstantKey, rmpBookingZones, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowZones, zoneAtTime, zoneFromText } from '@trek/shared'
 +import { rmpBookingKey, rmpDayDate } from '../rmp/bookingClock' // RMP
 +import { placeZone, zoneShort } from '../rmp/printModel' // RMP
 +import { rmpRangeTags } from '../rmp/printClock' // RMP
@@ -305,7 +305,7 @@ index 33d6b74..f35f7ad 100644
  }
  
  /** Reads a booking's time on one day, as getDisplayTimeForDay does. */
-@@ -385,18 +390,93 @@ function applyChronoOrder(
+@@ -385,18 +390,96 @@ function applyChronoOrder(
   * day in order read the same key, or a day whose flights and stops were put in the order
   * they happen would read as out of order on every move.
   */
@@ -389,8 +389,11 @@ index 33d6b74..f35f7ad 100644
 +      if (start || end) it.rmpTag = { start, end }
 +    } else {
 +      // A booking: each end in its written zone, else its endpoint's (transportTimeZone).
++      // With neither, where the crew is at that time, as the feed reads it (zoneAtTime over the day's place rows; P5 R1,
++      // Astra: the PDX rental showed "10:30" untagged beside "10:30 PT").
 +      const r = it.data, written = rmpBookingZones(r?.title, r?.location)
-+      const zs = written[0] ?? transportTimeZone(r, dayId), ze = written[1] ?? written[0] ?? zs
++      const anchors = items.filter(x => x.type === 'place' && clockOf(x) != null).map(x => [rallyMinutes(clockOf(x)) as number, rowZone.get(x) ?? null] as [number, string | null])
++      const zs = written[0] ?? transportTimeZone(r, dayId) ?? zoneAtTime(rallyMinutes(clockOf(it)), anchors), ze = written[1] ?? written[0] ?? zs
 +      const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
 +      const tagAt = (iso: string, z: string | null): string => {
 +        const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
@@ -405,7 +408,7 @@ index 33d6b74..f35f7ad 100644
  }
  
  /**
-@@ -704,6 +784,17 @@ export function getMergedItems(opts: {
+@@ -704,6 +787,17 @@ export function getMergedItems(opts: {
    dayTransports: any[]
    dayId: number
    getDisplayTime?: (r: any, dayId: number) => string | null

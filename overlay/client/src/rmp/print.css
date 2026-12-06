@@ -51,6 +51,8 @@
 .rmp-print button.rmp-secondary { background:#e2e8f0; color:#0b1220; }
 .rmp-print button:disabled { opacity:0.45; cursor:default; }
 .rmp-print code { font-size:11px; background:#f2f5f9; padding:0 3px; border-radius:3px; }
+/* Dark screens: the syntax examples on the Fuel page keep their contrast (field test 5 F12; P5 R1, Astra). */
+@media screen { .dark .rmp-print code, html.dark .rmp-print code, [data-theme="dark"] .rmp-print code { background:#1e293b; color:#e2e8f0; } }
 @page { size: letter; margin: 0.45in; }
 @media print {
   .no-print { display:none !important; }

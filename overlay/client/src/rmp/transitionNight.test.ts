@@ -208,3 +208,36 @@ describe('end and booking tags on screen', () => {
     expect([tagOf(m, 'transport', 82), tagOf(m, 'transport', 82, true)]).toEqual(['EDT', 'EDT'])
   })
 })
+
+// P5 R1 (Astra): bookings on the printed day sheet by their filed day and own date; a rental prints its start and end.
+describe('bookings on the printed day sheets', () => {
+  const MQT = { lat: 46.35, lng: -87.4 }, PDX = { lat: 45.59, lng: -122.6 }
+  it('01:30 on the first plan day is that morning: listed first, no +1', () => {
+    const day = { id: 701, date: '2026-11-05', assignments: [{ id: 1, order_index: 0, notes: 'Shop', place: { id: 11, name: 'RRC shop', place_time: '16:30', ...MQT } }], notes_items: [] }
+    const early = { id: 21, type: 'other', day_id: 701, end_day_id: 701, title: 'Early call', location: 'Shop (Eastern)', reservation_time: '2026-11-05T01:30', reservation_end_time: '2026-11-05T01:45' }
+    const rows = dayRows(day, new Map(), () => '', [early])
+    expect(rows.map(r => r.what)).toEqual(['Early call', 'Shop'])
+    expect(rmpTimeCell(rows[0], day.date, false, 'America/Detroit').map(p => p.text).join('')).toBe('0130–0145')
+  })
+  it('a rental prints its start on its first day and its end on its last', () => {
+    const fri = { id: 702, date: '2026-11-06', assignments: [{ id: 2, order_index: 0, notes: 'Land', place: { id: 12, name: 'PDX', place_time: '10:05', ...PDX } }], notes_items: [] }
+    const sun = { id: 704, date: '2026-11-08', assignments: [{ id: 3, order_index: 0, notes: 'Bed', place: { id: 13, name: 'Hotel', place_time: '21:00', ...PDX } }], notes_items: [] }
+    const rental = { id: 22, type: 'other', day_id: 702, end_day_id: 704, title: 'Enterprise PDX', location: 'PDX garage', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-09T04:00' }
+    expect(dayRows(fri, new Map(), () => '', [rental]).map(r => r.what)).toEqual(['Land', 'Enterprise PDX · starts'])
+    const s = dayRows(sun, new Map(), () => '', [rental])
+    expect(s.map(r => r.what)).toEqual(['Bed', 'Enterprise PDX · ends'])
+    expect(rmpTimeCell(s[1], sun.date, false, 'America/Los_Angeles').map(p => p.text).join('')).toBe('0400 +1')
+  })
+  it('on screen, an untagged rental on a mixed-zone day takes the zone where the crew is', () => {
+    const D4 = 4107
+    useTripStore.setState({ days: [{ id: D4, date: '2026-11-06' }] } as never)
+    const BOI = { lat: 43.6, lng: -116.2 }
+    const assignments = [
+      { id: 91, order_index: 0, participants: [{ user_id: 11 }], place: { id: 191, name: 'Boise shop', place_time: '05:00', ...BOI } },
+      { id: 92, order_index: 1, participants: [{ user_id: 7 }], place: { id: 192, name: 'PDX', place_time: '10:05', ...PDX } },
+    ]
+    const rental = { id: 93, type: 'car', day_id: D4, end_day_id: D4, title: 'Enterprise PDX', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-06T11:00' }
+    const m = getMergedItems({ dayAssignments: assignments, dayNotes: [], dayTransports: [rental], dayId: D4 })
+    expect(tagOf(m, 'transport', 93)).toBe('PT')
+  })
+})

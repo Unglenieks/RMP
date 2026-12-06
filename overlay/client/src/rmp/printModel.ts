@@ -95,7 +95,7 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean; sortKey?: number; nextDay?: boolean; endNextDay?: boolean }
 
 /** The zone of a place (IANA), from its coordinates; null without them. */
 export function placeZone(p: Any | null | undefined): string | null {
@@ -140,24 +140,44 @@ export function nameResolver(members: Any[], assigned?: Set<number>): (list?: An
   }
 }
 
-/** A day's timed bookings (a flight entered as "Other", a ferry) as schedule rows, in their written zones: the tester
- *  found flights only on the bookings page (field test 5; Panel FT3 R10, Sol). Stays and multi-day bookings stay there. */
+/** A day's timed bookings (a flight entered as "Other", a rental) as schedule rows, in their written zones, on the day
+ *  the app files them (day_id / end_day_id) and in the order their own dates give (rmp/bookingClock: 01:30 on the first
+ *  plan day is that morning, no "+1"): the tester found flights only on the bookings page (field test 5; Panel FT3
+ *  R10, Sol; P5 R1, Astra). A booking spanning days prints its start on its first day and its end on its last. */
 export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string): Row[] {
   const next = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  // Minutes on the plan day by the clock's own date: the next date is after midnight (+1); the plan day's own date
+  // before 04:00 is early that morning.
+  const keyOf = (iso: string) => {
+    const date = iso.slice(0, 10), m = minutesOf(iso.slice(11, 16)) ?? 0
+    return date > String(day.date) ? { key: m + 1440, nextDay: true } : m < RMP_DAY_CUTOFF_MINUTES ? { key: m - 1440, nextDay: false } : { key: m, nextDay: false }
+  }
+  const filedOn = (dayId: unknown, iso: string) => (dayId != null ? Number(dayId) === Number(day.id)
+    : iso.slice(0, 10) === day.date ? (minutesOf(iso.slice(11, 16)) ?? 0) >= RMP_DAY_CUTOFF_MINUTES : iso.slice(0, 10) === next(String(day.date)) && (minutesOf(iso.slice(11, 16)) ?? 0) < RMP_DAY_CUTOFF_MINUTES)
   return reservations.flatMap((r): Row[] => {
     const st = String(r.reservation_time || ''), en = String(r.reservation_end_time || '')
     if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || !/T\d\d:\d\d/.test(st)) return []
-    const date = st.slice(0, 10), clock = st.slice(11, 16)
-    const onDay = date === day.date ? (minutesOf(clock) ?? 0) >= RMP_DAY_CUTOFF_MINUTES : date === next(String(day.date)) && (minutesOf(clock) ?? 0) < RMP_DAY_CUTOFF_MINUTES
-    if (!onDay) return []
-    const sameNight = en && (en.slice(0, 10) === date || (en.slice(0, 10) === next(date) && (minutesOf(en.slice(11, 16)) ?? 0) < RMP_DAY_CUTOFF_MINUTES))
     const zones = rmpBookingZones(r.title, r.location)
-    return [{
-      time: clock, end: sameNight ? en.slice(11, 16) : null, where: String(r.location || r.place_name || ''), what: String(r.title || ''),
-      who: names(r.travelers), whoIds: (r.travelers || []).map((p: Any) => p.user_id ?? p.id).filter((x: unknown) => x != null),
-      order: 2e6 + Number(r.id || 0), auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`,
-      zone: zones[0] ?? null, endZone: zones[1] ?? zones[0] ?? null, booking: true,
-    }]
+    const endDay = r.end_day_id ?? r.day_id
+    const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || Number(endDay) === Number(r.day_id ?? endDay)
+    const base = {
+      where: String(r.location || r.place_name || ''), who: names(r.travelers),
+      whoIds: (r.travelers || []).map((p: Any) => p.user_id ?? p.id).filter((x: unknown) => x != null),
+      auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`, booking: true,
+    }
+    const out: Row[] = []
+    if (filedOn(r.day_id, st)) {
+      const k = keyOf(st)
+      out.push({ ...base, time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: String(r.title || '') + (oneDay ? '' : ' · starts'),
+        order: 2e6 + Number(r.id || 0), zone: zones[0] ?? null, endZone: oneDay ? (zones[1] ?? zones[0] ?? null) : null, sortKey: k.key, nextDay: k.nextDay,
+        endNextDay: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(0, 10) > String(day.date) : undefined })
+    }
+    if (!oneDay && filedOn(endDay, en)) {
+      const k = keyOf(en)
+      out.push({ ...base, time: en.slice(11, 16), end: null, what: `${r.title || ''} · ends`, order: 2e6 + Number(r.id || 0) + 0.5,
+        zone: zones[1] ?? zones[0] ?? null, endZone: null, sortKey: k.key, nextDay: k.nextDay })
+    }
+    return out
   })
 }
 
@@ -199,8 +219,9 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
   const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds })))
   rows.forEach((r, i) => { r.zone = r.booking && r.zone ? r.zone : zones[i]; if (r.booking && !r.endZone) r.endZone = r.zone })
-  const key = (r: Row) => (r.time == null ? -1 : both
-    ? rmpInstantKey(rallyKey(r.time), r.zoneText ?? r.what, r.zone ?? dayZone, day.date)
+  // A booking orders by its own date (sortKey); everything else by the rally-day clock.
+  const key = (r: Row) => (r.time == null ? -1e4 : r.sortKey != null && (!both || r.sortKey < 0) ? r.sortKey : both
+    ? rmpInstantKey(r.sortKey ?? rallyKey(r.time), r.zoneText ?? r.what, r.zone ?? dayZone, day.date)
     : rallyKey(r.time))
   return rows.sort((x, y) => key(x) - key(y) || x.order - y.order)
 }
