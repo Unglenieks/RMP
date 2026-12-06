@@ -159,7 +159,7 @@ export function RmpStageTrack({ place, onUpdatePlace, canEdit = true, className 
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">Stage track</span>
         <span className="text-content-faint">
-          {has ? `attached · ${km.toFixed(1)} km (${(km / 1.609344).toFixed(1)} mi) · drawn on the map; the day's route still runs to this venue` : 'none: the map joins the venues by road'}
+          {has ? `attached · ${km.toFixed(1)} km (${(km / 1.609344).toFixed(1)} mi) · drawn on the map. Drives to and from this stage are estimates via the venue pin; put the pin at the start, and add the finish as its own venue for the drive out` : 'none: the map joins the venues by road'}
         </span>
         <span className="ms-auto flex gap-2">
           <button type="button" className="underline" onClick={() => input.current?.click()}>{has ? 'Replace' : 'Attach GPX/KML/KMZ'}</button>

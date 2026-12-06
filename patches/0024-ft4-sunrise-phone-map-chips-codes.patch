@@ -1,3 +1,66 @@
+diff --git a/client/src/components/Map/dayRoutePlan.ts b/client/src/components/Map/dayRoutePlan.ts
+index 967b8f7..2aae753 100644
+--- a/client/src/components/Map/dayRoutePlan.ts
++++ b/client/src/components/Map/dayRoutePlan.ts
+@@ -88,7 +88,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+   const projected = projectedById(da, input.toursEnabled ?? false, input.places, input.tourStageStops)
+ 
+   type Entry =
+-    | { kind: 'place'; id: number; lat: number; lng: number; pos: number; time: string | null; mode: string | null; incoming: string | null }
++    | { kind: 'place'; id: number; lat: number; lng: number; pos: number; time: string | null; mode: string | null; incoming: string | null; who?: number[] }
+     | { kind: 'tour'; start: { lat: number; lng: number } | null; end: { lat: number; lng: number } | null; pos: number; time: string | null; mode: string | null; incoming: string | null }
+     | { kind: 'transport'; from: { lat: number; lng: number } | null; to: { lat: number; lng: number } | null; pos: number; carrier: boolean }
+   const entries: Entry[] = merged.flatMap((item): Entry[] => {
+@@ -108,6 +108,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+         mode: (a as { leg_transport_mode?: string | null }).leg_transport_mode ?? null,
+         // Boundary-leg mode (#1281 follow-up): mode of the leg arriving at this place.
+         incoming: (a as { incoming_leg_transport_mode?: string | null }).incoming_leg_transport_mode ?? null,
++        who: ((a as { participants?: { user_id: number }[] }).participants || []).map(p => p.user_id), // RMP
+       }]
+     }
+     if (item.type !== 'transport') return []
+@@ -130,7 +131,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+     currentRun = []
+     runHasPlace = false
+   }
+-  for (const entry of entries) {
++  // RMP: a day with groups that share nobody (the crew flying from Marquette, the client towing from Boise) draws one
++  // line per group; rows for nobody in particular join every group (field test 5, B8; Panel FT3 R10, Astra).
++  for (const group of rmpRouteGroups(entries)) {
++  for (const entry of group) {
+     if (entry.kind === 'tour') {
+       if (entry.start) {
+         const prev = currentRun[currentRun.length - 1]
+@@ -158,6 +162,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+     }
+   }
+   closeRun()
++  }
+ 
+   // Bookend the route with the day's accommodation, so the drawn line matches the
+   // sidebar's hotel legs.
+@@ -236,3 +241,21 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+ 
+   return runsWithHotel
+ }
++
++/** RMP: a day's route entries, one list per person's own path when two neighbouring place rows share nobody (the crew
++ *  flying from Marquette, the client towing from Boise): each person's rows plus the rows for nobody in particular and
++ *  the bookings, the same list once. Any other day is one list, as before. */
++export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entries: E[]): E[][] {
++  const places = entries.filter(e => e.kind === 'place')
++  const split = places.some((e, i) => i > 0 && (e.who || []).length > 0 && (places[i - 1].who || []).length > 0
++    && !(e.who || []).some(u => (places[i - 1].who || []).includes(u)))
++  if (!split) return [entries]
++  const people = [...new Set(places.flatMap(e => e.who || []))]
++  const seen = new Map<string, E[]>()
++  for (const u of people) {
++    const list = entries.filter(e => !(e.who || []).length || (e.who || []).includes(u))
++    const key = list.map(e => entries.indexOf(e)).join(',')
++    if (!seen.has(key)) seen.set(key, list)
++  }
++  return [...seen.values()]
++}
 diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
 index 87e0811..4164b94 100644
 --- a/client/src/components/Planner/ReservationModal.tsx
@@ -198,7 +261,7 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..cc52190 100644
+index 33d6b74..660eae0 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,7 @@
@@ -210,7 +273,7 @@ index 33d6b74..cc52190 100644
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
-@@ -396,7 +399,52 @@ export function chronoKeyOf(
+@@ -396,7 +399,53 @@ export function chronoKeyOf(
      return parseTimeToMinutes(getDisplayTime(it.data, dayId))
    }
    const zoned = zonedClockSlots([...items], dayId, getDisplayTime, clockOf)
@@ -233,7 +296,8 @@ index 33d6b74..cc52190 100644
 +      const raw = it.data?.rmp_people; try { const v = Array.isArray(raw) ? raw : typeof raw === 'string' && raw ? JSON.parse(raw) : []; return Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : [] } catch { return [] }
 +    })()
 +    const zs = rmpRowZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })))
-+    list.forEach((it, i) => rowZone.set(it, zs[i]))
++    // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
++    list.forEach((it, i) => rowZone.set(it, it.data && 'rmp_zone' in it.data ? (it.data.rmp_zone as string | null) : zs[i]))
 +  }
 +  // The occurrence each row's clock means, shown beside it on screen (rmp/occurrence; Panel FT3 R9, Sol).
 +  const civil = rmpDayDate(dayId)

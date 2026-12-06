@@ -398,6 +398,28 @@ def explicit_offsets(text: str | None) -> list[int]:
     return [_ABBR[a or b] * 60 for a, b in found]
 
 
+def clock_tags(text: str | None) -> list[tuple[int, int]]:
+    """The abbreviations written right after a clock, as (minutes, offset): "00:50 to 01:10 (CST)" is [(70, -360)]; such a
+    tag belongs to that clock only (rmpClockTags in the app; Panel FT3 R10, Astra)."""
+    return [(int(h) * 60 + int(m), _ABBR[a] * 60) for h, m, a in
+            re.findall(r'\b(\d{1,2}):(\d{2})\s*\(?(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\b\)?', str(text or ''))]
+
+
+def written_offset_for(text: str | None, clock_min: int, which: str) -> int | None:
+    """The offset a row writes for one of its clocks (rmpWrittenOffsetFor): the tag after that clock; else, with no tag
+    after any clock, the first (start) or the last of two (end) written tags; else None."""
+    tagged = clock_tags(text)
+    own = [o for c, o in tagged if c == clock_min % 1440]
+    if own:
+        return own[0]
+    if tagged:
+        return None
+    offs = explicit_offsets(text)
+    if which == 'start':
+        return offs[0] if offs else None
+    return offs[-1] if len(offs) > 1 else None
+
+
 def fixed_zone(offset_min: int) -> str:
     """An IANA fixed-offset zone for an offset ("Etc/GMT+6" is UTC-6)."""
     h = -offset_min // 60
@@ -1096,9 +1118,9 @@ def cmd_fill(api: Api, args) -> None:
         meanings of a repeated clock, else the first occurrence (as calendars read it) (Panel FT3 R8, Sol)."""
         cands = {zone_offset(zone, date, t - 180), zone_offset(zone, date, t + 180), zone_offset(zone, date, t)}
         valid = [o for o in cands if utc_offset_at(zone, date, t - o) == o]
-        offs = explicit_offsets(r.get('text') or r.get('notes'))
+        w = written_offset_for(r.get('text') or r.get('notes'), t, 'start')
         if len(valid) > 1:
-            return offs[0] if offs and offs[0] in valid else max(valid)
+            return w if w is not None and w in valid else max(valid)
         return valid[0] if valid else zone_offset(zone, date, t)
 
     def end_utc(x, date):
@@ -1109,8 +1131,7 @@ def cmd_fill(api: Api, args) -> None:
         if x.get('end') is None or not zx:
             return None
         s = rally(x['t']) - row_offset(x, zx, date, rally(x['t']))
-        offs = explicit_offsets(x.get('text') or x.get('notes'))
-        written = offs[-1] if len(offs) > 1 else None
+        written = written_offset_for(x.get('text') or x.get('notes'), rally(x['end']), 'end')
         for e in (rally(x['end']), rally(x['end']) + 1440):
             cands = {zone_offset(zx, date, e - 180), zone_offset(zx, date, e + 180), zone_offset(zx, date, e)}
             valid = sorted((o for o in cands if utc_offset_at(zx, date, e - o) == o and (written is None or o == written)), reverse=True)

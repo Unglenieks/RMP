@@ -437,16 +437,18 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..fdfc2be 100644
+index df8b115..a9d3795 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,7 @@
  import { ADDON_IDS } from '../../addons';
-+import { rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
++import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from '../../rmp/people'; // RMP
++import { resolveTimeZone } from '../common/timezoneService'; // RMP
++import { rallyClock, rmpRowZones } from '@trek/shared'; // RMP
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
-@@ -230,6 +231,16 @@ export class ShareService {
+@@ -230,6 +233,16 @@ export class ShareService {
    ) {}
  
    /** SH-AP1 — the same `TripsRepository.findAccessible` every other access-primitive call in this plan reuses. */
@@ -463,7 +465,7 @@ index df8b115..fdfc2be 100644
    async verifyTripAccess(tripId: string, userId: number): Promise<Trip | undefined> {
      return await this.trips.findAccessible(tripId, userId);
    }
-@@ -389,6 +400,14 @@ export class ShareService {
+@@ -389,6 +402,14 @@ export class ShareService {
          const placeIds = [...new Set(allAssignments.map((a) => a.place_id))];
          const tagsByPlace = await this.queryHelpers.loadTagsByPlaceIds(placeIds, { compact: true });
  
@@ -478,7 +480,7 @@ index df8b115..fdfc2be 100644
          const byDay: Record<number, any[]> = {};
          for (const a of allAssignments) {
            if (!byDay[a.day_id]) byDay[a.day_id] = [];
-@@ -405,6 +424,7 @@ export class ShareService {
+@@ -405,6 +426,7 @@ export class ShareService {
              place: {
                id: a.place_id,
                name: a.place_name,
@@ -486,7 +488,7 @@ index df8b115..fdfc2be 100644
                description: a.place_description,
                lat: a.lat,
                lng: a.lng,
-@@ -437,9 +457,12 @@ export class ShareService {
+@@ -437,11 +459,38 @@ export class ShareService {
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
@@ -499,8 +501,34 @@ index df8b115..fdfc2be 100644
 +          notesByDay[n.day_id].push(rmpPeople ? { ...pub, rmp_people: rmpNoteNames(n.rmp_people, rmpPeople) } : pub);
          }
          dayNotes = notesByDay;
++
++        // RMP: each row's zone, worked out here by the rule the calendar feed and printout use (rmpRowZones: a
++        // place-less row is where its own people are). Only the zone goes out, brief or not: the page can't work it out
++        // from names, or with the people hidden (Panel FT3 R10, Astra: the Marquette wake-up read Mountain time).
++        try {
++          const ids = allAssignments.map((a) => Number(a.id));
++          const who = new Map<number, number[]>();
++          if (ids.length) {
++            const rows = (await (this.dayNotes.getEntityManager().getConnection() as unknown as { execute: (q: string, p: unknown[], m: 'all') => Promise<unknown> })
++              .execute(`select assignment_id, user_id from assignment_participants where assignment_id in (${ids.map(() => '?').join(',')})`, ids, 'all')) as { assignment_id: number; user_id: number }[];
++            for (const r of rows) who.set(Number(r.assignment_id), [...(who.get(Number(r.assignment_id)) ?? []), Number(r.user_id)]);
++          }
++          const clock = (s: unknown): number | null => { const m = /^(\d{1,2}):(\d{2})/.exec(typeof s === 'string' ? s.trim() : ''); return m ? rallyClock(`${m[1].padStart(2, '0')}:${m[2]}`) : null; };
++          const rawNotes = new Map(allNotes.map((n) => [Number(n.id), n] as const));
++          for (const dayId of dayIds) {
++            const as = byDay[dayId] ?? [], ns = (notesByDay[dayId] ?? []) as any[];
++            const zs = rmpRowZones([
++              ...as.map((a) => ({ minutes: clock(a.place.place_time), text: String(a.notes ?? ''), placeZone: resolveTimeZone(a.place.lat, a.place.lng), hasPlace: true, who: who.get(Number(a.id)) ?? [] })),
++              ...ns.map((n) => ({ minutes: clock(n.time), text: `${n.text ?? ''} ${n.time ?? ''}`, placeZone: null, hasPlace: false, who: rmpNoteIds((rawNotes.get(Number(n.id)) as { rmp_people?: string | null } | undefined)?.rmp_people) })),
++            ]);
++            as.forEach((a, i) => { a.rmp_zone = zs[i]; });
++            ns.forEach((n, i) => { n.rmp_zone = zs[as.length + i]; });
++          }
++        } catch { /* the zone is an addition */ }
        }
-@@ -500,7 +523,15 @@ export class ShareService {
+ 
+       // Named columns, not p.*: the pool used to travel whole, which put the
+@@ -500,7 +549,15 @@ export class ShareService {
            const n = rmpPublicName(tr.username);
            if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
          }
@@ -517,7 +545,7 @@ index df8b115..fdfc2be 100644
        }
      }
  
-@@ -574,7 +605,7 @@ export class ShareService {
+@@ -574,7 +631,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).

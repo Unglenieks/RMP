@@ -107,6 +107,9 @@ describe('printed time cells on the fall-back night', () => {
     expect(cell('01:30', '02:15')).toBe('0130 +1 CDT–0215 CST')
     expect(cell('00:45', '01:20')).toBe('0045 +1 CDT–0120 CDT')
     expect(cell('22:00', '23:00')).toBe('2200–2300')
+    // A single tag after the end clock (Astra R10).
+    const one = rmpTimeCell({ time: '00:50', end: '01:10', zone: 'America/Chicago', what: 'Radio watch 00:50 to 01:10 (CST)' }, '2026-10-31', true, 'America/Chicago')
+    expect(one.map(p => p.text).join('')).toBe('0050 +1 CDT–0110 CST')
   })
   it('an ordinary day prints no occurrence', () => {
     const r = { time: '01:30', zone: 'America/Chicago', what: 'Radio check' }
@@ -162,5 +165,18 @@ describe('zone tags on a day spanning zones', () => {
     expect([rmpOcc('a', 61), rmpOcc('a', 62), rmpOcc('n', 63)]).toEqual([' ET', ' MT', ' ET'])
     getMergedItems({ dayAssignments: [assignments[0]], dayNotes: notes, dayTransports: [], dayId: D2 })
     expect([rmpOcc('a', 61), rmpOcc('n', 63)]).toEqual(['', ''])
+  })
+  it('on the share page, the zone from the server wins: no people are sent with the brief off (Astra R10)', async () => {
+    const { rmpOcc } = await import('./occurrence')
+    const D3 = 4106
+    useTripStore.setState({ days: [{ id: D3, date: '2026-11-05' }] } as never)
+    const MQT = { lat: 46.35, lng: -87.4 }, BOI = { lat: 43.6, lng: -116.2 }
+    const assignments = [
+      { id: 71, order_index: 0, rmp_zone: 'America/Detroit', place: { id: 171, name: 'RRC shop', place_time: '16:30', ...MQT } },
+      { id: 72, order_index: 1, rmp_zone: 'America/Boise', place: { id: 172, name: 'Client shop', place_time: '17:30', ...BOI } },
+    ]
+    const notes = [{ id: 73, sort_order: 0, time: '03:50', text: 'Wake up', rmp_zone: 'America/Detroit' }]
+    getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D3 })
+    expect([rmpOcc('a', 71), rmpOcc('a', 72), rmpOcc('n', 73)]).toEqual([' ET', ' MT', ' ET'])
   })
 })

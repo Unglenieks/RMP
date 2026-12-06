@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { zonesFromText, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -44,6 +44,19 @@ assert.deepEqual(zonesFromText('Marquette Sawyer (MQT, Eastern) → Minneapolis�
 assert.deepEqual(zonesFromText('MSP (Central) → Portland (PDX, Pacific)'), [CT, 'America/Los_Angeles'])
 assert.deepEqual(zonesFromText('Lunch at Central Park (east gate)'), [])
 assert.deepEqual(zonesFromText('Meet at the Eastern Market'), [])
+
+// Astra R10: a tag written after a clock belongs to that clock. "00:50 to 01:10 (CST)" ends at the second 01:10 (07:10Z);
+// the untagged 00:50 start is not CST. A tag after no clock keeps its old meaning (start; the last of two for the end).
+assert.deepEqual(rmpClockTags('Radio watch 00:50 to 01:10 (CST)'), [{ clock: '01:10', off: -360 }])
+assert.equal(rmpWrittenOffsetFor('Radio watch 00:50 to 01:10 (CST)', '00:50', 'start'), null)
+assert.equal(rmpWrittenOffsetFor('Radio watch 00:50 to 01:10 (CST)', '01:10', 'end'), -360)
+assert.equal(rmpWrittenOffsetFor('Release (CST)', '01:10', 'start'), -360)
+assert.equal(rmpWrittenOffsetFor('Watch (CDT) until (CST)', '01:15', 'end'), -360)
+{
+  const s = rmpRowStartUtc('2026-11-01', '00:50', CT, 'Radio watch 00:50 to 01:10 (CST)') ?? Date.parse('2026-11-01T05:50:00Z')
+  assert.equal(new Date(rmpRowEndUtc(s, '01:10', CT, '2026-11-01', 'Radio watch 00:50 to 01:10 (CST)')).toISOString(), '2026-11-01T07:10:00.000Z')
+  assert.equal(rmpRowStartUtc('2026-11-01', '01:30', CT, 'Watch 01:30 to 01:10 (CST)'), Date.parse('2026-11-01T06:30:00Z'), 'the end tag is not the start\'s')
+}
 
 // A row that writes its daylight/standard abbreviation is an exact instant (the second 01:30 on fall-back night).
 assert.equal(rmpExplicitOffset('Leave for Shop 01:30 (CST)'), -360)
@@ -98,7 +111,7 @@ assert.doesNotMatch(print, /zoneAtTime\(/, 'printModel has no zone rule of its o
 const dir = new URL('../patches/', import.meta.url)
 const feed = readdirSync(dir).filter(f => f.endsWith('.patch')).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n')
 assert.match(feed, /^\+.*rmpRowZones\(zoneRows\)/m, 'the calendar feed uses rmpRowZones')
-assert.match(feed, /^\+.*rmpExplicitOffsets\(text\)/m, 'the calendar feed exports a written offset as UTC')
+assert.match(feed, /^\+.*rmpWrittenOffsetFor\(text, /m, 'the calendar feed exports a written offset as UTC, per clock')
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
 assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
 console.log('zones: all checks passed')

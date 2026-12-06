@@ -994,5 +994,17 @@ check('F13: shift lists rows whose text names a time or the first car, and chang
       json.loads(_o.strip().splitlines()[-1])['check_text'] == 2 and "(first car)" in _o and "due 10:30" in _o and 'transit 25.40' not in _o.split('CHECK TEXT')[-1]
       and not getattr(api, 'puts', None), _o)
 
+# Astra R10: "Radio watch 00:50 to 01:10 (CST)" ends at the second 01:10 (07:10Z); a pickup at 01:30 (CST) is 07:30Z, so a
+# 40-minute drive has 20 minutes and is reported.
+_x = stop('00:50', lodge, 'Radio watch 00:50 to 01:10 (CST)', who=(2,)); _x['assignment_end_time'] = '01:10'
+_y = stop('01:30', shop, 'Pickup 01:30 (CST)', who=(2,))
+_ics = (f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261101T005000\r\nEND:VEVENT\r\n"
+        f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART:20261101T073000Z\r\nX-RMP-TZID:America/Chicago\r\nEND:VEVENT\r\n")
+b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [], '_ics': _ics,
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-10-31', 'notes_items': [], 'assignments': [_x, _y]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-01', 'notes_items': [], 'assignments': []}]}
+api, res = run(b, {('Lodge', 'Shop'): (2400, 30000)})
+check('a single end tag: 01:10 (CST) to 01:30 (CST) leaves 20 min for a 40 min drive', any('(end)' in t_ and 'leaves 20' in t_ for t_ in res.get('too_tight', [])), res.get('too_tight'))
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

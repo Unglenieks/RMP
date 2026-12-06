@@ -176,7 +176,7 @@ export function rmpInstantKey(rallyMin: number, text: string | null | undefined,
   const hhmm = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const offs = rmpWallOffsets(zone, date, hhmm)
   if (!offs.length) return rallyMin
-  const w = rmpExplicitOffsets(text)[0]
+  const w = rmpWrittenOffsetFor(text, hhmm, 'start')
   const off = w != null && offs.includes(w) ? w : Math.max(...offs)
   return rallyMin - off
 }
@@ -191,10 +191,29 @@ export function rmpIsFallBackNight(zone: string | null | undefined, dayDate: str
 /** The instant (ms) a row starts at on the fall-back night, or null for an ordinary TZID start: its written
  *  abbreviation where that names one of the two meanings, else the first occurrence of an ambiguous clock (as
  *  calendars read it). The calendar feed exports such rows in UTC (Panel FT3 R5–R8). */
+/** The abbreviations a row writes right after a clock ("00:50 to 01:10 (CST)": [{ clock: '01:10', off: -360 }]); such a tag
+ *  belongs to that clock only (Panel FT3 R10, Astra: a single end tag was read as the start's). */
+export function rmpClockTags(text: string | null | undefined): { clock: string; off: number }[] {
+  const hours: Record<string, number> = { EST: -5, EDT: -4, CST: -6, CDT: -5, MST: -7, MDT: -6, PST: -8, PDT: -7, AKST: -9, AKDT: -8 }
+  return [...String(text || '').matchAll(/\b(\d{1,2}):(\d{2})\s*\(?(EST|EDT|CST|CDT|MST|MDT|PST|PDT|AKST|AKDT)\b\)?/g)]
+    .map(m => ({ clock: `${m[1].padStart(2, '0')}:${m[2]}`, off: hours[m[3]] * 60 }))
+}
+
+/** The offset a row writes for one of its clocks: the tag after that clock; else, when no tag sits after any clock,
+ *  the row's first (start) or last of two (end) written tags, as before; else none. */
+export function rmpWrittenOffsetFor(text: string | null | undefined, hhmm: string, which: 'start' | 'end'): number | null {
+  const tagged = rmpClockTags(text)
+  const own = tagged.find(c => c.clock === hhmm)
+  if (own) return own.off
+  if (tagged.length) return null
+  const offs = rmpExplicitOffsets(text)
+  return which === 'start' ? (offs[0] ?? null) : (offs.length > 1 ? offs[offs.length - 1] : null)
+}
+
 export function rmpRowStartUtc(date: string, hhmm: string, zone: string | null | undefined, text: string | null | undefined): number | null {
   if (!zone) return null
-  const offs = rmpExplicitOffsets(text)
-  let off = offs.length ? rmpWrittenOffsetToUse(offs[0], zone, date, hhmm) : null
+  const w = rmpWrittenOffsetFor(text, hhmm, 'start')
+  let off = w != null ? rmpWrittenOffsetToUse(w, zone, date, hhmm) : null
   if (off == null) {
     const all = rmpWallOffsets(zone, date, hhmm)
     if (all.length > 1) off = Math.max(...all)
@@ -205,12 +224,11 @@ export function rmpRowStartUtc(date: string, hhmm: string, zone: string | null |
 }
 
 /** The end instant of a row that starts at an instant: its own clock's first instant after the start (on its date
- *  or the next), with the end's written abbreviation when the row writes two; else 15 real minutes. */
+ *  or the next), with the abbreviation written after the end clock, or the last of two; else 15 real minutes. */
 export function rmpRowEndUtc(startMs: number, endClock: string | null | undefined, zone: string | null | undefined, date: string, text: string | null | undefined): number {
   if (!endClock || !zone) return startMs + 15 * 60000
   const hhmm = endClock.slice(0, 5)
-  const offs = rmpExplicitOffsets(text)
-  const written = offs.length > 1 ? offs[offs.length - 1] : null
+  const written = rmpWrittenOffsetFor(text, hhmm, 'end')
   const [h, mi] = hhmm.split(':').map(Number)
   const next = new Date(`${date}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + 1)
   for (const d of [date, next.toISOString().slice(0, 10)]) {

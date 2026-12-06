@@ -22,3 +22,24 @@ describe('RMP stage tracks on the day route', () => {
     expect(runs[0].map(p => [p.lat, p.lng])).toEqual(list.map(x => [x.place!.lat, x.place!.lng]))
   })
 })
+
+// Field test 5 (B8) / Panel FT3 R10 (Astra): the crew fly from Marquette while the client tows from Boise. Each group's
+// rows make their own line; the evening hotel row for everyone ends both. Not one line from Marquette to Boise.
+describe('RMP one line per group', () => {
+  const P = (id: number, lat: number, lng: number) => ({ id, name: `P${id}`, lat, lng, route_geometry: null })
+  const ps = [P(11, 46.35, -87.40) /* MQT */, P(12, 43.60, -116.20) /* Boise */, P(13, 44.78, -117.83) /* Baker City */,
+    P(14, 45.59, -122.60) /* PDX */, P(15, 45.75, -122.88) /* Scappoose */, P(16, 45.86, -122.82) /* hotel */]
+  const row = (id: number, placeId: number, who: number[]) => ({ id, day_id: 2, order_index: id, place: ps.find(p => p.id === placeId), place_id: placeId, participants: who.map(user_id => ({ user_id })) })
+  const fly = [7, 9], tow = [11, 12]
+  const runsOf = (list: unknown[]) => buildDayRouteRuns(2, { days: [{ id: 2, day_number: 2, date: '2026-11-06' }], assignments: { '2': list }, reservations: [],
+    accommodations: [], optimizeFromAccommodation: false, toursEnabled: false, places: ps } as never)
+  it('draws the flyers and the tow crew apart, both ending at the hotel', () => {
+    const runs = runsOf([row(1, 11, fly), row(2, 12, tow), row(3, 13, tow), row(4, 14, fly), row(5, 15, fly), row(6, 16, [...fly, ...tow])])
+    const ids = runs.map(r => r.map(p => ps.find(x => x.lat === p.lat)!.id))
+    expect(ids).toEqual([[11, 14, 15, 16], [12, 13, 16]])
+  })
+  it('keeps one line on a day where neighbouring rows share someone', () => {
+    const runs = runsOf([row(1, 14, fly), row(2, 15, [7]), row(3, 16, [...fly, ...tow])])
+    expect(runs.length).toBe(1)
+  })
+})

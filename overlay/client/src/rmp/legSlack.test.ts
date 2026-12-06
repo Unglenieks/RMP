@@ -85,3 +85,12 @@ describe('RMP leg slack from a service that ends in the repeated hour (Sol R9)',
     expect(slack.get(52)).toBe(30)
   })
 })
+
+describe('RMP leg slack with a single end tag (Astra R10)', () => {
+  const chi = { id: 33, lat: 41.88, lng: -87.63 }
+  it('00:50 to 01:10 (CST), then 01:30 (CST): 20 minutes', () => {
+    const watch = { ...a(60, '00:50', chi, 0), assignment_end_time: '01:10', notes: 'Radio watch 00:50 to 01:10 (CST)' }
+    const slack = rmpLegSlack([{ id: 18, date: '2026-10-31' }], { '18': [watch, { ...a(61, '01:30', chi, 1), notes: 'Pickup 01:30 (CST)' }] })
+    expect(slack.get(60)).toBe(20)
+  })
+})
