@@ -151,7 +151,7 @@ const travelerIds = (r: Any): number[] => (r.travelers || []).map((p: Any) => p.
  *  written for that end, else its travelers' at that clock over `dayRows` (the day's venue rows and the other bookings'
  *  known ends; P5 R5, Opus R5-1: the day sheet read "(ET)" off the arrival for a Minneapolis departure). Without
  *  `dayRows` only what the booking writes. */
-export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string, dayRows: readonly RmpZoneRow[] = []): Row[] {
+export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string, dayRows: readonly RmpZoneRow[] = [], placeById: Map<number, Any> = new Map()): Row[] {
   const next = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
   // Minutes on the plan day by the clock's own date: the next date is after midnight (+1); the plan day's own date
   // before 04:00 is early that morning.
@@ -171,8 +171,9 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || Number(endDay) === Number(r.day_id ?? endDay)
     const startHere = /T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)
     const endHere = (!oneDay || !/T\d\d:\d\d/.test(st)) && /T\d\d:\d\d/.test(en) && filedOn(endDay, en)
-    // The booking's own place's zone, when the API gives its coordinates.
-    const own = placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : r.place)
+    // The booking's own linked place's zone: the plan's venue by place_id (the reservations payload carries no coordinates;
+    // P6 R2, Fable F1), else coordinates when an API gives them.
+    const own = placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : (r.place ?? (r.place_id != null ? placeById.get(Number(r.place_id)) : undefined)))
     const zz = rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: whoIds, placeZone: own,
       startMin: startHere ? rmpOnDay(st, day.date) : null, endMin: endHere || (startHere && oneDay) ? rmpOnDay(en, day.date) : null }, dayRows, day.date)
     const base = {
@@ -220,7 +221,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
     ...rmpDayAnchors(bookings as RmpDayBooking[], day.date, id => whoOf.get(id) ?? []),
   ]
   const rows: Row[] = [
-    ...bookingRows(day, bookings, names, bookingDayRows),
+    ...bookingRows(day, bookings, names, bookingDayRows, placeById),
     ...placeRows,
     ...(day.notes_items || []).map((n: Any): Row => {
       // The note's people (rmp_people, Panel FT2 F5); an older note's "[Tow crew]" tag until check --fix converts it.

@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index 88446ef..cc9efda 100644
+index 88446ef..20d8074 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -1,4 +1,6 @@
@@ -14,7 +14,7 @@ index 88446ef..cc9efda 100644
  import { Injectable } from '@nestjs/common';
  import { rmpBookingTypeLabel } from '@trek/shared';
 -import { isAfterMidnight, isTransportReservationType, rallyClock, zoneAtTime, zoneFromText, zonesFromText, type TripCalendarQuery } from '@trek/shared';
-+import { isAfterMidnight, isTransportReservationType, rallyClock, rmpBookingZones, rmpRowClockConflicts, rmpRowEndUtc, rmpRowMixedZones, rmpRowStartUtc, rmpRowZones, rmpBookingEndUnknown, rmpBookingEndWritten, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, zoneAtTime, zoneFromText, zonesFromText, type RmpBookingZones, type TripCalendarQuery } from '@trek/shared';
++import { isAfterMidnight, isTransportReservationType, rallyClock, rmpBookingZones, rmpRowClockConflicts, rmpRowEndUtc, rmpRowMixedZones, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, zoneAtTime, zoneFromText, zonesFromText, type RmpBookingZones, type TripCalendarQuery } from '@trek/shared';
  
  /** The VCALENDAR preamble every TREK calendar starts with, single-trip or merged. */
  export const CALENDAR_HEADER =
@@ -143,7 +143,7 @@ index 88446ef..cc9efda 100644
 -            if (endDt.length >= 15) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
 +            const endZone = (!isTransportReservationType(r.type) ? rmpEndZone(r) : writtenEndZone(r)) ?? zone; // RMP: the end's own zone
 +            // RMP: no arrival time exported when its zone would be a guess (an unknown airport; P5 R3, Sol).
-+            if (endDt.length >= 15 && !rmpBookingEndUnknown(r.title, (r as { location?: string | null }).location, r.type)) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
++            if (endDt.length >= 15 && !rmpZonesOf(r).endUnknown) out += dtLine('DTEND', r.reservation_end_time, endZone, r.reservation_time);
            }
            return out;
          }
@@ -292,8 +292,8 @@ index 88446ef..cc9efda 100644
        const meta = decodeJson(RESERVATION_METADATA, r.metadata, `reservation ${r.id}`);
        let desc = r.type ? `Type: ${rmpBookingTypeLabel(r.type)}` : '';
 -      if (r.confirmation_number && !options.rmpPublic) desc += `\nConfirmation: ${r.confirmation_number}`;
-+      // RMP: say why the arrival is missing, and how to fix it (P5 R3, Sol).
-+      if (rmpBookingEndUnknown(r.title, (r as { location?: string | null }).location, r.type)) desc += `${desc ? '\n' : ''}One end's zone isn't written and its airport isn't known, so no time is given for it: write its zone, e.g. "MSP (Central)".`;
++      // RMP: say why the arrival is missing, and how to fix it (P5 R3, Sol); the booking's place counts as a basis (P6 R2).
++      if (/T\d\d:\d\d/.test(String(r.reservation_end_time ?? '')) && rmpZonesOf(r).endUnknown) desc += `${desc ? '\n' : ''}The arrival's zone isn't written and its airport isn't known, so no time is given for it: write its zone, e.g. "MSP (Central)".`;
 +      if (r.confirmation_number && rmpShowCodes) desc += `\nConfirmation: ${r.confirmation_number}`;
        if (meta.airline) desc += `\nAirline: ${meta.airline}`;
        if (meta.flight_number) desc += `\nFlight: ${meta.flight_number}`;

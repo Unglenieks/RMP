@@ -5,7 +5,7 @@
 // the upstream calendar service, so the patch stays a hook (P5 R1, Opus F10).
 import type { EntityManager } from '@mikro-orm/core';
 import { rmpBriefShared, rmpTripPeople } from './people';
-import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
+import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpOnDay, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
 
 type Conn = { execute: (sql: string, params?: unknown[], method?: 'all' | 'get' | 'run') => Promise<unknown> };
@@ -66,7 +66,6 @@ export function rmpAttendees(people: string[] | undefined, tripId: number): { li
 
 // ---- Zones for the feed: pure helpers the calendar service calls (P5 R3, Opus R3-4: logic out of patch 0022). ----
 
-const prevDate = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10); };
 
 export { rmpOnDay };
 
@@ -92,27 +91,9 @@ export interface RmpFeedZoneCtx {
   ownPlace: string | null;
 }
 
-/** The plan day a dated clock belongs to (00:00–03:59 is the night before's, when the plan has that day). */
-function planDayOf(iso: unknown, days: RmpFeedZoneCtx['days']): { id: number; date: string } | null {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(iso ?? '')); if (!m) return null;
-  const date = (rallyClock(m[2]) as number) >= 1440 && days.some((d) => d.date === prevDate(m[1])) ? prevDate(m[1]) : m[1];
-  const day = days.find((d) => d.date === date);
-  return day ? { id: Number(day.id), date } : null;
-}
-
-/** The zones a booking's two clocks are read in, by the one shared rule (rmpBookingZonesAt in shared rally.ts, the
- *  function the printout, the share page and the cards call), each clock on its own plan day with that day's venue rows
- *  and the other bookings' known ends (P5 R5, Opus R5-1, Astra 1: the feed read venue rows only). A clock on no plan day
- *  gets only what the booking writes or its place says. */
 export function rmpBookingFeedZones(r: RmpDayBooking, ctx: RmpFeedZoneCtx): RmpBookingZones {
   const who = ctx.bookingIds.get(Number(r.id)) ?? [];
-  const rowsOf = (day: { id: number; date: string } | null): RmpZoneRow[] =>
-    day ? [...ctx.stopRowsOfDay(day.id), ...rmpDayBookingAnchors(ctx.bookings, day.date, ctx.bookingIds)] : [];
-  const sd = planDayOf(r.reservation_time, ctx.days), ed = planDayOf(r.reservation_end_time, ctx.days);
-  const base = { id: Number(r.id), title: r.title, location: r.location, type: r.type, who, placeZone: ctx.ownPlace };
-  const atStart = rmpBookingZonesAt({ ...base, startMin: sd ? rmpOnDay(r.reservation_time, sd.date) : null, endMin: ed && sd && ed.date === sd.date ? rmpOnDay(r.reservation_end_time, sd.date) : null }, rowsOf(sd), sd?.date ?? null);
-  if (!ed || (sd && ed.date === sd.date)) return atStart;
-  // The end on another plan day (a loan returned days later): read where its travelers are THAT day.
-  const atEnd = rmpBookingZonesAt({ ...base, startMin: null, endMin: rmpOnDay(r.reservation_end_time, ed.date) }, rowsOf(ed), ed.date);
-  return { start: atStart.start, end: atEnd.end ?? atStart.start, endUnknown: atStart.endUnknown };
+  const days = ctx.days.filter((d): d is { id: number; date: string } => !!d.date);
+  return rmpBookingZonesOnDays({ id: Number(r.id), title: r.title, location: r.location, type: r.type, who, placeZone: ctx.ownPlace, reservation_time: r.reservation_time, reservation_end_time: r.reservation_end_time },
+    days, (day) => [...ctx.stopRowsOfDay(Number(day.id)), ...rmpDayBookingAnchors(ctx.bookings, day.date, ctx.bookingIds)]);
 }

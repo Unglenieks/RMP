@@ -1125,18 +1125,81 @@ def report_lines(tight: list[str], failures: list[str], checks: list[str] | None
     return out or ['none']
 
 
-# Airports RRC flies through, by IATA code: the same table as overlay/shared/src/rmp/rally.ts AIRPORT_ZONE (test_fill.py
-# checks the two agree). `check` reads a booking's "MQT" as an airport only when it is here; "UIN" is not (P5 R5, Neon 3).
-AIRPORTS = frozenset(('ATL BOS BWI CLT CVG CLE CMH DCA IAD FLL JFK LGA EWR MCO MIA PHL PIT RDU TPA BDL ALB BUF ROC SYR PWM BGR BTV MHT ORF RIC JAX CHS SAV GSP TYS CHA '
-                      'DTW GRR MQT CMX TVC LAN FNT MBS PLN APN CIU ESC AZO IND YYZ YOW YUL YQB YTZ YXU YQT YHZ '
-                      'ORD MDW MSP MKE STL MCI DFW DAL IAH HOU AUS SAT MSY MEM BNA OMA DSM GRB ATW MSN RST DLH CID TUL OKC LIT IMT IWD RHI CWA EAU LSE YWG '
-                      'DEN SLC ABQ COS BZN BIL JAC GJT ASE EGE BOI PHX TUS YYC YEG '
-                      'LAX SFO OAK SJC SAN SMF SEA PDX GEG LAS RNO BUR ONT SNA PSP EUG MFR RDM YVR YLW YYJ ANC FAI HNL OGG').split())
+# Airports RRC flies through, by IATA code, with their zones: the same table as overlay/shared/src/rmp/rally.ts
+# AIRPORT_ZONE (test_fill.py checks the two agree). `check` reads "MQT" as an airport only when it is here (P5 R5, Neon 3).
+AIRPORT_ZONE = {c: z for z, codes in {
+    'America/New_York': 'ATL BOS BWI CLT CVG CLE CMH DCA IAD FLL JFK LGA EWR MCO MIA PHL PIT RDU TPA BDL ALB BUF ROC SYR PWM BGR BTV MHT ORF RIC JAX CHS SAV GSP TYS CHA',
+    'America/Detroit': 'DTW GRR MQT CMX TVC LAN FNT MBS PLN APN CIU ESC AZO',
+    'America/Indiana/Indianapolis': 'IND',
+    'America/Toronto': 'YYZ YOW YUL YQB YTZ YXU YQT',
+    'America/Halifax': 'YHZ',
+    'America/Chicago': 'ORD MDW MSP MKE STL MCI DFW DAL IAH HOU AUS SAT MSY MEM BNA OMA DSM GRB ATW MSN RST DLH CID TUL OKC LIT IMT IWD RHI CWA EAU LSE',
+    'America/Winnipeg': 'YWG',
+    'America/Denver': 'DEN SLC ABQ COS BZN BIL JAC GJT ASE EGE',
+    'America/Boise': 'BOI',
+    'America/Phoenix': 'PHX TUS',
+    'America/Edmonton': 'YYC YEG',
+    'America/Los_Angeles': 'LAX SFO OAK SJC SAN SMF SEA PDX GEG LAS RNO BUR ONT SNA PSP EUG MFR RDM',
+    'America/Vancouver': 'YVR YLW YYJ',
+    'America/Anchorage': 'ANC FAI',
+    'Pacific/Honolulu': 'HNL OGG',
+}.items() for c in codes.split()}
+AIRPORTS = frozenset(AIRPORT_ZONE)
 
-# The ends of a flight-like booking: "A → B", "A -> B" or "A to B" (P6 R1, Astra 1); for anything else only the arrow.
-AIRPORT_PAIR = re.compile(r'\b([A-Z]{3})\b[^→\n]*?(→|->|\bto\b)[^→\n]*?\b([A-Z]{3})\b')
-FLIGHT_SPLIT = re.compile(r'^(.*?)(?:→|->|\bto\b)(.*)$', re.S)
+# The ends of a flight-like booking: an explicit arrow first; else the word "to" in any case ("MQT to MSP", "MQT TO MSP").
+# Airport codes stay uppercase (P6 R2, Astra 1). Anything else splits at an arrow only.
+AIRPORT_PAIR = re.compile(r'\b([A-Z]{3})\b[^→\n]*?(→|->|\b[Tt][Oo]\b)[^→\n]*?\b([A-Z]{3})\b')
 ARROW_SPLIT = re.compile(r'^(.*?)(?:→|->)(.*)$', re.S)
+WORD_SPLIT = re.compile(r'^(.*?)\b[Tt][Oo]\b(.*)$', re.S)
+# A zone written for a clock: an abbreviation in brackets or after a clock (case-sensitive, as rally.ts: "est." and "Mt" are
+# not zones), a name in brackets or as "<name> time" (any case), an IANA name.
+_ZONE_WRITTEN = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?i:eastern|central|mountain|pacific|alaska) time\b'
+                           r'|\((?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|AKT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|AKT|AKST|AKDT)\b'
+                           r'|\b(?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)/[A-Za-z_]+')
+_ZONE_NAMES = {'e': 'America/New_York', 'c': 'America/Chicago', 'm': 'America/Denver', 'p': 'America/Los_Angeles', 'a': 'America/Anchorage'}
+
+
+def zones_at(text: str) -> list[tuple[int, str]]:
+    """The zones a text writes, with where ([index, zone]), in text order (rally.ts zonesAt)."""
+    out = []
+    for m in _ZONE_WRITTEN.finditer(text or ''):
+        w = m.group(0).strip('()')
+        key = w.rsplit(',', 1)[-1].strip()            # "(MSP, Central)" → "Central"; "08:30 CT" → "CT"
+        key = re.sub(r'^\d{1,2}:\d{2}\s*', '', key)    # the clock before an abbreviation
+        if '/' in key:
+            z = key
+        elif key.lower().startswith(('ak', 'alaska')):
+            z = 'America/Anchorage'
+        else:
+            z = _ZONE_NAMES.get(key[:1].lower())
+        if z:
+            out.append((m.start(), z))
+    return out
+
+
+def airports_at(text: str) -> list[tuple[int, str]]:
+    return [(m.start(), AIRPORT_ZONE[m.group(1)]) for m in re.finditer(r'\b([A-Z]{3})\b', text or '') if m.group(1) in AIRPORT_ZONE]
+
+
+def flight_ends(title: str, location: str) -> tuple[bool, bool]:
+    """Whether a flight-like booking's departure and arrival each have a zone basis (a zone written for that end or a known
+    airport named for it), by the rule rally.ts bookingEnds uses: ends split at an arrow, else at "to"; without a separator
+    two zones, two airports, or a zone and an airport in different zones are the two ends; a zone and an airport of the same
+    zone describe one end (P6 R2, Sol 2, Astra 1)."""
+    def split(s):
+        m = ARROW_SPLIT.match(s or '') or WORD_SPLIT.match(s or '')
+        return [m.group(1), m.group(2)] if m else None
+    tt, ll = split(title), split(location)
+    if tt or ll:
+        side = lambda i: any(zones_at(x[i]) or airports_at(x[i]) for x in (tt, ll) if x)
+        return side(0), side(1)
+    text = f"{title or ''} {location or ''}"
+    zs, aps = zones_at(text), airports_at(text)
+    if len(zs) > 1 or len(aps) > 1:
+        return True, True
+    if len(zs) == 1 and len(aps) == 1 and zs[0][1] != aps[0][1]:
+        return True, True
+    return bool(zs or aps), False
 
 
 def airport_pair(text: str) -> bool:
@@ -1153,7 +1216,8 @@ def is_transport_text(match: re.Pattern, text: str) -> bool:
 
 _CLOCK_ZONE = re.compile(r'\b(\d{1,2}):(\d{2})\s*\(?\b(AKST|AKDT|AKT|EST|EDT|ET|CST|CDT|CT|MST|MDT|MT|PST|PDT|PT)\b\)?')
 _ZONE_OF = {'E': 'America/New_York', 'C': 'America/Chicago', 'M': 'America/Denver', 'P': 'America/Los_Angeles', 'A': 'America/Anchorage'}
-_ANY_ZONE = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?:eastern|central|mountain|pacific|alaska) time\b|\b(?:E|C|M|P|AK)[SD]?T\b|\b(?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)/[A-Za-z_]+', re.I)
+# Zone names in any case; abbreviations only in capitals, as rally.ts ("est." and "Mt" are not zones; P6 R2, Neon 1).
+_ANY_ZONE = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?i:eastern|central|mountain|pacific|alaska) time\b|\b(?:E|C|M|P|AK)[SD]?T\b|\b(?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)/[A-Za-z_]+')
 
 
 def clock_conflict(text: str, date: str | None, minutes: int | None) -> str | None:
@@ -2429,23 +2493,19 @@ def cmd_check(api: Api, args) -> None:
     _tm = re.compile((_rules.get('drive_legs') or {}).get('transport_match', r'$^'))
     # Each end on its own side of the arrow, as the server reads it (shared rmpBookingZoneSides): a zone word, or a KNOWN
     # airport code; "MQT (ET) → Mystery" names none for its arrival, and "UIN" is not an airport the app knows (P5 R4–R5, Neon 3).
-    _zone_tag = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?:E|C|M|P|AK)[SD]?T\b')
-    _names_zone = lambda s: bool(_zone_tag.search(s)) or any(c in AIRPORTS for c in re.findall(r'\b[A-Z]{3}\b', s))
     for r in b.get('reservations', []):
         if r.get('accommodation_id') is not None:
             continue
         text = f"{r.get('title') or ''} {r.get('location') or ''}"
         if not is_transport_text(_tm, text):
             continue
-        sides = None
-        for src in (r.get('title') or '', r.get('location') or ''):
-            m = FLIGHT_SPLIT.match(src)  # "MQT to MSP" splits like "MQT → MSP" for a flight (P6 R1, Astra 1)
-            if m:
-                sides = sides or [m.group(1), m.group(2)]
-                sides = [sides[i] if _names_zone(sides[i]) else (m.group(i + 1) if _names_zone(m.group(i + 1)) else sides[i]) for i in (0, 1)]
-        if not sides:
-            continue
-        missing = [n for n, side in zip(('departure', 'arrival'), sides) if not _names_zone(re.sub(r'^\s*[A-Z0-9]{2}\s?\d{1,4}\b', '', side))]
+        # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
+        # airport named for it, or the booking's linked place (P6 R2, Sol 2: "MSP 13:10 (CT), arrival ABE 15:30" has none
+        # for its arrival, whatever the separator).
+        dep, arr = flight_ends(r.get('title') or '', r.get('location') or '')
+        if r.get('place_id') is not None:
+            dep = arr = True
+        missing = [n for n, ok in (('departure', dep), ('arrival', arr)) if not ok]
         if missing:
             print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its {' or '.join(missing)}: write them, e.g. 'MQT (Eastern) → MSP (Central)'")
     # A stage line left on a separate imported venue at a stage's pin (the field-test-4 workaround): the map uses it only
@@ -2487,7 +2547,7 @@ def cmd_check(api: Api, args) -> None:
     _off = [(d.get('date'), a) for d in sorted(b['days'], key=lambda d: d['day_number']) for a in d.get('assignments', []) if a.get('route_excluded')]
     if _off:
         print(f"  off route: {len(_off)} row(s) kept on the day but left off the drive and its times: "
-              + '; '.join(f"{dt} {(a.get('assignment_time') or (a.get('place') or {}).get('place_time') or '')[:5]} {str(a.get('notes') or (a.get('place') or {}).get('name') or '')[:40]}".strip() for dt, a in _off[:8])
+              + '; '.join(f"{dt} {(a.get('assignment_time') or (a.get('place') or {}).get('place_time') or '')[:5]} {(lambda t_: t_[:40] + ('…' if len(t_) > 40 else ''))(' '.join(str(a.get('notes') or (a.get('place') or {}).get('name') or '').split()))}".strip() for dt, a in _off[:8])
               + (' …' if len(_off) > 8 else '') + " (the row's sheet has the route toggle)")
     # A row timed with none of the clocks its text writes ("20:30 ET / 18:30 MT / 17:30 PT" retimed to 21:30): the calendar
     # gives it no alarm time until the time or the text is fixed (P6 R1, Sol 2).

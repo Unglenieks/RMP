@@ -1384,6 +1384,16 @@ check('CHECK lines are not counted as tight legs', ' drive leg(s) too tight' in 
 _codes = set(_re.findall(r"'([A-Z ]+)'", _rg[_rg.index('const AIRPORT_ZONE'):_rg.index('flatMap(([zone, codes])')]))
 _codes = {c for grp in _codes for c in grp.split()}
 check('rmp.py AIRPORTS is rally.ts AIRPORT_ZONE', _codes == set(rmp.AIRPORTS) and 'MQT' in _codes and 'UIN' not in _codes, (_codes ^ set(rmp.AIRPORTS)))
+_tsz = {c: z for z, grp in _re.findall(r"'([A-Za-z_/]+)': '([A-Z ]+)'", _rg[_rg.index('const AIRPORT_ZONE'):_rg.index('flatMap(([zone, codes])')]) for c in grp.split()}
+check('rmp.py AIRPORT_ZONE zones match rally.ts', _tsz == dict(rmp.AIRPORT_ZONE), {k: (v, rmp.AIRPORT_ZONE.get(k)) for k, v in _tsz.items() if rmp.AIRPORT_ZONE.get(k) != v})
+# P6 R2 (Astra 1, Sol 2): the CLI reads a flight's ends as rally.ts does, on the same neighbouring inputs.
+for _t, _l, _exp in [('DL 4150 MQT to MSP (CT)', '', (True, True)), ('DL 4150 MQT TO MSP (CT)', '', (True, True)), ('DL 4150 · flight to Minneapolis · MQT → MSP (CT)', '', (True, True)),
+                     ('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', '', (True, False)), ('DL 2387 08:15 (CT)', '', (True, False)), ('DL 1 MSP 13:10 (CT)', '', (True, False)),
+                     ('DL 4150 MQT MSP', '', (True, True)), ('DL 1 08:00 (CT) MQT 10:30', '', (True, True)), ('DL 4150', 'Marquette Sawyer (MQT, Eastern) → Minneapolis–St Paul (MSP, Central)', (True, True)),
+                     ('Flight MSP to Marquette', '', (True, False)), ('DL 3911 Minneapolis 13:10 to Marquette 15:30', '', (False, False)), ('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', (False, True)), ('Flight out of MSP 13:10 (CT)', 'MSP to UIN', (True, False))]:
+    check(f'flight_ends {_t!r} {_l!r}', rmp.flight_ends(_t, _l) == _exp, (rmp.flight_ends(_t, _l), _exp))
+check('_ANY_ZONE: abbreviations only in capitals, names in any case (Neon 1)', [m.group(0) for m in rmp._ANY_ZONE.finditer('est. Mt view 20:30 ET (ct) (Eastern) eastern time')] == ['ET', '(Eastern)', 'eastern time'], [m.group(0) for m in rmp._ANY_ZONE.finditer('est. Mt view 20:30 ET (ct) (Eastern) eastern time')])
+check('clock conflict seen despite "est." in the text', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT, est. 1 h, Mt view room', '2026-11-05', 21 * 60 + 30) is not None, '')
 _b10 = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'UA 5 UIN 13:10 → MQT 16:40 (ET)', 'location': '', 'travelers': []},
                               {'id': 2, 'type': 'other', 'title': 'DL 4150 MQT → MSP', 'location': '', 'travelers': []}])
 out = io.StringIO()
@@ -1419,6 +1429,17 @@ with contextlib.redirect_stdout(out):
 v = out.getvalue()
 check('check accepts "MQT to MSP (CT)"', 'DL 4150' not in v, v)
 check('check flags "MSP to UIN" for its arrival', "'Flight out of MSP 13:10 (CT)' names no zone or airport for its arrival:" in v, v)
+_b12b = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT TO MSP (CT)', 'location': '', 'travelers': []},
+                               {'id': 2, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'location': '', 'travelers': []},
+                               {'id': 3, 'type': 'other', 'title': 'DL 4150 · flight to Minneapolis · MQT → MSP (CT)', 'location': '', 'travelers': []},
+                               {'id': 4, 'type': 'other', 'title': 'DL 2387 08:15 (CT)', 'location': '', 'place_id': 5, 'travelers': []}])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b12b), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check accepts "MQT TO MSP (CT)" and the arrow after prose', 'DL 4150' not in v, v)
+check('check flags a separator-free arrival with no zone basis', "'DL 3911 MSP 13:10 (CT), arrival ABE 15:30' names no zone or airport for its arrival:" in v, v)
+check('a linked venue is a zone basis', 'DL 2387' not in v, v)
 check('check leaves a tow between three-letter places alone', 'Tow RRC' not in v, v)
 
 # P6 R1 (Opus N1, Sol 5): at a pin two stages share, the suggestion names the stage's own line, or none.
@@ -1449,6 +1470,11 @@ with contextlib.redirect_stdout(out):
 v = out.getvalue()
 check('check reports a reversed stage line', "⚠ track: 'SS1 Nehalem' runs finish → start" in v and 'Reverse it' in v, v)
 check('check lists off-route rows', 'off route: 1 row(s)' in v and '2026-11-08 09:00 SS1' in v, v)
+_b14['days'][0]['assignments'][0]['notes'] = 'Recce run (DL 3911 lands MQT 15:30, drivers back at service)'
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b14), SimpleNamespace(trip='1', fix=False, plan=None))
+check('a cut off-route row is marked with …, never an unclosed "(" (Opus N7)', 'Recce run (DL 3911 lands MQT 15:30, driv…' in out.getvalue(), out.getvalue())
 
 # P6 R1 (Sol 2): a call timed with none of its written clocks is a clock conflict; a matching clock is not.
 check('clock conflict: 21:30 against 20:30 ET / 18:30 MT / 17:30 PT', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', '2026-11-05', 21 * 60 + 30) == 'timed 21:30, written 20:30 ET / 18:30 MT / 17:30 PT', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT / 17:30 PT', '2026-11-05', 21 * 60 + 30))

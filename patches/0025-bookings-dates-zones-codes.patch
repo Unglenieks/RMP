@@ -268,7 +268,7 @@ index 3b065b8..9189a88 100644
          )}
          {facts.place && <Field label={t('reservations.locationAddress')}>{facts.place}</Field>}
 diff --git a/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx b/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
-index b1b57fe..2679c0b 100644
+index b1b57fe..243cf70 100644
 --- a/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
 +++ b/client/src/mobile/screens/trip/tabs/MTransportsTab.tsx
 @@ -13,6 +13,7 @@ import { useReservationCard } from '../../../../components/Planner/bookings/useR
@@ -288,12 +288,14 @@ index b1b57fe..2679c0b 100644
            active={travelerFilter}
            onToggle={toggleTravelerFilter}
            onClear={clearTravelerFilter}
-@@ -120,6 +121,8 @@ function TransportCard({ res, planner, shell, canEdit, compact }: {
+@@ -120,6 +121,10 @@ function TransportCard({ res, planner, shell, canEdit, compact }: {
    const toggleStatus = async () => {
      try {
        await planner.tripActions.toggleReservationStatus(planner.tripId, res.id)
-+      // RMP: a one-tap change says what it did, as on desktop (field test 5 B12; P5 R1, Neon).
-+      planner.toast.success(`${res.title || 'Booking'}: ${res.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')}. Tap the dot again to undo.`)
++      // RMP: a one-tap change says what it did, as on desktop (field test 5 B12; P5 R1, Neon), with an Undo that puts it back
++      // (P6 R2, Sol 6).
++      planner.toast.success(`${res.title || 'Booking'}: ${res.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')}.`, 6000,
++        { label: 'Undo', onClick: () => { void planner.tripActions.toggleReservationStatus(planner.tripId, res.id) } })
      } catch {
        planner.toast.error(t('reservations.toast.updateError'))
      }
@@ -405,3 +407,93 @@ index 14c75e5..798d243 100644
        <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} aria-haspopup="listbox"
          className="text-content transition-colors hover:border-content-faint" style={{ ...field, cursor: 'pointer' }}>
          {chosen.length > 0 ? (
+diff --git a/client/src/components/Planner/DayDetailPanel.tsx b/client/src/components/Planner/DayDetailPanel.tsx
+index cc66b64..f23750e 100644
+--- a/client/src/components/Planner/DayDetailPanel.tsx
++++ b/client/src/components/Planner/DayDetailPanel.tsx
+@@ -1,3 +1,4 @@
++import { rmpBookingCardTags } from '../../rmp/bookingClock' // RMP
+ import React, { useEffect, useRef, useId, type ReactNode, type Ref } from 'react'
+ import { X, CloudRain, Wind, Droplets, Sunrise, Sunset, Hotel, Calendar, MapPin, LogIn, LogOut, Pencil, ChevronsDown, ChevronsUp, ArrowRight, Check, Moon, type LucideIcon } from 'lucide-react'
+ import type { WeatherResult } from '@trek/shared'
+@@ -417,8 +418,9 @@ function DayReservations({ day, days, assignments, reservations, is12h, onOpen }
+               </span>
+               {(startTime || endTime) && (
+                 <TimePill>
+-                  {startTime ? formatClockTime(startTime, is12h) : ''}
+-                  {endTime ? ` – ${formatClockTime(endTime, is12h)}` : ''}
++                  {/* RMP: each clock's zone, as on every other surface (P6 R2, Opus N9) */}
++                  {startTime ? formatClockTime(startTime, is12h) + (rmpBookingCardTags(r)[0] ? ` ${rmpBookingCardTags(r)[0]}` : '') : ''}
++                  {endTime ? ` – ${formatClockTime(endTime, is12h)}${rmpBookingCardTags(r)[1] ? ` ${rmpBookingCardTags(r)[1]}` : ''}` : ''}
+                 </TimePill>
+               )}
+               {status && (
+diff --git a/client/src/components/shared/Toast.tsx b/client/src/components/shared/Toast.tsx
+index 0fede71..1ed3661 100644
+--- a/client/src/components/shared/Toast.tsx
++++ b/client/src/components/shared/Toast.tsx
+@@ -4,7 +4,7 @@ import { useToastQueue, type ToastType } from './useToastQueue'
+ 
+ declare global {
+   interface Window {
+-    __addToast?: (message: string, type?: ToastType, duration?: number) => number
++    __addToast?: (message: string, type?: ToastType, duration?: number, action?: { label: string; onClick: () => void }) => number // RMP: action
+   }
+ }
+ 
+@@ -80,6 +80,13 @@ export function ToastContainer() {
+             }}>
+               {toast.message}
+             </span>
++            {/* RMP: an action on the toast ("Undo"), pressed once; it closes the toast (P6 R2, Sol 6). */}
++            {toast.action && (
++              <button type="button" onClick={() => { toast.action!.onClick(); removeToast(toast.id) }} className="nomad-toast-action"
++                style={{ background: 'rgba(255,255,255,0.14)', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.95)', borderRadius: 8, padding: '4px 10px', fontWeight: 600, fontSize: 'calc(12px * var(--fs-scale-body, 1))', fontFamily: 'var(--font-system)', flexShrink: 0 }}>
++                {toast.action.label}
++              </button>
++            )}
+             <button type="button"
+               onClick={() => removeToast(toast.id)}
+               className="nomad-toast-close"
+@@ -105,13 +112,13 @@ export function ToastContainer() {
+ // dependencies, and a fresh object per render re-ran those effects on every keystroke.
+ export const useToast = () =>
+   useMemo(() => {
+-    const show = (message: string, type: ToastType, duration?: number) => {
++    const show = (message: string, type: ToastType, duration?: number, action?: { label: string; onClick: () => void }) => {
+       if (window.__addToast) {
+-        window.__addToast(message, type, duration)
++        window.__addToast(message, type, duration, action)
+       }
+     }
+     return {
+-      success: (message: string, duration?: number) => show(message, 'success', duration),
++      success: (message: string, duration?: number, action?: { label: string; onClick: () => void }) => show(message, 'success', duration, action), // RMP: action
+       error: (message: string, duration?: number) => show(message, 'error', duration),
+       warning: (message: string, duration?: number) => show(message, 'warning', duration),
+       info: (message: string, duration?: number) => show(message, 'info', duration),
+diff --git a/client/src/components/shared/useToastQueue.ts b/client/src/components/shared/useToastQueue.ts
+index 410f6fc..83194cd 100644
+--- a/client/src/components/shared/useToastQueue.ts
++++ b/client/src/components/shared/useToastQueue.ts
+@@ -9,6 +9,8 @@ export interface QueuedToast {
+   type: ToastType;
+   /** duration <= 0: no auto-dismiss. */
+   duration: number;
++  /** RMP: an action button on the toast ("Undo"); the toast closes when it is pressed. */
++  action?: { label: string; onClick: () => void };
+   removing: boolean;
+ }
+ 
+@@ -47,9 +49,9 @@ export function useToastQueue({ exitMs, restorePrevious }: ToastQueueOptions) {
+   );
+ 
+   const addToast = useCallback(
+-    (message: string, type: ToastType = 'info', duration: number = 3000) => {
++    (message: string, type: ToastType = 'info', duration: number = 3000, action?: { label: string; onClick: () => void }) => { // RMP: action
+       const id = ++toastIdCounter;
+-      setToasts((prev) => [...prev, { id, message, type, duration, removing: false }]);
++      setToasts((prev) => [...prev, { id, message, type, duration, removing: false, ...(action ? { action } : {}) }]);
+       toastHaptic(type);
+ 
+       if (duration > 0) {

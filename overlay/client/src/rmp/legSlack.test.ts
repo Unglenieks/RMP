@@ -221,6 +221,19 @@ describe('RMP stage legs to the track ends (Fable P5 R3 F4; was the stage-pin es
     expect(rmpTowSeg(seg as never, false, undefined, { to: 901 }).noteText).toBeUndefined()
     expect(rmpTowSeg(seg as never, false, undefined, { to: 903 }).noteText).toBe('est. via stage pin')
   })
+  it('keys a shared row\'s slack by edge, one per group (P6 R2, Opus M1)', async () => {
+    const { rmpLegSlack } = await import('./tow')
+    // Sunday: service out (everyone, 13:47) → the drivers' TC3 (14:37, 24 mi) and the crew's walk to the park (13:50).
+    const days = [{ id: 8, date: '2026-11-08' }]
+    const svc = { id: 801, assignment_time: '13:47', assignment_end_time: '13:47', participants: [], place: { lat: 45.86, lng: -122.82 } }
+    const tc3 = { id: 802, assignment_time: '14:37', participants: [{ user_id: 1 }, { user_id: 2 }], place: { lat: 45.9, lng: -123.1 } }
+    const park = { id: 803, assignment_time: '13:50', participants: [{ user_id: 3 }, { user_id: 4 }], place: { lat: 45.861, lng: -122.821 } }
+    // The service row comes first; the two groups' rows follow it (the planner's order).
+    const slack = rmpLegSlack(days as never, { 8: [svc, park, tc3] } as never, {} as never)
+    expect(slack.get('801>803')).toBe(3)
+    expect(slack.get('801>802')).toBe(50)
+    expect(slack.get(801)).toBe(3) // the first leg out, as before
+  })
   it('pairs a night departure with the first stop of its own people (P5 R5, Fable F5)', async () => {
     const { rmpMorningSlack } = await import('./tow')
     const days = [{ id: 1, date: '2026-11-08' }, { id: 2, date: '2026-11-09' }]

@@ -25,6 +25,22 @@ function watchPeopleChanges() {
   })
 }
 
+const inflight = new Map<string, Promise<Map<number, string> | null>>()
+/** The trip's people by name, one fetch per trip however many lists ask while it is in flight. */
+function fetchPeople(key: string): Promise<Map<number, string> | null> {
+  const pending = inflight.get(key)
+  if (pending) return pending
+  const p = apiClient.get(`/trips/${key}/members`).then(r => {
+    const list: Any[] = [r.data?.owner, ...(r.data?.members || [])].filter(Boolean)
+    const m = new Map<number, string>(list.map(u => [u.id, String(u.username || '')]))
+    crewCache.set(key, new Set([r.data?.owner?.id, ...(r.data?.members || []).filter((u: Any) => u.is_guest).map((u: Any) => u.id)].filter((x): x is number => x != null)))
+    cache.set(key, m)
+    return m
+  }).catch(() => null).finally(() => { if (inflight.get(key) === p) inflight.delete(key) })
+  inflight.set(key, p)
+  return p
+}
+
 export function useRmpPeople(tripId: number | string | null | undefined): Map<number, string> {
   const key = String(tripId ?? '')
   const [names, setNames] = useState<Map<number, string>>(() => cache.get(key) ?? new Map())
@@ -32,13 +48,9 @@ export function useRmpPeople(tripId: number | string | null | undefined): Map<nu
     if (!key) return
     watchPeopleChanges()
     let live = true
-    const load = () => apiClient.get(`/trips/${key}/members`).then(r => {
-      const list: Any[] = [r.data?.owner, ...(r.data?.members || [])].filter(Boolean)
-      const m = new Map<number, string>(list.map(u => [u.id, String(u.username || '')]))
-      crewCache.set(key, new Set([r.data?.owner?.id, ...(r.data?.members || []).filter((u: Any) => u.is_guest).map((u: Any) => u.id)].filter((x): x is number => x != null)))
-      cache.set(key, m)
-      if (live) setNames(m)
-    }).catch(() => {})
+    // One request per trip at a time, shared by every open name list: a guest rename used to fire one GET per mounted
+    // row (P6 R2, Neon 2).
+    const load = () => fetchPeople(key).then(m => { if (live && m) setNames(m) })
     void load()
     const set = listeners.get(key) ?? new Set()
     set.add(load)

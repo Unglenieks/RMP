@@ -105,7 +105,8 @@ export interface RmpShareInput {
  * RMP: the share payload's zones, paths, breaks and booking clocks, by the ONE rule the feed and printout use (shared
  * rally.ts): each row's zone (rmpRowZones over the day's venue rows, its notes and every booking's known ends,
  * rmpDayAnchors), rows read in two zones (rmp_mixed), a retimed call's clock conflict (rmp_conflict), the path each row
- * is on when the day splits into groups (rmp_paths), the rows a flight breaks the drawn line before (rmp_break), and each
+ * is on when the day splits into groups (rmp_paths), the legs a flight breaks the drawn line at (rmp_break_from on the row
+ * the leg enters: the ids of the rows it may not be joined from, per path; P6 R2, Astra 2, Sol 3), and each
  * shown booking's two clock zones (rmp_zone_start/end, rmpBookingZonesAt with the booking's own place). Only zones and
  * numbers go out, never the people (Panel FT3 R10, Astra; P5 R2, Sol). Pure: it marks the objects it is given.
  */
@@ -129,13 +130,16 @@ export function rmpShareEnrich(input: RmpShareInput): void {
     ns.forEach((n, i) => mark(n, as.length + i));
     // Which path (group) each row is on, when the day splits into groups, as numbers only: the share map draws one line
     // per path without being sent anyone's people (P5 R2, Sol).
-    const located = as.filter((a) => a.place?.lat != null);
+    // The stops the share view draws, in its order: located, on the route, not a stay's own stop (SharedPlanView's lineRows),
+    // so the paths and breaks marked here are the ones it joins (P6 R2, Sol 3).
+    const located = as.filter((a) => a.place?.lat != null && a.accommodation_id == null && !a.route_excluded);
     const paths = rmpRouteGroups(located.map((a) => ({ kind: 'place', who: data.who.get(Number(a.id)) ?? [], a })));
     if (paths.length > 1) paths.forEach((g, gi) => g.forEach((e) => { (e.a.rmp_paths ??= []).push(gi); }));
-    // The rows a flight-like booking breaks the day's line before (shared rmpFlightBreaks: the planner's rule, per leg and
-    // its own travelers), bookings shown or not (P5 R5, Sol 3; P6 R1, Neon 1).
+    // The legs a flight-like booking breaks the day's line at (shared rmpFlightBreaks: the planner's rule, per leg and its
+    // own travelers), bookings shown or not (P5 R5, Sol 3; P6 R1, Neon 1). Marked on the row the leg enters as the rows it
+    // may not be joined from, so a row two paths share keeps the other path's road in (P6 R2, Astra 2, Sol 3).
     const breaks = rmpFlightBreaks(located.map((a) => ({ id: Number(a.id), minutes: clock(a.place?.place_time), who: data.who.get(Number(a.id)) ?? [] })), data.bookings, date, whoOf);
-    as.forEach((a) => { if (breaks.has(Number(a.id))) a.rmp_break = true; });
+    for (const [from, to] of breaks) { const b = as.find((a) => Number(a.id) === to); if (b) (b.rmp_break_from ??= []).push(from); }
     for (const r of input.reservations) {
       const s = rmpOnDay(r.reservation_time, date), e = rmpOnDay(r.reservation_end_time, date);
       if (s == null && e == null) continue;

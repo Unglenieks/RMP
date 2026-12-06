@@ -61,7 +61,15 @@ const bookings = [
   { id: 6, type: 'other', day_id: 609, end_day_id: 609, title: 'DL 3911 Minneapolis 13:10 → MQT 15:30 (ET)', location: 'Minneapolis → Marquette Sawyer (MQT, Eastern)', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
   { id: 7, type: 'other', day_id: 609, end_day_id: 609, title: 'UA 5 UIN 13:10 → MQT 16:40 (ET)', location: '', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T16:40', travelers: [] },
   { id: 10, type: 'other', day_id: 609, end_day_id: 609, title: 'Flight out of MSP 13:10 (CT)', location: 'MSP to UIN', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
+  // P6 R2 (Astra 1, Sol 2): the word separator in capitals, prose before an arrow, and no separator at all.
+  { id: 11, type: 'other', day_id: 606, end_day_id: 606, title: 'DL 4150 MQT TO MSP (CT)', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) },
+  { id: 12, type: 'other', day_id: 606, end_day_id: 606, title: 'DL 4150 · flight to Minneapolis · MQT → MSP (CT)', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) },
+  { id: 13, type: 'other', day_id: 609, end_day_id: 609, title: 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', location: '', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
+  // P6 R2 (Fable F1): a booking at the Boise shop for the two flyers, who are in Marquette that day: the venue's zone.
+  { id: 14, type: 'other', day_id: 605, end_day_id: 605, place_id: 152, title: 'Call the Boise shop', location: '', reservation_time: '2026-11-05T15:00', reservation_end_time: '2026-11-05T15:30', travelers: who(FLY) },
 ]
+// P6 R2 (Sol 1): a cross-day booking: Friday 10:30 at PDX, returned Monday 13:00 after the flyers' MSP landing: PT → CT.
+const crossDay = { id: 15, type: 'other', day_id: 606, end_day_id: 609, title: 'Equipment handoff', location: '', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-09T13:00', travelers: who(FLY) }
 const travelers = new Map(bookings.map(b => [b.id, b.travelers.map(t => t.user_id)]))
 const whoOf = (id: number) => travelers.get(id) ?? []
 
@@ -71,25 +79,26 @@ const expected: Record<number, [string | null, string | null]> = {
   // Nobody on it: where the crew is, by the latest row or landing before 13:10 (the flyers' MSP landing); the arrival as written.
   7: [CT, ET],
   10: [CT, null],
+  11: [DET, CT], 12: [DET, CT], 13: [CT, null], 14: [MT, MT],
 }
 
 // ---- the share adapter, with the data its loader gives it (rmpShareLoad), on copies of the payload objects
 const shareData: RmpShareData = {
   who: new Map(days.flatMap(d => d.assignments.map(a => [a.id, a.participants.map(p => p.user_id)] as [number, number[]]))),
-  bookings: bookings.map(b => ({ id: b.id, title: b.title, location: b.location, type: b.type, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, place_id: (b as { place_id?: number }).place_id ?? null })),
-  travelers,
+  bookings: [...bookings, crossDay].map(b => ({ id: b.id, title: b.title, location: b.location, type: b.type, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, place_id: (b as { place_id?: number }).place_id ?? null })),
+  travelers: new Map([...travelers, [crossDay.id, FLY]]),
   placeZone: new Map(places.map(p => [p.id, placeZone(p)])),
 }
 function runShare() {
   const assignments = Object.fromEntries(days.map(d => [d.id, d.assignments.map(a => ({ id: a.id, notes: a.notes, place: { ...a.place } }))]))
   const notes = Object.fromEntries(days.map(d => [d.id, [] as unknown[]]))
-  const reservations = bookings.map(b => ({ ...b }))
+  const reservations = [...bookings, crossDay].map(b => ({ ...b }))
   rmpShareEnrich({ days, assignments, notes, rawNotes: [], reservations, data: shareData })
   return { assignments, reservations }
 }
 
 const feedCtx = {
-  days, bookings, bookingIds: travelers, ownPlace: null as string | null,
+  days, bookings: [...bookings, crossDay], bookingIds: new Map([...travelers, [crossDay.id, FLY]]), ownPlace: null as string | null,
   stopRowsOfDay: (dayId: number) => (days.find(d => d.id === dayId)?.assignments ?? []).map(a => ({ minutes: Number(a.place.place_time.slice(0, 2)) * 60 + Number(a.place.place_time.slice(3)), text: '', placeZone: placeZone(a.place), hasPlace: true, who: a.participants.map(p => p.user_id) })),
 }
 const short = (z: string | null, date: string) => (z ? new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${date}T12:00:00Z`)).find(x => x.type === 'timeZoneName')!.value.replace(/^([A-Z])[SD]T$/, '$1T') : '?')
@@ -97,7 +106,7 @@ const short = (z: string | null, date: string) => (z ? new Intl.DateTimeFormat('
 describe('one booking-zone rule through the real adapters', () => {
   beforeEach(() => {
     // The signed-in plan, as the store holds it: the cards and the day tags read this.
-    useTripStore.setState({ days: days.map(d => ({ id: d.id, date: d.date })), assignments: Object.fromEntries(days.map(d => [String(d.id), d.assignments])), reservations: bookings, places } as never)
+    useTripStore.setState({ days: days.map(d => ({ id: d.id, date: d.date })), assignments: Object.fromEntries(days.map(d => [String(d.id), d.assignments])), reservations: [...bookings, crossDay], places } as never)
   })
   afterEach(() => { useTripStore.setState({ days: [], assignments: {}, reservations: [], places: [] } as never) })
 
@@ -159,16 +168,49 @@ describe('one booking-zone rule through the real adapters', () => {
 
   it('the share map breaks the flyers\' line at their flights and keeps the tow crew\'s 329-mile line (P6 R1, Neon 1; P5 R5, Sol 3)', () => {
     // Car 669's Friday: the tow crew's Boise → Baker City → Biggs Junction → Best Western path ends at the all-team row; the
-    // flyers' two flights fall between those rows' clocks but carry none of the tow crew.
-    const fri = shared.assignments[606] as { id: number; rmp_break?: boolean; rmp_paths?: number[] }[]
-    expect(fri.filter(a => a.rmp_break).map(a => a.id)).toEqual([63])
-    expect(fri.find(a => a.id === 64)!.rmp_break).toBeUndefined()
-    expect(fri.find(a => a.id === 65)!.rmp_break).toBeUndefined()
+    // flyers' two flights fall between those rows' clocks but carry none of the tow crew. Breaks are legs (P6 R2): the
+    // flyers' shop → PDX edge only.
+    const fri = shared.assignments[606] as { id: number; rmp_break_from?: number[]; rmp_paths?: number[] }[]
+    expect(fri.filter(a => a.rmp_break_from).map(a => [a.id, a.rmp_break_from])).toEqual([[63, [61]]])
+    expect(fri.find(a => a.id === 64)!.rmp_break_from).toBeUndefined()
+    expect(fri.find(a => a.id === 65)!.rmp_break_from).toBeUndefined()
     const rows = days[1].assignments.map(a => ({ id: a.id, minutes: Number(a.place.place_time.slice(0, 2)) * 60 + Number(a.place.place_time.slice(3)), who: a.participants.map(p => p.user_id) }))
-    expect([...rmpFlightBreaks(rows, bookings, '2026-11-06', whoOf)]).toEqual([63])
+    expect(rmpFlightBreaks(rows, bookings, '2026-11-06', whoOf)).toEqual([[61, 63]])
     // A tow between three-letter places is no flight (Astra 2); a flight for nobody in particular breaks every path.
-    expect(rmpFlightBreaks(rows, [{ id: 99, type: 'other', title: 'Tow RRC → MTC', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => []).size).toBe(0)
-    expect([...rmpFlightBreaks(rows, [{ id: 98, type: 'other', title: 'DL 1 MQT → MSP', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => [])].sort()).toEqual([63, 64])
+    expect(rmpFlightBreaks(rows, [{ id: 99, type: 'other', title: 'Tow RRC → MTC', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => [])).toEqual([])
+    expect(rmpFlightBreaks(rows, [{ id: 98, type: 'other', title: 'DL 1 MQT → MSP', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => []).sort()).toEqual([[61, 63], [62, 64]])
+  })
+
+  it('a driver meeting the flyers at PDX keeps the road in: the break is the flyers\' leg, through the real share adapter (P6 R2, Astra 2, Sol 3)', () => {
+    // One arrival row (PDX 10:05) shared by the two flyers and one driver (13) who drove up from St Helens.
+    const day = { id: 616, date: '2026-11-06', assignments: [
+      { id: 71, notes: 'Leave for MQT', participants: who(FLY), place: P(151, '05:00') },
+      { id: 72, notes: 'Drive to PDX', participants: who([13]), place: P(154, '08:30') },
+      { id: 73, notes: 'Meet at PDX', participants: who([7, 9, 13]), place: P(153, '10:05') },
+      { id: 74, notes: 'Shop', participants: who([7, 9, 13]), place: P(157, '12:00') }] }
+    const assignments = { 616: day.assignments.map(a => ({ id: a.id, notes: a.notes, place: { ...a.place } })) }
+    const data: RmpShareData = { ...shareData, who: new Map(day.assignments.map(a => [a.id, a.participants.map(p => p.user_id)])) }
+    rmpShareEnrich({ days: [day], assignments, notes: { 616: [] }, rawNotes: [], reservations: [], data })
+    const rows = assignments[616] as { id: number; rmp_break_from?: number[]; rmp_paths?: number[] }[]
+    expect(rows.find(a => a.id === 73)!.rmp_break_from).toEqual([71]) // the flyers' leg 71 → 73 breaks; the driver's 72 → 73 does not
+    expect(rows.filter(a => a.rmp_break_from).map(a => a.id)).toEqual([73])
+    // Drawn as SharedPlanView draws it (the same rows, the same order): per path, a new line only at the marked edge.
+    const draw = (path: typeof rows) => path.reduce<{ segs: number[][]; prev: number | null }>((acc, a) => { const broken = acc.prev != null && (a.rmp_break_from ?? []).includes(acc.prev); if (!acc.segs.length || broken) acc.segs.push([a.id]); else acc.segs[acc.segs.length - 1].push(a.id); return { segs: acc.segs, prev: a.id } }, { segs: [], prev: null }).segs
+    const pathIds = [...new Set(rows.flatMap(a => a.rmp_paths ?? []))]
+    const lines = pathIds.flatMap(id => draw(rows.filter(a => (a.rmp_paths ?? [id]).includes(id)))).filter(s => s.length > 1)
+    expect(lines).toEqual([[73, 74], [72, 73, 74]]) // the flyers: PDX → shop only; the driver: St Helens → PDX → shop intact
+  })
+
+  it('a cross-day booking resolves each clock on its own day, on the chief\'s card too (P6 R2, Sol 1)', () => {
+    // Friday 10:30 at PDX (Pacific) → Monday 13:00, after DL 1712 landed the flyers at MSP (Central).
+    const sr = shared.reservations.find(r => r.id === crossDay.id) as { rmp_zone_start?: string | null; rmp_zone_end?: string | null }
+    expect([sr.rmp_zone_start, sr.rmp_zone_end], 'share').toEqual([PT, CT])
+    expect(rmpBookingFeedZones(crossDay, feedCtx), 'feed').toEqual({ start: PT, end: CT, endUnknown: false })
+    expect(rmpBookingZonesInPlan(crossDay), 'cards: the computed result').toEqual({ start: PT, end: CT, endUnknown: false })
+    expect(rmpBookingCardTags(crossDay), 'cards (signed in)').toEqual(['PT', 'CT'])
+    const fri = dayRows(days[1], new Map(places.map(p => [p.id, p])), () => '', [...bookings, crossDay]).find(r => r.resId === crossDay.id)!
+    const mon = dayRows(days[2], new Map(places.map(p => [p.id, p])), () => '', [...bookings, crossDay]).find(r => r.resId === crossDay.id)!
+    expect([fri.zone, mon.zone], 'print: starts on Friday, ends on Monday').toEqual([PT, CT])
   })
 
   it('a clock conflict is marked by the share adapter, the planner tags and the print (P6 R1, Sol 2)', () => {

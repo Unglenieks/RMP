@@ -2,6 +2,7 @@
 // rows by the same rule, so a chip always describes the leg the map draws (Panel FT3 R10, Sol).
 // The rule itself lives in shared rally.ts, so the share page's server-side paths use it too (P5 R2, Sol).
 export { rmpRouteGroups } from '@trek/shared'
+import { rmpRouteGroups } from '@trek/shared'
 
 // The flight rule lives in shared rally.ts (the feed uses it too); test_fill.py checks it against fill's transport_match.
 export { rmpIsFlightLike } from '@trek/shared'
@@ -104,8 +105,13 @@ export type RmpRoutePoint = Pt & { rmpPin?: [number, number] }
 
 /** RMP (P6 R1, Sol 6): a leg's chip while the router works, or when it refused: a stand-in segment with the status as its
  *  text and no figures (duration 0, so no slack arithmetic; distance 0, so no total grows). `rmpStatus` marks it. */
-export function rmpPlaceholderLegs<P extends Pt & { rmpPin?: [number, number]; isPlace?: boolean }>(run: readonly P[], status: 'pending' | 'unrouted', mode: string, hotelBookendOf?: (a: P, b: P) => string | undefined): Record<string, unknown>[] {
-  const text = status === 'pending' ? 'working out drive times…' : 'no drive time: the router gave no road'
+export type RmpLegStatus = 'pending' | 'unrouted' | 'unreachable'
+/** The chip text for a leg with no drive time: the router is still working, answered with no road, or could not be reached
+ *  or was busy (P6 R2, Opus N8: "no road" read as if no road existed when the router was down). */
+export const rmpLegStatusText = (status: RmpLegStatus): string =>
+  status === 'pending' ? 'working out drive times…' : status === 'unreachable' ? 'router unreachable or busy: drive times will load when it answers' : 'no drive time: the router gave no road'
+export function rmpPlaceholderLegs<P extends Pt & { rmpPin?: [number, number]; isPlace?: boolean }>(run: readonly P[], status: RmpLegStatus, mode: string, hotelBookendOf?: (a: P, b: P) => string | undefined): Record<string, unknown>[] {
+  const text = rmpLegStatusText(status)
   const out: Record<string, unknown>[] = []
   for (let i = 0; i + 1 < run.length; i++) {
     const a = run[i], b = run[i + 1]
@@ -161,6 +167,26 @@ export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Places, rowO
     if (cur.length >= 2) out.push(cur)
   }
   return out
+}
+
+/** RMP (P6 R2, Opus M1b): on a day whose rows split into groups (rmpRouteGroups), the legs each group drives: pairs of row
+ *  indexes [from, to] for consecutive located venue rows WITHIN a path, adjacent on the day's list or not (the tow crew's
+ *  Baker City → Biggs Junction with the flyers' PDX row between them). One path: nothing (the day's list already pairs
+ *  neighbours). The phone timeline attaches each leg under its origin row, as the desktop does. */
+export function rmpGroupLegPairs(rows: readonly { kind: string; who: number[]; located: boolean }[]): [number, number][] {
+  const paths = rmpRouteGroups(rows.map((r, i) => ({ kind: r.kind, who: r.who, i, located: r.located })))
+  if (paths.length < 2) return []
+  const out: [number, number][] = []
+  for (const path of paths) {
+    const stops = path.filter(e => e.kind === 'place' && e.located)
+    for (let k = 1; k < stops.length; k++) if (!out.some(p => p[0] === stops[k - 1].i && p[1] === stops[k].i)) out.push([stops[k - 1].i, stops[k].i])
+  }
+  return out
+}
+
+/** A leg's chip named for where it goes, where a row has legs into two groups ("→ TC3 SS3 · 46 min"; P6 R2, Opus M1). */
+export function rmpLegTo<S extends { noteText?: string }>(seg: S, name: string | null | undefined): S {
+  return name ? { ...seg, noteText: [`→ ${name}`, seg.noteText].filter(Boolean).join(' · ') } : seg
 }
 
 /** A point as a drive arrives at it (a stage's line start) or leaves it (its finish), its pin kept as `rmpPin`. */

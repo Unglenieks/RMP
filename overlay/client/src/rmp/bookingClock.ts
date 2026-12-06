@@ -1,7 +1,7 @@
 // RMP: a booking carries its own date, so it doesn't need the rally-night guess. 01:30 on the plan day's own date (the
 // first day of the trip, which has no evening before it) is early that morning: no "+1", sorted first; 01:30 on the
 // next date is the end of the plan day: "+1", sorted last (Panel FT3 R5, Sol). A clock with no date keeps the rule.
-import { isAfterMidnight, rallyClock, rallyMinutes, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesAt, rmpBookingZonesKnown, rmpDayAnchors, rmpIsFlightLike, rmpOnDay, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
+import { isAfterMidnight, rallyClock, rallyMinutes, rmpBookingEndUnknown, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesAt, rmpBookingZonesKnown, rmpBookingZonesOnDays, rmpDayAnchors, rmpIsFlightLike, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
 import { placeZone } from './printModel'
 import { rmpTravelerIds } from './routeGroups'
@@ -42,6 +42,13 @@ export function rmpBookingZoneHint(title: string | null | undefined, location: s
   const short = (z: string) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || z } catch { return z } }
   const sides = rmpBookingZoneSides(title, location, type)
   const flight = rmpIsFlightLike({ type, title, location })
+  // A flight whose arrival has no zone basis, written without a separator ("MSP 13:10 (CT), arrival ABE 15:30"): the same
+  // "?" and no calendar time as with an arrow (P6 R2, Sol 2).
+  if (!sides && flight && rmpBookingEndUnknown(title, location, type)) {
+    const known = rmpBookingZonesKnown(title, location, type)
+    if (known[0]) return `The end's zone isn't written and its airport isn't known: the plan shows its arrival as "?" and the calendar leaves it out. Write it, e.g. "${short(known[0])} departure → MSP (Central)".`
+    return `Neither end's zone is written and no airport is known: the calendar reads the departure where its travelers are and leaves the arrival out. Write each end's zone or airport, e.g. "MQT (Eastern) → MSP (Central)".`
+  }
   if (sides && (sides[0] == null) !== (sides[1] == null)) {
     // The same rule as the calendar, the daily sheet and the crew link (P5 R4, Astra; shared rmpBookingZonesKnown): a
     // flight's unknown arrival is shown as "?" and left out of the calendar; its unknown departure is read where its
@@ -75,29 +82,44 @@ export function rmpBookingCardTags(r: { id?: number; day_id?: number | null; pla
   return [z.start ? at(z.start, r.reservation_time) : '?', z.end ? at(z.end, r.reservation_end_time || r.reservation_time) : '?']
 }
 
-/** RMP: a booking's two clock zones from the signed-in plan in the store, by THE rule (shared rmpBookingZonesAt) with the
- *  inputs the feed, print and share page give it: the booking's plan day's venue rows (their people and places), every
- *  booking's known ends (rmpDayAnchors) and the booking's own linked place. Null when the store holds no plan (signed out)
- *  or the booking is on no plan day. */
+/** RMP: the zone of a booking's own linked venue (place_id → the plan's places in the store), or null. The feed and the
+ *  share page read the booking's place too; the planner tags and the print day sheet read it through this (P6 R2, Fable F1). */
+export function rmpOwnPlaceZone(r: { place_id?: number | null } | null | undefined): string | null {
+  if (r?.place_id == null) return null
+  const places = ((useTripStore.getState() as { places?: { id: number; lat?: number | null; lng?: number | null }[] }).places || [])
+  return placeZone(places.find(p => Number(p.id) === Number(r.place_id)))
+}
+
+/** RMP: a booking's two clock zones from the signed-in plan in the store, by THE rule (shared rmpBookingZonesOnDays, the
+ *  function the feed uses): each clock on ITS OWN plan day with that day's venue rows (their people and places), every
+ *  booking's known ends (rmpDayAnchors) and the booking's own linked place. A Friday pickup returned on Monday reads its
+ *  return on Monday (P6 R2, Sol 1). Null when the store holds no plan (signed out). */
 export function rmpBookingZonesInPlan(r: { id?: number; day_id?: number | null; place_id?: number | null; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; travelers?: { user_id?: number; id?: number }[] }): RmpBookingZones | null {
-  const st = useTripStore.getState() as { days?: { id: number; date?: string | null }[]; assignments?: Record<string, Record<string, unknown>[]>; reservations?: Record<string, unknown>[]; places?: { id: number; lat?: number | null; lng?: number | null }[] }
+  const st = useTripStore.getState() as { days?: { id: number; date?: string | null }[]; assignments?: Record<string, Record<string, unknown>[]>; reservations?: Record<string, unknown>[] }
   const days = st.days || []
   if (!days.length) return null
-  const iso = String(r.reservation_time || r.reservation_end_time || '')
-  const civil = dateOf(iso)
-  // The plan day: the one the booking is filed on, else its own date (00:00–03:59 is the night before's, when the plan has it).
-  const prev = civil ? (() => { const d = new Date(`${civil}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) })() : null
-  const day = days.find(d => r.day_id != null && d.id === r.day_id) ?? (civil && isAfterMidnight(iso) ? days.find(d => d.date === prev) : undefined) ?? days.find(d => d.date === civil)
-  if (!day?.date) return null
-  const rows: RmpZoneRow[] = (st.assignments?.[String(day.id)] || []).flatMap(a => {
-    const place = a.place as { lat?: number | null; lng?: number | null; place_time?: string | null } | undefined
-    const t = rallyClock((a.assignment_time as string | null) || place?.place_time)
-    if (t == null || place?.lat == null) return []
-    return [{ minutes: t, text: String(a.notes ?? ''), placeZone: placeZone(place), hasPlace: true, who: ((a.participants as { user_id: number }[] | undefined) || []).map(p => Number(p.user_id)) }]
-  })
   const all = (st.reservations || []) as unknown as (RmpDayBooking & { travelers?: { user_id?: number; id?: number }[] })[]
   const whoOf = (id: number) => rmpTravelerIds(all.find(x => Number(x.id) === id))
-  const own = r.place_id != null ? placeZone((st.places || []).find(p => Number(p.id) === Number(r.place_id))) : null
-  return rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: rmpTravelerIds(r), placeZone: own,
-    startMin: rmpOnDay(r.reservation_time, day.date), endMin: rmpOnDay(r.reservation_end_time, day.date) }, [...rows, ...rmpDayAnchors(all, day.date, whoOf)], day.date)
+  const rowsOf = (day: { id: number; date?: string | null }): RmpZoneRow[] => [
+    ...(st.assignments?.[String(day.id)] || []).flatMap(a => {
+      const place = a.place as { lat?: number | null; lng?: number | null; place_time?: string | null } | undefined
+      const t = rallyClock((a.assignment_time as string | null) || place?.place_time)
+      if (t == null || place?.lat == null) return []
+      return [{ minutes: t, text: String(a.notes ?? ''), placeZone: placeZone(place), hasPlace: true, who: ((a.participants as { user_id: number }[] | undefined) || []).map(p => Number(p.user_id)) }]
+    }),
+    ...rmpDayAnchors(all, day.date, whoOf),
+  ]
+  if (!rmpPlanDay(r, days)) return null
+  return rmpBookingZonesOnDays({ id: r.id, title: r.title, location: r.location, type: r.type, who: rmpTravelerIds(r), placeZone: rmpOwnPlaceZone(r), reservation_time: r.reservation_time, reservation_end_time: r.reservation_end_time }, days, rowsOf)
+}
+
+/** Whether a booking falls on any plan day (by its filed day or its own dates). */
+function rmpPlanDay(r: { day_id?: number | null; reservation_time?: string | null; reservation_end_time?: string | null }, days: { id: number; date?: string | null }[]): boolean {
+  if (r.day_id != null && days.some(d => d.id === r.day_id)) return true
+  for (const iso of [r.reservation_time, r.reservation_end_time]) {
+    const civil = dateOf(iso); if (!civil) continue
+    const prev = new Date(`${civil}T12:00:00Z`); prev.setUTCDate(prev.getUTCDate() - 1)
+    if (days.some(d => d.date === civil || (isAfterMidnight(String(iso)) && d.date === prev.toISOString().slice(0, 10)))) return true
+  }
+  return false
 }
