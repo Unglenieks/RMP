@@ -107,3 +107,14 @@ describe('RMP leg slack follows the order the day shows (Sol R10)', () => {
     expect(slack.has(71)).toBe(false)
   })
 })
+
+describe('RMP stage-pin estimate on a chip (Sol P5 R1)', () => {
+  it('marks a leg that ends at a stage venue with a track', async () => {
+    const { useTripStore } = await import('../store/tripStore')
+    const { rmpTowSeg } = await import('./tow')
+    useTripStore.setState({ places: [{ id: 5, lat: 45.9, lng: -123.1, route_geometry: '[[45.9,-123.1],[45.95,-123.2]]' }] } as never)
+    const seg = { from: [45.86, -122.82], to: [45.9, -123.1], duration: 2820, distance: 39400, durationText: '47 min', drivingText: '47 min', distanceText: '24.5 mi' }
+    expect(rmpTowSeg(seg as never, false).noteText).toBe('est. via stage pin')
+    expect(rmpTowSeg({ ...seg, to: [45.0, -122.0] } as never, false).noteText).toBeUndefined()
+  })
+})

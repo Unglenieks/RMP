@@ -11,6 +11,8 @@
     "minutes_before_first": 60,
     "text": "Wake up",
     "night_gap_minutes": 240,
+    "first_day_after": 720,
+    "_first_day_doc": "No wake-up on the trip's first day when its first row is at or after first_day_after (an afternoon start; P5 R1, Sol).",
     "_night_doc": "A row after midnight (00:00-03:59, still the evening's plan day) that a person reaches after night_gap_minutes without rows of theirs is an early start (\"Leave for PDX 03:15\"): their wake-up goes before it on the same plan day, their bed before that, and they are already up for the next day's wake-up and breakfast. A wake-up the rule puts before 04:00 goes on the plan day before, where that clock time belongs (field test 5, B3)."
   },
   "meals": [

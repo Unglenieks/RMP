@@ -241,3 +241,23 @@ describe('bookings on the printed day sheets', () => {
     expect(tagOf(m, 'transport', 93)).toBe('PT')
   })
 })
+
+// P5 R1 (Sol): one row for two groups in two zones says so, on screen and on paper.
+describe('a row for people in two zones', () => {
+  it('shows ET/MT', () => {
+    const D5 = 4108
+    useTripStore.setState({ days: [{ id: D5, date: '2026-11-05' }] } as never)
+    const MQT = { lat: 46.35, lng: -87.4 }, BOI = { lat: 43.6, lng: -116.2 }
+    const assignments = [
+      { id: 101, order_index: 0, notes: 'RRC shop', participants: [{ user_id: 7 }], place: { id: 201, name: 'RRC shop', place_time: '16:30', ...MQT } },
+      { id: 102, order_index: 1, notes: 'Client shop', participants: [{ user_id: 11 }], place: { id: 202, name: 'Client shop', place_time: '17:30', ...BOI } },
+    ]
+    const notes = [{ id: 103, sort_order: 0, time: '18:00', text: 'Dinner at home', rmp_people: '[7,11]' }]
+    const m = getMergedItems({ dayAssignments: assignments, dayNotes: notes, dayTransports: [], dayId: D5 })
+    expect(tagOf(m, 'note', 103)).toBe('ET/MT')
+    const day = { id: D5, date: '2026-11-05', assignments: assignments.map(a => ({ ...a, participants: a.participants })), notes_items: notes }
+    const printed = dayRows(day, new Map())
+    const dinner = printed.find(r => r.what.startsWith('Dinner'))!
+    expect(rmpTimeCell(dinner, day.date, false, 'America/Detroit').map(p => p.text).join('')).toBe('1800 ET/MT')
+  })
+})

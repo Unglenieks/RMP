@@ -1273,6 +1273,8 @@ def cmd_fill(api: Api, args) -> None:
         wake_at[d['id']] = w
         if not cand and up:
             continue  # everyone on that day's rows is up already
+        if i == 0 and first['t'] >= rules['wake'].get('first_day_after', 720):
+            continue  # the trip starts in the afternoon (packing at the shop at 16:30): nobody needs waking (P5 R1, Sol)
         text = rules['wake']['text']
         plan[tgt].append((w % 1440, text))
         left = team_day[d['id']] - up

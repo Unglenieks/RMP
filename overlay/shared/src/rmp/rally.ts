@@ -115,6 +115,23 @@ export function rmpRowZones(rows: RmpZoneRow[]): (string | null)[] {
   return rows.map(r => zoneFromText(r.text) ?? (r.hasPlace ? r.placeZone : r.minutes == null ? null : zoneAtTime(r.minutes, mine(r.who))))
 }
 
+/** For each row: the zones its people are in when they are in more than one (a "Dinner at home" for the Marquette crew
+ *  and the Boise crew: [Detroit, Boise]), else []. Such a row reads one clock in two zones; the screen and printout say
+ *  so ("ET/MT") so the chief can split it (P5 R1, Sol). A zone written in the row decides it. */
+export function rmpRowMixedZones(rows: RmpZoneRow[]): string[][] {
+  const places = rows.filter(r => r.hasPlace && r.minutes != null && r.who?.length)
+  return rows.map(r => {
+    if (r.hasPlace || r.minutes == null || !r.who || r.who.length < 2 || zoneFromText(r.text)) return []
+    const zones = new Set<string>()
+    for (const u of r.who) {
+      const own = places.filter(p => p.who!.includes(u)).map(p => [p.minutes as number, p.placeZone] as [number, string | null])
+      const z = own.length ? zoneAtTime(r.minutes, own) : null
+      if (z) zones.add(z)
+    }
+    return zones.size > 1 ? [...zones] : []
+  })
+}
+
 /** The fixed UTC offset (minutes) a row names when it writes a daylight or standard abbreviation itself ("01:30 (CST)"
  *  is -360, "(CDT)" -300); null for a generic "CT" or none. On the night the clocks go back such a row means one of
  *  the two 01:30s, and the calendar exports exactly that instant (Panel FT3 R5, Sol). */
@@ -253,5 +270,43 @@ export function rmpOccurrenceTag(date: string, hhmm: string, zone: string | null
  *  single zone (field test 5 B2; Panel FT3 R10, Sol). The calendar feed and the printout both read it. */
 export function rmpBookingZones(title: string | null | undefined, location: string | null | undefined): string[] {
   const t = zonesFromText(title ?? ''), l = zonesFromText(location ?? '')
-  return t.length > 1 ? t : l.length > 1 ? l : t.length ? t : l
+  const written = t.length > 1 ? t : l.length > 1 ? l : t.length ? t : l
+  if (written.length > 1) return written
+  // Else the airports it names ("DL 4150 MQT → MSP"): a written zone still wins for its end (P5 R1, Sol: an airport-only
+  // flight was read in the plan's zone, 2 h late).
+  const airports = rmpAirportZones(`${title ?? ''} ${location ?? ''}`)
+  if (airports.length > 1) return written.length ? [written[0], airports[airports.length - 1]] : airports
+  return written.length ? written : airports
+}
+
+// Airports RRC flies through (North America), by IATA code. Only a booking's title or location is read for them.
+const AIRPORT_ZONE: Record<string, string> = Object.fromEntries(Object.entries({
+  'America/New_York': 'ATL BOS BWI CLT CVG CLE CMH DCA IAD FLL JFK LGA EWR MCO MIA PHL PIT RDU TPA BDL ALB BUF ROC SYR PWM BGR BTV MHT ORF RIC JAX CHS SAV GSP TYS CHA',
+  'America/Detroit': 'DTW GRR MQT CMX TVC LAN FNT MBS PLN APN CIU ESC AZO',
+  'America/Indiana/Indianapolis': 'IND',
+  'America/Toronto': 'YYZ YOW YUL YQB YTZ YXU YQT',
+  'America/Halifax': 'YHZ',
+  'America/Chicago': 'ORD MDW MSP MKE STL MCI DFW DAL IAH HOU AUS SAT MSY MEM BNA OMA DSM GRB ATW MSN RST DLH CID TUL OKC LIT IMT IWD RHI CWA EAU LSE',
+  'America/Winnipeg': 'YWG',
+  'America/Denver': 'DEN SLC ABQ COS BZN BIL JAC GJT ASE EGE',
+  'America/Boise': 'BOI',
+  'America/Phoenix': 'PHX TUS',
+  'America/Edmonton': 'YYC YEG',
+  'America/Los_Angeles': 'LAX SFO OAK SJC SAN SMF SEA PDX GEG LAS RNO BUR ONT SNA PSP EUG MFR RDM',
+  'America/Vancouver': 'YVR YLW YYJ',
+  'America/Anchorage': 'ANC FAI',
+  'Pacific/Honolulu': 'HNL OGG',
+}).flatMap(([zone, codes]) => codes.split(' ').map(c => [c, zone])))
+
+/** The zones of the airports a text names by IATA code, in order ("MQT → MSP": Detroit, Chicago). */
+export function rmpAirportZones(text: string): string[] {
+  return [...text.matchAll(/\b([A-Z]{3})\b/g)].map(m => AIRPORT_ZONE[m[1]]).filter((z): z is string => !!z)
+}
+
+/** The UTC instant (ms) of a wall clock in a zone on a date (its first occurrence), or null. */
+export function rmpWallUtc(zone: string | null | undefined, date: string, hhmm: string): number | null {
+  if (!zone || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d\d:\d\d/.test(hhmm)) return null
+  const offs = rmpWallOffsets(zone, date, hhmm.slice(0, 5))
+  if (!offs.length) return null
+  return Date.parse(`${date}T${hhmm.slice(0, 5)}:00Z`) - Math.max(...offs) * 60000
 }

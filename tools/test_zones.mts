@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -56,6 +56,13 @@ assert.equal(rmpWrittenOffsetFor('Watch (CDT) until (CST)', '01:15', 'end'), -36
   const s = rmpRowStartUtc('2026-11-01', '00:50', CT, 'Radio watch 00:50 to 01:10 (CST)') ?? Date.parse('2026-11-01T05:50:00Z')
   assert.equal(new Date(rmpRowEndUtc(s, '01:10', CT, '2026-11-01', 'Radio watch 00:50 to 01:10 (CST)')).toISOString(), '2026-11-01T07:10:00.000Z')
   assert.equal(rmpRowStartUtc('2026-11-01', '01:30', CT, 'Watch 01:30 to 01:10 (CST)'), Date.parse('2026-11-01T06:30:00Z'), 'the end tag is not the start\'s')
+}
+
+// P5 R1 (Sol): a row for the Marquette crew and the Boise crew reads one clock in two zones; one written zone decides.
+{
+  const rows = [pw(16 * 60 + 30, 'RRC shop', ET, [7, 9]), pw(17 * 60 + 30, 'Client shop', MT, [11, 12]),
+    nw(18 * 60, 'Dinner at home', [7, 9, 11, 12]), nw(18 * 60, 'Dinner (ET)', [7, 9, 11, 12]), nw(18 * 60, 'Crew dinner', [7, 9])]
+  assert.deepEqual(rmpRowMixedZones(rows).map(m => m.sort()), [[], [], [ET, MT].sort(), [], []])
 }
 
 // A row that writes its daylight/standard abbreviation is an exact instant (the second 01:30 on fall-back night).

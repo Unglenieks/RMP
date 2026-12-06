@@ -165,6 +165,13 @@ const hm = (sec: number) => { const m = Math.round(sec / 60); return m >= 60 ? `
 
 /** A drive leg out of a stop left while towing: the time ×1.25, marked "towing". With the minutes the plan leaves
  *  for the leg, a drive that doesn't fit says so ("⚠ 40 min short"). Other legs unchanged. */
+/** Whether a routed leg starts or ends at a venue that carries a stage track (within 150 m of its pin). */
+export function rmpTouchesStage(seg: RouteSegment): boolean {
+  const places = ((useTripStore.getState() as Any).places || []) as Any[]
+  const near = (pt: [number, number] | undefined, p: Any) => !!pt && p.lat != null && Math.abs(pt[0] - Number(p.lat)) < 0.0014 && Math.abs(pt[1] - Number(p.lng)) < 0.002
+  return places.some(p => p.route_geometry && (near(seg.from, p) || near(seg.to, p)))
+}
+
 export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackMin?: number): RouteSegment {
   if (seg && slackMin != null && Number.isNaN(slackMin)) {
     // Two groups' rows next to each other: not a drive anyone makes (field test 5, B8). The phone hides a leg under 50 m.
@@ -172,11 +179,13 @@ export function rmpTowSeg(seg: RouteSegment, towing: boolean | undefined, slackM
   }
   if (!seg || seg.mode === 'walking' || !(seg.duration > 0)) return seg
   const sec = seg.duration * (towing ? RMP_TOW_FACTOR : 1)
-  const notes = [seg.noteText, towing ? 'towing' : null]
+  // A leg to or from a stage venue with a track is routed via the venue pin: an estimate (P5 R1, Sol; field test 5, B7).
+  const stage = rmpTouchesStage(seg)
+  const notes = [seg.noteText, towing ? 'towing' : null, stage ? 'est. via stage pin' : null]
   // Negative slack (the first row ends after the next one starts) is short by the drive and the overlap (Astra).
   const short = slackMin != null ? Math.round(sec / 60) - slackMin : 0
   if (short >= 5) notes.push(`⚠ ${hm(short * 60)} short`)
-  if (!towing && short < 5) return seg
+  if (!towing && short < 5 && !stage) return seg
   const text = hm(sec)
   return { ...seg, durationText: text, drivingText: text, noteText: notes.filter(Boolean).join(' · ') }
 }

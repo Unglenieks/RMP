@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZones, rmpIsFallBackNight, rmpRowZones, zoneFromText } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZones, rmpIsFallBackNight, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -95,7 +95,7 @@ export function splitWho(text: string): { what: string; who: string } {
   return m ? { what: text.slice(0, m.index).trim(), who: m[1] } : { what: text || '', who: '' }
 }
 
-export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean; sortKey?: number; nextDay?: boolean; endNextDay?: boolean }
+export interface Row { time: string | null; end?: string | null; where: string; what: string; who: string; whoIds: number[]; order: number; auto: boolean; zone?: string | null; geoZone?: string | null; zoneText?: string; endZone?: string | null; booking?: boolean; sortKey?: number; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[] }
 
 /** The zone of a place (IANA), from its coordinates; null without them. */
 export function placeZone(p: Any | null | undefined): string | null {
@@ -217,7 +217,10 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const both = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(dayZone, day.date)
   // Every row's zone by the one rule the calendar feed calls too (rmpRowZones in shared rally.ts), before sorting:
   // a place-less row sorts in the zone the crew is in at that time (Panel FT3 R9, Astra: a Detroit note by Chicago time).
-  const zones = rmpRowZones(rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds })))
+  const zoneRows = rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.zoneText ?? r.what, placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds }))
+  const zones = rmpRowZones(zoneRows)
+  // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
+  rmpRowMixedZones(zoneRows).forEach((m, i) => { if (m.length) rows[i].mixedZones = m })
   rows.forEach((r, i) => { r.zone = r.booking && r.zone ? r.zone : zones[i]; if (r.booking && !r.endZone) r.endZone = r.zone })
   // A booking orders by its own date (sortKey); everything else by the rally-day clock.
   const key = (r: Row) => (r.time == null ? -1e4 : r.sortKey != null && (!both || r.sortKey < 0) ? r.sortKey : both

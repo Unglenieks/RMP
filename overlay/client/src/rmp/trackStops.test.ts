@@ -43,3 +43,16 @@ describe('RMP one line per group', () => {
     expect(runs.length).toBe(1)
   })
 })
+
+// P5 R1 (Sol): a flight filed as "Other" (no airports located) ends the flyers' road line.
+describe('RMP a flight breaks the road line', () => {
+  const P = (id: number, lat: number, lng: number) => ({ id, name: `P${id}`, lat, lng, route_geometry: null })
+  const ps = [P(21, 46.35, -87.40) /* MQT */, P(22, 46.55, -87.39) /* shop */, P(23, 45.59, -122.60) /* PDX */, P(24, 45.75, -122.88)]
+  const row = (id: number, placeId: number, time: string) => ({ id, day_id: 3, order_index: id, place: { ...ps.find(p => p.id === placeId), place_time: time }, place_id: placeId, participants: [{ user_id: 7 }] })
+  it('draws no road from Marquette to Portland across DL 4150', () => {
+    const flight = { id: 31, type: 'other', day_id: 3, end_day_id: 3, title: 'DL 4150 MQT → MSP', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T10:05', travelers: [{ user_id: 7 }] }
+    const runs = buildDayRouteRuns(3, { days: [{ id: 3, day_number: 1, date: '2026-11-06' }], assignments: { '3': [row(1, 22, '04:30'), row(2, 21, '05:00'), row(3, 23, '10:30'), row(4, 24, '11:30')] },
+      reservations: [flight], accommodations: [], optimizeFromAccommodation: false, toursEnabled: false, places: ps } as never)
+    expect(runs.map(r => r.map(p => ps.find(x => x.lat === p.lat)!.id))).toEqual([[22, 21], [23, 24]])
+  })
+})

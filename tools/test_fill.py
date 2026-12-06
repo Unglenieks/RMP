@@ -1015,5 +1015,22 @@ b = {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
 api, res = run(b, {('Lodge', 'Shop'): (5400, 90000)})
 check('a stop mentioning a call keeps its drive leg (90 min in 120)', any('Leave for Shop' in x['text'] for x in api.added), (api.added, res.get('too_tight')))
 
+# The map's flight rule (overlay/client/src/rmp/routeGroups.ts rmpIsFlightLike) agrees with fill's transport_match.
+_rg = (pathlib.Path(__file__).parent.parent / 'overlay/client/src/rmp/routeGroups.ts').read_text()
+_js = {k: _re.search(rf'^const {k} = /(.*)/(i?)$', _rg, _re.M) for k in ('RMP_TRANSPORT_WORDS', 'RMP_FLIGHT_NO', 'RMP_AIRPORT_PAIR')}
+_jsre = [_re.compile(m.group(1), _re.I if m.group(2) else 0) for m in _js.values()]
+_py = _re.compile(rules['drive_legs']['transport_match'] if 'transport_match' in rules.get('drive_legs', {}) else rules['transport_match'])
+for _ph in ['DL 4150 MQT → MSP', 'Enterprise PDX · Ram 1500 crew cab', 'Amtrak Cascades', 'Service space SS1 to SS4', 'AC 8642 YUL', 'Greyhound to Boise', 'US 30 to St Helens', 'Ferry to the island']:
+    check(f'map and fill agree a booking is a flight: {_ph}', any(r.search(_ph) for r in _jsre) == bool(_py.search(_ph)), _ph)
+
+# P5 R1 (Sol): a trip that starts with an afternoon row (packing at the shop at 16:30) gets no first-day wake-up.
+b = {'places': [hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-05', 'notes_items': [], 'assignments': [stop('16:30', hq, 'Pack the trailer', who=(2,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-06', 'notes_items': [], 'assignments': [stop('09:00', hq, 'Depart', who=(2,))]}]}
+api, res = run(b, {})
+check('no wake-up on an afternoon first day', not any(x['text'].endswith('Wake up') and x['day_id'] == 1 for x in api.added if 'day_id' in x)
+      and not any(x['text'].endswith('Wake up') and x.get('time', '') >= '14:00' for x in api.added), api.added)
+check('the next morning still gets its wake-up', any(x['text'].endswith('Wake up') and x.get('time') == '08:00' for x in api.added), api.added)
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

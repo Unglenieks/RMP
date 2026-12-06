@@ -1,7 +1,7 @@
 // RMP: a booking carries its own date, so it doesn't need the rally-night guess. 01:30 on the plan day's own date (the
 // first day of the trip, which has no evening before it) is early that morning: no "+1", sorted first; 01:30 on the
 // next date is the end of the plan day: "+1", sorted last (Panel FT3 R5, Sol). A clock with no date keeps the rule.
-import { isAfterMidnight, rallyMinutes } from '@trek/shared'
+import { isAfterMidnight, rallyMinutes, rmpBookingZones } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
 
 const dateOf = (raw: string | null | undefined) => /^(\d{4}-\d{2}-\d{2})/.exec(String(raw || ''))?.[1] ?? null
@@ -30,5 +30,13 @@ export function rmpBookingKey(raw: string | null | undefined, minutes: number | 
   return rallyMinutes(minutes)
 }
 
-/** Under a booking's location (field test 5, B2): a flight entered as "Other" is read in each end's written zone. */
-export const RMP_BOOKING_ZONE_HINT = 'A flight or a trip between time zones: write each end\'s zone, e.g. "MQT (Eastern) → MSP (Central)". The calendar reads the start in the first zone and the end in the second.'
+/** Under a booking's location (field test 5, B2; P5 R1, Sol): which zone the calendar reads each end in, from the title,
+ *  the location or the airports named, and how to write it when that is a guess. */
+export function rmpBookingZoneHint(title: string | null | undefined, location: string | null | undefined, date?: string | null): string {
+  const zones = rmpBookingZones(title, location)
+  const d = /^\d{4}-\d{2}-\d{2}/.test(String(date || '')) ? String(date).slice(0, 10) : new Date().toISOString().slice(0, 10)
+  const short = (z: string) => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${d}T12:00:00Z`)).find(x => x.type === 'timeZoneName')?.value?.replace(/^([A-Z])[SD]T$/, '$1T') || z } catch { return z } }
+  if (zones.length > 1 && zones[0] !== zones[zones.length - 1]) return `Calendar: starts in ${short(zones[0])}, ends in ${short(zones[zones.length - 1])}.`
+  if (zones.length) return `Calendar: ${short(zones[0])} at both ends. A flight between zones: write each end's zone or airport, e.g. "MQT (Eastern) → MSP (Central)".`
+  return 'No zone written: the calendar reads it where the crew is that day. A flight or a trip between zones: write each end\'s zone or airport, e.g. "MQT (Eastern) → MSP (Central)".'
+}
