@@ -156,7 +156,9 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     : iso.slice(0, 10) === day.date ? (minutesOf(iso.slice(11, 16)) ?? 0) >= RMP_DAY_CUTOFF_MINUTES : iso.slice(0, 10) === next(String(day.date)) && (minutesOf(iso.slice(11, 16)) ?? 0) < RMP_DAY_CUTOFF_MINUTES)
   return reservations.flatMap((r): Row[] => {
     const st = String(r.reservation_time || ''), en = String(r.reservation_end_time || '')
-    if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || !/T\d\d:\d\d/.test(st)) return []
+    // A booking with a clock at either end: a date-only pickup with a timed 08:15 return still prints its return (P5 R2,
+    // Astra).
+    if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || (!/T\d\d:\d\d/.test(st) && !/T\d\d:\d\d/.test(en))) return []
     const zones = rmpBookingZones(r.title, r.location)
     const endDay = r.end_day_id ?? r.day_id
     const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || Number(endDay) === Number(r.day_id ?? endDay)
@@ -166,13 +168,13 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
       auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`, booking: true,
     }
     const out: Row[] = []
-    if (filedOn(r.day_id, st)) {
+    if (/T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)) {
       const k = keyOf(st)
       out.push({ ...base, time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: String(r.title || '') + (oneDay ? '' : ' · starts'),
         order: 2e6 + Number(r.id || 0), zone: zones[0] ?? null, endZone: oneDay ? (zones[1] ?? zones[0] ?? null) : null, sortKey: k.key, nextDay: k.nextDay,
         endNextDay: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(0, 10) > String(day.date) : undefined })
     }
-    if (!oneDay && filedOn(endDay, en)) {
+    if ((!oneDay || !/T\d\d:\d\d/.test(st)) && /T\d\d:\d\d/.test(en) && filedOn(endDay, en)) {
       const k = keyOf(en)
       out.push({ ...base, time: en.slice(11, 16), end: null, what: `${r.title || ''} · ends`, order: 2e6 + Number(r.id || 0) + 0.5,
         zone: zones[1] ?? zones[0] ?? null, endZone: null, sortKey: k.key, nextDay: k.nextDay })

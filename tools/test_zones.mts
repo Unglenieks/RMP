@@ -121,4 +121,5 @@ assert.match(feed, /^\+.*rmpRowZones\(zoneRows\)/m, 'the calendar feed uses rmpR
 assert.match(feed, /^\+.*rmpWrittenOffsetFor\(text, /m, 'the calendar feed exports a written offset as UTC, per clock')
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
 assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
+assert.match(feed, /^\+.*uid\(r\.id, 'res-end'\)/m, 'a date-only booking with a timed end gets its own end event in the feed (P5 R2, Astra)')
 console.log('zones: all checks passed')

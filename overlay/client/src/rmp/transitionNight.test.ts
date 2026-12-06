@@ -228,6 +228,15 @@ describe('bookings on the printed day sheets', () => {
     expect(s.map(r => r.what)).toEqual(['Bed', 'Enterprise PDX · ends'])
     expect(rmpTimeCell(s[1], sun.date, false, 'America/Los_Angeles').map(p => p.text).join('')).toBe('0400 +1')
   })
+  it('a date-only pickup with a timed return prints the return on its day (P5 R2, Astra)', () => {
+    const mon = { id: 705, date: '2026-11-09', assignments: [{ id: 4, order_index: 0, notes: 'Airport', place: { id: 14, name: 'PDX', place_time: '06:00', ...PDX } }], notes_items: [] }
+    const loan = { id: 23, type: 'other', day_id: 702, end_day_id: 705, title: 'Loan truck', location: 'PDX (Pacific)', reservation_time: '2026-11-06', reservation_end_time: '2026-11-09T08:15' }
+    const rows = dayRows(mon, new Map(), () => '', [loan])
+    expect(rows.map(r => r.what)).toEqual(['Airport', 'Loan truck · ends'])
+    expect(rmpTimeCell(rows[1], mon.date, false, 'America/Los_Angeles').map(p => p.text).join('')).toBe('0815')
+    const fri = { id: 702, date: '2026-11-06', assignments: [], notes_items: [] }
+    expect(dayRows(fri, new Map(), () => '', [loan]).map(r => r.what)).toEqual([])
+  })
   it('on screen, an untagged rental on a mixed-zone day takes the zone where the crew is', () => {
     const D4 = 4107
     useTripStore.setState({ days: [{ id: D4, date: '2026-11-06' }] } as never)

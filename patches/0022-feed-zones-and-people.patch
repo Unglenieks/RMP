@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index 88446ef..f4f1710 100644
+index 88446ef..30f51f6 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -1,4 +1,6 @@
@@ -201,15 +201,28 @@ index 88446ef..f4f1710 100644
              `Leg ${i + 1} of ${legs.length}`,
            ]
              .filter(Boolean)
-@@ -751,6 +822,7 @@ export class CalendarService {
+@@ -751,8 +822,20 @@ export class CalendarService {
        const desc = describeReservation(r);
        if (desc) ev += `DESCRIPTION:${esc(desc)}\r\n`;
        ev += locationLines(r);
 +      ev += rmpWho(rmpBookingPeople.get(Number(r.id))).lines;
        ev += `END:VEVENT\r\n`;
        events.push(ev);
++      // RMP: a date-only start with a timed end (a loan with a firm 08:15 return): the all-day block above can't carry the
++      // clock, so the deadline is its own 15-minute event in the end's zone, with a stable UID (P5 R2, Astra).
++      const rmpEnd = String(r.reservation_end_time ?? '');
++      if (isDate(String(r.reservation_time ?? '')) && /T\d\d:\d\d/.test(rmpEnd)) {
++        let rev = `BEGIN:VEVENT\r\nUID:${uid(r.id, 'res-end')}\r\nDTSTAMP:${now}\r\n`;
++        rev += dtLine('DTSTART', rmpEnd, writtenEndZone(r) ?? placeZoneOf(r), rmpEnd.slice(0, 10)) + `DURATION:PT15M\r\n`;
++        rev += `SUMMARY:${esc(`Ends: ${r.title}`)}\r\n`;
++        if (desc) rev += `DESCRIPTION:${esc(desc)}\r\n`;
++        rev += locationLines(r) + rmpWho(rmpBookingPeople.get(Number(r.id))).lines + `END:VEVENT\r\n`;
++        events.push(rev);
++      }
      }
-@@ -762,7 +834,7 @@ export class CalendarService {
+ 
+     // Everything a booking says about itself, minus its times. Hoisted out of the
+@@ -762,7 +845,7 @@ export class CalendarService {
      function describeReservation(r: any): string {
        const meta = decodeJson(RESERVATION_METADATA, r.metadata, `reservation ${r.id}`);
        let desc = r.type ? `Type: ${rmpBookingTypeLabel(r.type)}` : '';
@@ -218,7 +231,7 @@ index 88446ef..f4f1710 100644
        if (meta.airline) desc += `\nAirline: ${meta.airline}`;
        if (meta.flight_number) desc += `\nFlight: ${meta.flight_number}`;
        if (Array.isArray(meta.legs) && meta.legs.length > 1) {
-@@ -773,7 +845,7 @@ export class CalendarService {
+@@ -773,7 +856,7 @@ export class CalendarService {
          // the gate it is that code the airline asks for, not the booking's. No
          // leg reference, no extra line, so an existing feed stays byte-identical.
          for (const leg of meta.legs as { from?: string; to?: string; confirmation_number?: string }[]) {
@@ -227,7 +240,7 @@ index 88446ef..f4f1710 100644
            const segment = [leg.from, leg.to].filter(Boolean).join('-');
            desc += `\nConfirmation${segment ? ` ${segment}` : ''}: ${leg.confirmation_number}`;
          }
-@@ -795,6 +867,9 @@ export class CalendarService {
+@@ -795,6 +878,9 @@ export class CalendarService {
        if (r.notes) desc += `\n${r.notes}`;
        const stopNotes = stopOfBooking.get(r.id)?.notes;
        if (stopNotes && stopNotes !== r.notes) desc += (desc ? '\n' : '') + stopNotes;
@@ -237,7 +250,7 @@ index 88446ef..f4f1710 100644
        return desc;
      }
  
-@@ -855,8 +930,13 @@ export class CalendarService {
+@@ -855,8 +941,13 @@ export class CalendarService {
            ev += dtLine('DTEND', stop.time, zone, `${stop.date}T00:00`);
          }
          ev += `SUMMARY:${esc(summary)}\r\n`;
@@ -252,7 +265,7 @@ index 88446ef..f4f1710 100644
          ev += `END:VEVENT\r\n`;
          events.push(ev);
        };
-@@ -912,6 +992,7 @@ export class CalendarService {
+@@ -912,6 +1003,7 @@ export class CalendarService {
          if (desc) ev += `DESCRIPTION:${esc(desc)}\r\n`;
          // A hand-over happens where the car is collected or returned.
          ev += locationLines(r, kind === 'pickup' ? 'from' : 'to');
