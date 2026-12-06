@@ -13,6 +13,7 @@
     "night_gap_minutes": 240,
     "first_day_after": 720,
     "_first_day_doc": "No wake-up on the trip's first day when its first row is at or after first_day_after (an afternoon start; P5 R1, Sol).",
+    "_people_doc": "A ⚙ wake-up and bed name their people (P5 R1, Opus F5; Neon 3b, Sol 4): the wake-up the day's team with a row by people.breakfast_by (or by the day's first row); the bed the day's team and whoever one of the plan's stays has that night, if they are on the next day's rows. On a day with a row for nobody in particular both stay everyone's (Panel FT3 R7, Opus R7-4).",
     "_night_doc": "A row after midnight (00:00-03:59, still the evening's plan day) that a person reaches after night_gap_minutes without rows of theirs is an early start (\"Leave for PDX 03:15\"): their wake-up goes before it on the same plan day, their bed before that, and they are already up for the next day's wake-up and breakfast. A wake-up the rule puts before 04:00 goes on the plan day before, where that clock time belongs (field test 5, B3)."
   },
   "meals": [
@@ -49,6 +50,7 @@
     "tow_match": "\\btow(ing|ed|s)?\\b|\\bhitch(ed|es|ing)?\\b(?! lock)|\\b(pick(s|ed|ing)? up|collect(s|ed|ing)?|fetch(es|ed|ing)?) (the |our |a )?([\\w-]+ )?trailer\\b|\\b(on|onto) (the |our |a |his |her |their )?([\\w-]+'s |[\\w-]+s' )?(open |enclosed |race |car )?trailer\\b|\\b(depart|leav|head|tow|driv|go|goes|going|arriv|come|bring)\\w*\\b[^.;]*\\bwith (the |our |a )?([\\w-]+'s |[\\w-]+s' )?(open |enclosed |race |car |[\\w-]+ and (the )?)?trailer\\b|\\b(hook(ed|s|ing)? up|coupl(e|ed|es|ing))\\b[^.;]*\\btrailer\\b|\\btrailer\\b[^.;]*\\b(hooked( up)?|coupled)\\b|\\b(depart|leav|head|tow|driv)\\w*\\b[^.;]*\\b[\\w-]+ and (the |a )?trailer\\b|\\b[\\w-]+ and (the |a )?trailer (leave|depart|head|to)\\b",
     "tow_factor": 1.25,
     "_doc": "No leg when either end is a stage or parc place, or its row text names a control (competition: the time card sets transits). Legs from the first row matching tow_match until a row matching untow_match scale drive times by tow_factor. A leg starts from the earlier row's end time when it has one. The tow state follows the people of the row that sets it (a note row: everyone) and carries over to the next day.",
+    "_night_doc": "A person's last stop of a plan day after midnight (00:00-03:59, \"Leave for PDX 03:15\" +1) and their first stop of the next plan day are one leg, in real time, reported as too tight like a same-day leg; no ⚙ row is added for it. The people's tow state is the day's, unless the next tow row on the next day is only someone else's: the trailer goes with them (P5 R1, Opus F2).",
     "_own_power_doc": "{car} is the plan's own car number (from \"· Car 141\" in its title): \"F-250 leaves\" is the tow vehicle, not the car (Panel FT3 R8, Opus R8-1).",
     "own_power_match": "\\b(drive|drives|driving) (the )?(rally |race )?car\\b(?![^.;]*\\btrailer)|\\b{car} (leaves|drives|departs)\\b(?![^.;]*\\btrailer)|\\bdrive {car}\\b(?![^.;]*\\btrailer)",
     "park_match": "\\btrailer (on|in|at|by|beside|behind) (the |a )?[^.;]*?\\b(lot|yard|pole|bay)\\b|\\bhitch lock\\b",
@@ -73,7 +75,9 @@
   "bookings": {
     "enabled": true,
     "check_in": "Check in: {name}",
-    "check_out": "Check out: {name}"
+    "check_out": "Check out: {name}",
+    "check_out_match": "check.?out|\\bkey(s| ?cards?)? (to|back|in(to)?)\\b|\\b(return(s|ed|ing)?|drop(s|ped|ping)?( off)?|hand(s|ed|ing)? (in|back)) (the |our |room |all )*key( ?cards?|s)?\\b",
+    "_check_out_doc": "A row of the stay's travelers on its last day (or the night before, for a check-out before 04:00) that matches check_out_match is their own check-out: no ⚙ Check out (\"Cabins: keys to the office\", \"Leave for PDX (key cards in the express box)\"; P5 R1, Neon 3c)."
   },
   "meal_gap": {
     "_doc": "A ⚙ meal goes at the nominal time or the nearest time within window_minutes where no other row is within before/after minutes; otherwise it is left out. Breakfast comes before the day's first departure; a lunch or dinner inside a drive (a depart/leave row until the next stop) is listed as eaten on the road.",

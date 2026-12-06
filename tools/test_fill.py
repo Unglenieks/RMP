@@ -954,7 +954,8 @@ check('B6: every ⚙ meal names its people', all(r[2] for rs_ in by_date.values(
 check('B6: no Monday dinner for the flyers, home at 16:00', not any(r[1].startswith('Dinner') and 7 in r[2] for r in by_date['2026-11-09']), by_date['2026-11-09'])
 co = [r for r in by_date['2026-11-08'] if r[1].startswith('Check out')]
 check('B6: Crew 3 checks out before going to service at 07:30', ('07:15', 'Check out: Best Western Oak Meadows Inn', [10]) in co, co)
-check('B6: the flyers\' 03:15 check-out is on Sunday\'s plan day, before they leave', any(r[2] == [7, 9] and r[0] in ('03:00', '03:15') for r in co), co)
+# Their 03:15 "Leave for PDX (key cards in the express box)" row is their check-out: no ⚙ one (P5 R1, Neon 3c).
+check('B6: the flyers\' key cards at 03:15 are their check-out (no ⚙ Check out for them)', not any(7 in r[2] for d_ in by_date.values() for r in d_ if r[1].startswith('Check out')), co)
 check('B6: the tow crew\'s "check out" row covers their room only', not any(r[1].startswith('Check out') for r in by_date['2026-11-09']), by_date['2026-11-09'])
 ci = [r for r in by_date['2026-11-06'] if r[1].startswith('Check in')]
 check('B6: two rooms at one hotel keep their own people', sorted(r[2] for r in ci) == [[7, 9], [11, 12]], ci)
@@ -1031,6 +1032,151 @@ api, res = run(b, {})
 check('no wake-up on an afternoon first day', not any(x['text'].endswith('Wake up') and x['day_id'] == 1 for x in api.added if 'day_id' in x)
       and not any(x['text'].endswith('Wake up') and x.get('time', '') >= '14:00' for x in api.added), api.added)
 check('the next morning still gets its wake-up', any(x['text'].endswith('Wake up') and x.get('time') == '08:00' for x in api.added), api.added)
+
+# ── P5 R1 ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Opus F2: the night leg across 04:00. "Leave for PDX 03:15" (+1) is Sunday's last row, "PDX 04:00" Monday's first: one
+# drive of 63 min with 45 left, reported once; no ⚙ row for it. The flyers named on the pack-down "car on the trailer"
+# aren't towing in the rental: the tow crew's "Tow home" at 07:00 has the trailer.
+def night_bundle(leave='Leave for PDX (key cards in the express box)', stays=False):
+    b_ = {'places': [svc, inn, pdx, biggs], 'reservations': [], 'accommodations': [],
+          'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-08', 'notes_items': [],
+                    'assignments': [stop('18:45', svc, 'Pack down: car on the trailer', who=(1, 2, 3)),
+                                    stop('03:15', inn, leave, who=(1, 2))]},
+                   {'id': 2, 'day_number': 2, 'date': '2026-11-09', 'notes_items': [],
+                    'assignments': [stop('04:00', pdx, 'Return the rental', who=(1, 2)),
+                                    stop('07:00', inn, 'Tow home: check straps after 10 miles', who=(3,)),
+                                    stop('09:45', biggs, 'Fuel and coffee', who=(3,))]}]}
+    if stays:
+        b_['accommodations'] = [{'id': 1, 'place_name': 'Inn', 'place_id': inn['id'], 'place_lat': inn['lat'], 'place_lng': inn['lng'],
+                                 'start_day_id': 1, 'end_day_id': 2, 'check_in': '15:00', 'check_out': '03:15'}]
+        b_['reservations'] = [{'id': 1, 'type': 'hotel', 'accommodation_id': 1, 'travelers': [{'user_id': 1}, {'user_id': 2}]}]
+    return b_
+NIGHT = {('Inn', 'PDX airport'): (63 * 60, 50000), ('Inn', 'Biggs'): (9000, 200000)}
+b = night_bundle()
+api, res, err = run_err(b, NIGHT)
+nl = [t for t in res['too_tight'] if 'PDX airport' in t]
+check('F2: the 03:15 +1 → 04:00 leg is checked across the 04:00 boundary (63 min, the plan leaves 45), once',
+      len(nl) == 1 and 'the drive takes 63 min, the plan leaves 45' in nl[0] and '03:15 +1' in nl[0] and 'Leave for PDX' in nl[0], res['too_tight'])
+check('F2: the flyers in the rental are not towing (the tow crew tows home next)', nl and 'towing' not in nl[0], nl)
+check('F2: no ⚙ Leave row for a night leg', not any('PDX airport' in x['text'] for x in api.added), api.added)
+api, res, err = run_err(night_bundle(), {**NIGHT, ('Inn', 'PDX airport'): (40 * 60, 30000)})
+check('F2: a night leg that fits is not reported', not any('PDX airport' in t for t in res['too_tight']), res['too_tight'])
+api2, res2, _ = run_err(b, NIGHT)
+check('F2: a second fill writes nothing and reports the leg again, once', getattr(api2, 'writes', 0) == 0 and len([t for t in res2['too_tight'] if 'PDX airport' in t]) == 1, (res2, api2.added))
+# In real time: leaving 03:00 Central (+1), arriving 04:00 Mountain on the next plan day is 120 minutes.
+_x = stop('03:00', lodge, 'Leave for the shop', who=(1,))
+_y = stop('04:00', shop, 'Open the shop', who=(1,))
+_ics = (f"BEGIN:VEVENT\r\nUID:trek-assign-{_x['id']}@trek\r\nDTSTART;TZID=America/Chicago:20261110T030000\r\nEND:VEVENT\r\n"
+        f"BEGIN:VEVENT\r\nUID:trek-assign-{_y['id']}@trek\r\nDTSTART;TZID=America/Denver:20261110T040000\r\nEND:VEVENT\r\n")
+def zbundle():
+    return {'places': [lodge, shop], 'reservations': [], 'accommodations': [], '_ics': _ics,
+            'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-09', 'notes_items': [], 'assignments': [stop('20:00', lodge, 'Load', who=(1,)), _x]},
+                     {'id': 2, 'day_number': 2, 'date': '2026-11-10', 'notes_items': [], 'assignments': [_y]}]}
+api, res, err = run_err(zbundle(), {('Lodge', 'Shop'): (110 * 60, 150000)})
+check('F2: a night leg across a zone line counts real minutes (110 in 120 fits)', not any('Shop' in t for t in res['too_tight']), res['too_tight'])
+api, res, err = run_err(zbundle(), {('Lodge', 'Shop'): (130 * 60, 170000)})
+check('F2: … and 130 in 120 is reported', any('Shop: the drive takes 130 min, the plan leaves 120' in t for t in res['too_tight']), res['too_tight'])
+# No departure written: from the stop itself (its end when it has one); still no ⚙ row.
+_x2 = stop('01:30', lodge, 'Service closes', who=(1,)); _x2['assignment_end_time'] = '02:30'
+b = {'places': [lodge, hq], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-07', 'notes_items': [], 'assignments': [stop('23:00', lodge, 'Service', who=(1,)), _x2]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-08', 'notes_items': [], 'assignments': [stop('04:30', hq, 'Parc', who=(1,))]}]}
+api, res, err = run_err(b, {('Lodge', 'HQ'): (150 * 60, 200000)})
+check('F2: an unwritten night departure is checked from the stop\'s end (150 min, 120 left)',
+      any('02:30 +1 Lodge (end) → 2026-11-08 04:30 HQ: the drive takes 150 min, the plan leaves 120' in t for t in res['too_tight'])
+      and not any('Leave for HQ' in x['text'] for x in api.added), (res['too_tight'], api.added))
+# A day that ends before midnight is a night's sleep, not a leg; a flight between the two stops is not a drive.
+b['days'][0]['assignments'] = [stop('20:00', lodge, 'Service', who=(1,)), stop('23:00', lodge, 'Service closes', who=(1,))]
+api, res, err = run_err(b, {('Lodge', 'HQ'): (600 * 60, 900000)})
+check('F2: no night leg when the day ends before midnight', not any('HQ' in t for t in res['too_tight']), res['too_tight'])
+b = night_bundle()
+b['days'][1]['assignments'][0] = stop('16:00', rrc, 'Back at the shop', who=(1, 2))
+b['reservations'] = [{'id': 3, 'type': 'other', 'title': 'DL 1712 PDX 06:00 (PT) → MSP 11:25 (CT)', 'location': 'PDX → MSP',
+                      'reservation_time': '2026-11-09T06:00', 'reservation_end_time': '2026-11-09T11:25', 'travelers': [{'user_id': 1}, {'user_id': 2}]}]
+api, res, err = run_err(b, {**NIGHT, ('Inn', 'RRC shop'): (2724 * 60, 3500000)})
+check('F2: a flight on the next plan day takes the night leg\'s people off the road', not any('RRC shop' in t for t in res['too_tight']), res['too_tight'])
+# A tow crew leaving in the night does tow.
+b = {'places': [svc, biggs], 'reservations': [], 'accommodations': [],
+     'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-08', 'notes_items': [],
+               'assignments': [stop('18:45', svc, 'Pack down: car on the trailer', who=(3,)), stop('03:00', svc, 'Tow out', who=(3,))]},
+              {'id': 2, 'day_number': 2, 'date': '2026-11-09', 'notes_items': [], 'assignments': [stop('05:00', biggs, 'Fuel', who=(3,))]}]}
+api, res, err = run_err(b, {('Service park', 'Biggs'): (100 * 60, 150000)})
+check('F2: a night tow is towing (125 min, 120 left)', any('Biggs: the drive takes 125 min towing, the plan leaves 120' in t for t in res['too_tight']), res['too_tight'])
+
+# Neon 3c: key cards in the express box (or "drop the keys") is the flyers' check-out; a departure without one still
+# gets the ⚙ check-out, on the night before's plan day (a check-out before 04:00).
+for leave, own in (('Leave for PDX (key cards in the express box)', True), ('Leave for PDX; drop the keys at the desk', True), ('Leave for PDX', False)):
+    b = night_bundle(leave, stays=True)
+    api, res, err = run_err(b, {**NIGHT, ('Inn', 'PDX airport'): (40 * 60, 30000)})
+    co = [r for d_ in (1, 2) for r in auto_people(b, d_) if r[1].startswith('Check out')]
+    check(f'Neon 3c: {leave!r} {"is" if own else "is not"} their check-out', co == ([] if own else [('03:00', 'Check out: Inn', [1, 2])])
+          and (own or any(r[1].startswith('Check out') for r in auto_people(b, 1))), co)
+
+# Neon 3b / Sol 4: someone who first appears on a later day gets no bed, wake-up or meals before then; a stay that
+# night gives them a bed. Opus F5: wake-ups name their people, not someone whose first row is in the afternoon.
+def split_bundle():
+    return {'places': [lodge, shop], 'reservations': [], 'accommodations': [],
+            'days': [{'id': 1, 'day_number': 1, 'date': '2026-11-06', 'notes_items': [],
+                      'assignments': [stop('08:00', lodge, 'Load', who=(1, 2)), stop('16:00', shop, 'Walk-around', who=(1, 2))]},
+                     {'id': 2, 'day_number': 2, 'date': '2026-11-07', 'notes_items': [],
+                      'assignments': [stop('08:00', lodge, 'Service', who=(1, 2, 3)), stop('16:00', lodge, 'Debrief', who=(1, 2, 3, 4))]},
+                     {'id': 3, 'day_number': 3, 'date': '2026-11-08', 'notes_items': [], 'assignments': [stop('09:00', lodge, 'Pack', who=(1, 2, 3, 4))]}]}
+b = split_bundle()
+api, res, err = run_err(b, {})
+d1, d2 = auto_people(b, 1), auto_people(b, 2)
+check('Neon 3b: day 1 rows (bed, wake-up, meals) are only for the people there', all(r[2] and 3 not in r[2] and 4 not in r[2] for r in d1)
+      and any(r[1].startswith('Bed') and r[2] == [1, 2] for r in d1) and any(r[1] == 'Wake up' and r[2] == [1, 2] for r in d1), d1)
+check('Opus F5: day 2 wake-up names the morning people, not Crew 4 who comes at 16:00', [r for r in d2 if r[1] == 'Wake up'] == [('07:00', 'Wake up', [1, 2, 3])], d2)
+b = split_bundle()
+b['accommodations'] = [{'id': 1, 'place_name': 'Lodge', 'place_id': lodge['id'], 'start_day_id': 1, 'end_day_id': 2, 'check_in': '15:00', 'check_out': '11:00'}]
+b['reservations'] = [{'id': 1, 'type': 'hotel', 'accommodation_id': 1, 'travelers': [{'user_id': 3}]}]
+api, res, err = run_err(b, {})
+d1 = auto_people(b, 1)
+check('Neon 3b: a stay that night gives its traveller a bed though they have no rows that day',
+      any(r[1].startswith('Bed') and r[2] == [1, 2, 3] for r in d1) and not any(3 in r[2] for r in d1 if r[1] in ('Wake up', 'Lunch', 'Dinner', 'Breakfast')), d1)
+b = split_bundle()
+b['days'][0]['notes_items'] = [{'id': 8001, 'text': 'Team briefing', 'time': '12:30'}]
+api, res, err = run_err(b, {})
+d1 = auto_people(b, 1)
+check('Opus R7-4 kept: a day with an everyone row keeps its wake-up and bed everyone\'s',
+      [r[2] for r in d1 if r[1] == 'Wake up' or r[1].startswith('Bed')] == [[], []], d1)
+b = json.loads((_fx / 'nagle-car669-first.json').read_text())
+api, res, err = run_err(b, drive_fn=_drive)
+by_date = {d['date']: auto_people(b, d['id']) for d in b['days']}
+check('FT5 first fill: Friday\'s 04:00 wake-up names the flyers and the tow crew, not Crew 3 (first row 16:00)',
+      ('04:00', 'Wake up', [7, 9, 11, 12]) in by_date['2026-11-06'], by_date['2026-11-06'])
+check('FT5 first fill: Thursday\'s bed is not Crew 3\'s (on the call by phone, here from Friday)',
+      [r[2] for r in by_date['2026-11-05'] if r[1].startswith('Bed')] == [[7, 9, 11, 12]], by_date['2026-11-05'])
+check('FT5 first fill: every wake-up and bed names its people', all(r[2] for rs_ in by_date.values() for r in rs_ if r[1] == 'Wake up' or r[1].startswith('Bed')), by_date)
+
+# Neon 11: rmp track's Fuel-note check reads "Nehalem Divide Reverse (SS1–SS4)" as the stage of SS1 … I to SS4 … IV,
+# compares one run and says how many matched.
+_fuel = [{'title': 'Fuel', 'content': 'Transit: TC0 → SS1, 25.40\nStage: SS1 Nehalem Divide Reverse I, 9.68\nStage: SS2 Nehalem Divide Reverse II, 9.68\n'
+                                      'Stage: SS3 Nehalem Divide Reverse III, 9.68\nStage: SS4 Nehalem Divide Reverse IV, 9.68\nStage: SS5 Nehalem Divide, 6.1\n'
+                                      'Stage: SS6/12 Bataram, 34.88 km\nFuel: Service park'}]
+_r = rmp.fuel_stage_runs(_fuel, 'Nehalem Divide Reverse (SS1–SS4)')
+check('Neon 11: a venue with "(SS1–SS4)" matches its four runs', len(_r) == 4 and abs(_r[0] - 15.58) < 0.01, _r)
+check('Neon 11: "Nehalem Divide" is its own stage, not the Reverse runs', rmp.fuel_stage_runs(_fuel, 'Nehalem Divide (SS5)') == [6.1 * 1.609344], rmp.fuel_stage_runs(_fuel, 'Nehalem Divide (SS5)'))
+check('Neon 11: "Bataram · SS6/12" still matches', rmp.fuel_stage_runs(_fuel, 'Bataram · SS6/12') == [34.88], rmp.fuel_stage_runs(_fuel, 'Bataram · SS6/12'))
+check('Neon 11: no match is None', rmp.fuel_stage_km(_fuel, 'Rocky Ridge') is None)
+class FuelTrackFake(TrackFake):
+    def __init__(self):
+        super().__init__(False)
+        self.places = [{'id': 1, 'name': 'Nehalem Divide Reverse (SS1–SS4)', 'route_geometry': None}]
+    def call(self, method, path, body=None, **kw):
+        if method == 'GET' and '/collab/notes' in path:
+            return {'notes': _fuel}
+        return super().call(method, path, body, **kw)
+for km_, warn in ((15.6, False), (38.9, True)):
+    with tempfile.NamedTemporaryFile('w', suffix='.geojson', delete=False) as _f:
+        json.dump({'type': 'LineString', 'coordinates': [[-123.0, 45.0], [-123.0, 45.0 + km_ / 111.195]]}, _f)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rmp.cmd_track(FuelTrackFake(), SimpleNamespace(trip='1', venue='Nehalem Divide Reverse', clear=False, file=_f.name, via=None, from_venue=None, dry_run=True, remove_source=False))
+    _o = json.loads(out.getvalue().strip().splitlines()[-1])
+    check(f'Neon 11: rmp track compares one run ({km_} km) and counts the runs', _o.get('fuel_note_runs') == 4 and abs(_o.get('fuel_note_km', 0) - 15.58) < 0.01
+          and bool(_o.get('warning')) == warn and (not warn or '4 runs match' in _o['warning']) and (warn or '4 runs match' in _o.get('fuel_note', '')), _o)
+    pathlib.Path(_f.name).unlink()
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)

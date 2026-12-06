@@ -914,18 +914,44 @@ def track_points(spec: dict, base: pathlib.Path | None = None) -> list[list[floa
     return [list(map(float, p)) for p in spec.get('points') or []]
 
 
-def fuel_stage_km(notes: list[dict], name: str) -> float | None:
-    """The Fuel note's length, in km, for a stage whose label contains this venue's name ("Stage: SS1 Rocky Ridge,
-    10.4" in miles, or "…, 4.26 km"). The bundle carries no collab notes; the caller reads them (field test 4, B3)."""
-    key = re.sub(r'\s+', ' ', name.split('·')[0]).strip().lower()
+def _stage_key(s: str) -> str:
+    """A stage name to compare by: lower case, without a trailing "(SS1–SS4)" and a run numeral ("Reverse II", "Bataram 2")."""
+    s = re.sub(r'\s+', ' ', s.split('·')[0]).strip().lower()
+    while True:
+        t = re.sub(r'\s*\([^()]*\)\s*$', '', s)
+        t = re.sub(r'\s+(?:run |pass )?(?:[ivx]{1,4}|\d)$', '', t).strip()
+        if t == s:
+            return s
+        s = t
+
+
+def fuel_stage_runs(notes: list[dict], name: str) -> list[float]:
+    """The Fuel note's lengths, in km, of every run of the stage this venue is ("Stage: SS1 Rocky Ridge, 10.4" in miles,
+    or "…, 4.26 km"): one venue "Nehalem Divide Reverse (SS1–SS4)" is the stage of "SS1 Nehalem Divide Reverse I" to
+    "SS4 … IV" (P5 R1, Neon 11). The bundle carries no collab notes; the caller reads them (field test 4, B3)."""
+    key = _stage_key(name)
+    exact, loose = [], []
     for n in notes:
         if str(n.get('title') or '').lower().startswith('fuel'):
             for line in str(n.get('content') or '').splitlines():
                 m = re.match(r'\s*(?:stage|ss)\s*:\s*(.+?),\s*~?\s*([\d.]+)\s*(km|mi|miles?)?\b', line, re.I)
-                if m and key and key in m.group(1).lower():
-                    v = float(m.group(2))
-                    return v if (m.group(3) or '').lower() == 'km' else v * 1.609344
-    return None
+                if not m or not key:
+                    continue
+                label = _stage_key(re.sub(r'^\s*SS\s?\d+[a-z]?(?:\s?/\s?\d+[a-z]?)*(?!\w)[\s:.·-]*', '', m.group(1), flags=re.I))
+                v = float(m.group(2))
+                v = v if (m.group(3) or '').lower() == 'km' else v * 1.609344
+                if label == key:
+                    exact.append(v)
+                elif re.search(rf'(?<!\w){re.escape(key)}(?!\w)', label) or key in m.group(1).lower():
+                    loose.append(v)
+    # "Nehalem Divide" is not "Nehalem Divide Reverse" when the note names both.
+    return exact or loose
+
+
+def fuel_stage_km(notes: list[dict], name: str) -> float | None:
+    """The Fuel note's length, in km, of one run of this venue's stage (the first one listed), or None."""
+    runs = fuel_stage_runs(notes, name)
+    return runs[0] if runs else None
 
 
 def cmd_track(api: Api, args) -> None:
@@ -975,11 +1001,21 @@ def cmd_track(api: Api, args) -> None:
         if near > 10:
             out['warning_far'] = f"the line's nearest point is {near:.0f} km from {p['name']}: the wrong stage, or latitude and longitude swapped?"
     notes = unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or []
-    fuel = fuel_stage_km(notes, p['name'])
+    runs = fuel_stage_runs(notes, p['name'])
+    fuel = runs[0] if runs else None
     if fuel:
         out['fuel_note_km'] = round(fuel, 2)
+        # A stage run more than once ("SS1 … I" to "SS4 … IV") is one line on the map: compare one run (P5 R1, Neon 11).
+        each = ''
+        if len(runs) > 1:
+            out['fuel_note_runs'] = len(runs)
+            each = f" (one run; {len(runs)} runs match"
+            each += ')' if all(abs(r - fuel) <= 0.01 for r in runs) else \
+                f", of different lengths: {', '.join(f'{r:.2f}' for r in runs)} km)"
         if abs(fuel - km) > max(0.3, 0.05 * fuel):
-            out['warning'] = f"the Fuel note says {fuel:.2f} km ({fuel / 1.609344:.2f} mi) for this stage; the track is {km:.2f} km"
+            out['warning'] = f"the Fuel note says {fuel:.2f} km ({fuel / 1.609344:.2f} mi) for this stage{each}; the track is {km:.2f} km"
+        elif each:
+            out['fuel_note'] = f"matches the Fuel note{each}"
     if not args.dry_run:
         api.call('PUT', f"/trips/{t['id']}/places/{p['id']}", {'route_geometry': json.dumps(pts)})
         # Read it back: saved only when the venue now has exactly this line (field test 4, B1), and only then is a
@@ -1011,6 +1047,10 @@ def cmd_track(api: Api, args) -> None:
         out['would_move_from'] = src['name']
     print(json.dumps(out, ensure_ascii=False))
 
+
+# A row that is the crew's own check-out (fill-rules.json bookings.check_out_match overrides it).
+CHECK_OUT_MATCH = (r'check.?out|\bkey(s| ?cards?)? (to|back|in(to)?)\b|\b(return(s|ed|ing)?|drop(s|ped|ping)?( off)?|hand(s|ed|ing)? '
+                   r'(in|back)) (the |our |room |all )*key( ?cards?|s)?\b')
 
 # own_power_match's {car} when the trip title names no car: no number matches, since "Ram 2500 leaves" can't be told from
 # the rally car leaving (Panel FT3 R9, Opus R9-3); "drive the (rally) car" still does. `rmp branch --car` names the car.
@@ -1200,6 +1240,10 @@ def cmd_fill(api: Api, args) -> None:
         # The people a day's rows place somewhere: a call or a row "by phone" doesn't (field test 5, B6).
         return set().union(*(r['who'] for r in rs_ if not r.get('remote'))) if rs_ else set()
     team_day = {did: team_of(rs_) for did, rs_ in day_rows.items()}
+    # A day with a row for nobody in particular (an everyone row) has no fixed team: its wake-up and bed stay everyone's
+    # (Panel FT3 R7, Opus R7-4). On other days they name their people (P5 R1, Opus F5; Neon 3b, Sol 4).
+    everyone_day = {did: any(not r['who'] and not r.get('remote') for r in rs_) for did, rs_ in day_rows.items()}
+    bf_by_all = rally(mins(ppl.get('breakfast_by')) or 720)
     later_people: dict[int, set] = {}  # people with rows on a later day
     _seen: set = set()
     for d in reversed(days):
@@ -1278,7 +1322,14 @@ def cmd_fill(api: Api, args) -> None:
         text = rules['wake']['text']
         plan[tgt].append((w % 1440, text))
         left = team_day[d['id']] - up
-        if up & team_day[d['id']] and left:
+        if left and not everyone_day[d['id']]:
+            # The wake-up names its people, as meals do (P5 R1, Opus F5): the day's team that still needs waking and is
+            # there in the morning; someone whose first row is in the afternoon (Crew 3 at Friday's 16:00 walk-around)
+            # isn't woken by the flyers' 04:00 wake-up.
+            by_ = max(bf_by_all, rally(first['t']))
+            morning_ = {p for p in left if min((rally(r['t']) for r in rs if p in r['who'] and not r.get('remote')), default=0) <= by_}
+            who_of[(tgt, text, hhmm(w % 1440))] = morning_ or left
+        elif up & team_day[d['id']] and left:
             who_of[(tgt, text, hhmm(w % 1440))] = left
         else:
             sets_ = {frozenset(r['who']) for r in rs}
@@ -1317,6 +1368,46 @@ def cmd_fill(api: Api, args) -> None:
         if s_ is not None and e_ is not None:
             for j in range(s_ + 1, e_ + 1):
                 lodged_before[days[j]['id']] |= trav
+
+    # Flights, trains, buses and ferries on a day: (start, end, people; empty = everyone), in its rally minutes. A booking
+    # of such a type, an Other booking that reads as one ("DL 4150 MQT 06:00 → MSP 06:25"; the flight type stays
+    # hidden), or a row naming a flight and its time ("At MQT for DL 4150 06:00") (field test 5, B4).
+    _dl = rules['drive_legs']
+    t_types = {x.lower() for x in _dl.get('transport_types', [])}
+    t_match = re.compile(_dl.get('transport_match', r'$^'))
+    f_row = re.compile(_dl.get('flight_row_match', r'$^'))
+
+    def transport_of(d, rs) -> list[tuple[int, int, set]]:
+        transport: list[tuple[int, int, set]] = []
+        for bk in b.get('reservations', []):
+            typ = str(bk.get('type') or '').lower()
+            if typ in t_types or (typ == 'other' and t_match.search(f"{bk.get('title') or ''}\n{bk.get('location') or ''}")):
+                iv = booking_span_on(bk, d.get('date'))
+                if iv:
+                    transport.append((iv[0], iv[1], {x['user_id'] for x in bk.get('travelers') or []}))
+        for r in rs:
+            m_ = f_row.search(r['text'])
+            tf = next((g for g in m_.groups() if g and re.fullmatch(r'\d{1,2}:\d{2}', g)), None) if m_ else None
+            if tf and mins(tf) is not None:
+                # The named time nearest the row: "6:00 flight" on the 03:15 row is the next morning's 06:00.
+                tr = min((rally(mins(tf)) + k for k in (-1440, 0, 1440)), key=lambda v: abs(v - rally(r['t'])))
+                transport.append((tr, tr, set(r['who'])))
+        return transport
+
+    def marks_towing(marks, t: int, who: set) -> bool:
+        state = False
+        for at, on, mw in marks:
+            if at <= t and (not mw or not who or mw & who):
+                state = on
+        return state
+
+    comp_text = re.compile(_dl.get('skip_text', r'$^'), re.I)
+    comp_cats = {c.lower() for c in _dl.get('skip_categories', [])}
+
+    def competitive(r) -> bool:
+        cat = str(r['place'].get('category_name') or (r['place'].get('category') or {}).get('name') or '').lower()
+        return cat in comp_cats or bool(comp_text.search(r['text']))
+    day_marks: dict[int, list] = {}  # each day's tow marks, for the night legs below
 
     for d in days:
         rs = day_rows[d['id']]
@@ -1509,30 +1600,8 @@ def cmd_fill(api: Api, args) -> None:
         if rules['drive_legs']['enabled']:
             # A stop written as a call doesn't place its people, so it starts or ends no drive (field test 5, B6).
             stops = [r for r in rs if r['kind'] == 'stop' and r['place'].get('lat') is not None and not r.get('remote')]
-            # Flights, trains, buses and ferries that day: (start, end, people; empty = everyone). A booking of such a
-            # type, an Other booking that reads as one ("DL 4150 MQT 06:00 → MSP 06:25"; the flight type stays
-            # hidden), or a row naming a flight and its time ("At MQT for DL 4150 06:00") (field test 5, B4).
-            _dl = rules['drive_legs']
-            t_types = {x.lower() for x in _dl.get('transport_types', [])}
-            t_match = re.compile(_dl.get('transport_match', r'$^'))
-            f_row = re.compile(_dl.get('flight_row_match', r'$^'))
-            transport: list[tuple[int, int, set]] = []
-            for bk in b.get('reservations', []):
-                typ = str(bk.get('type') or '').lower()
-                if typ in t_types or (typ == 'other' and t_match.search(f"{bk.get('title') or ''}\n{bk.get('location') or ''}")):
-                    iv = booking_span_on(bk, d.get('date'))
-                    if iv:
-                        transport.append((iv[0], iv[1], {x['user_id'] for x in bk.get('travelers') or []}))
-            for r in rs:
-                m_ = f_row.search(r['text'])
-                tf = next((g for g in m_.groups() if g and re.fullmatch(r'\d{1,2}:\d{2}', g)), None) if m_ else None
-                if tf and mins(tf) is not None:
-                    # The named time nearest the row: "6:00 flight" on the 03:15 row is the next morning's 06:00.
-                    tr = min((rally(mins(tf)) + k for k in (-1440, 0, 1440)), key=lambda v: abs(v - rally(r['t'])))
-                    transport.append((tr, tr, set(r['who'])))
+            transport = transport_of(d, rs)  # flights, trains, buses and ferries that day (field test 5, B4)
             skip_from = re.compile(rules['drive_legs'].get('skip_after_match', r'$^'), re.I)
-            comp_text = re.compile(rules['drive_legs'].get('skip_text', r'$^'), re.I)
-            comp_cats = {c.lower() for c in rules['drive_legs'].get('skip_categories', [])}
             # Towing: on from a row that hitches or tows, off at a row that drops the trailer (drop wording wins,
             # "drop the trailer" also mentions a trailer), on again at the next hitch.
             tow_re = re.compile(rules['drive_legs'].get('tow_match', r'$^'), re.I)
@@ -1557,17 +1626,10 @@ def cmd_fill(api: Api, args) -> None:
             tow_marks += [(s0, False, pp) for s0, e0, pp in transport if pp]
             tow_marks.sort(key=lambda m: m[0])  # stable: same-minute marks keep their order
             tow_carry = tow_marks
+            day_marks[d['id']] = tow_marks
 
             def towing_at(t: int, who: set) -> bool:
-                state = False
-                for at, on, mw in tow_marks:
-                    if at <= t and (not mw or not who or mw & who):
-                        state = on
-                return state
-
-            def competitive(r) -> bool:
-                cat = str(r['place'].get('category_name') or (r['place'].get('category') or {}).get('name') or '').lower()
-                return cat in comp_cats or bool(comp_text.search(r['text']))
+                return marks_towing(tow_marks, t, who)
             # Each stop pairs with the next stop of its own people: person 2's appointment between person 1's two
             # stops doesn't hide person 1's drive (Panel FT3 R3, Sol). A stop with nobody named pairs with the next one.
             # From a stop two people share, each goes on to their own next stop; people going to the same one share
@@ -1730,6 +1792,84 @@ def cmd_fill(api: Api, args) -> None:
                 # By time too: the same drive at 09:10 and at 15:10 is two crews (Panel FT3 R4, Astra).
                 key = (d['id'], text, hhmm(leave % 1440))
                 who_of[key] = who_of.get(key, set()) | crew
+    # ── Night legs across 04:00 (P5 R1, Opus F2) ──
+    # The leg loop above stays within one plan day. A person's last stop of a day after midnight (00:00-03:59, "Leave
+    # for PDX 03:15" +1) and their first stop of the next plan day ("PDX 04:00") are one drive, worked in real minutes
+    # on the day's dated clocks. It is reported like a same-day leg when the plan doesn't leave time for it. No ⚙ row
+    # is added for it: a departure in the night is the plan's to write.
+    if rules['drive_legs']['enabled']:
+        skip_from_n = re.compile(_dl.get('skip_after_match', r'$^'), re.I)
+        tow_re_n = re.compile(_dl.get('tow_match', r'$^'), re.I)
+        night_stops = lambda rs_: [r for r in rs_ if r['kind'] == 'stop' and r['place'].get('lat') is not None and not r.get('remote')]
+        for i, d in enumerate(days[:-1]):
+            d2, date = days[i + 1], d.get('date')
+            s1, s2 = night_stops(day_rows[d['id']]), night_stops(day_rows[days[i + 1]['id']])
+            if not s1 or not s2:
+                continue
+            nlegs: dict[tuple, tuple] = {}  # one leg per (from, to) stop, with all its people: never reported twice
+            for person in sorted(set().union(*(r['who'] for r in s1))):
+                x = next((r for r in reversed(s1) if person in r['who']), None)
+                if x is None or rally(x['t']) < 1440:
+                    continue  # their day ends before midnight: a night's sleep, not a drive
+                y = None
+                for q in s2:
+                    if not q['who'] and competitive(q):
+                        break  # an unassigned control first: the time card governs (as same-day legs)
+                    if person in q['who']:
+                        y = q
+                        break
+                if y is not None:
+                    nlegs.setdefault((id(x), id(y)), (x, y, set()))[2].add(person)
+            for x, y, crew in nlegs.values():
+                if x['place'].get('id') == y['place'].get('id') or competitive(x) or competitive(y):
+                    continue
+                x0, y0 = rally(x['t']), rally(y['t']) + 1440  # both in day d's rally minutes
+                trans = transport_of(d, day_rows[d['id']]) + [(a + 1440, e + 1440, pp) for a, e, pp in transport_of(d2, day_rows[d2['id']])]
+                flying = set()
+                for a, e, pp in trans:
+                    if a < y0 and (e > x0 or a >= x0):
+                        flying |= pp or crew
+                crew = crew - flying
+                if not crew:
+                    continue
+                between = [(r, rally(r['t'])) for r in day_rows[d['id']] if rally(r['t']) >= x0] + \
+                          [(r, rally(r['t']) + 1440) for r in day_rows[d2['id']] if rally(r['t']) <= rally(y['t']) and r is not y]
+                stated = [(r, t_) for r, t_ in between if skip_from_n.search(r['text']) and (not r['who'] or r['who'] & crew)]
+                try:
+                    leg = drive(x['place'], y['place'])
+                except RoutingError as e:
+                    failures.append(str(e))
+                    continue
+                if not leg or leg[0] < _dl['min_minutes'] * 60:
+                    continue
+                marks = day_marks.get(d['id'], []) + [(a + 1440, on, w_) for a, on, w_ in day_marks.get(d2['id'], []) if a >= 0]
+                towing = marks_towing(marks, y0 - 1, crew)
+                if towing:
+                    # The trailer goes with whoever tows it next: the tow crew's "Tow home" at 07:00 says the flyers who
+                    # left at 03:15 in the rental weren't towing ("car on the trailer" named everyone at pack-down).
+                    nxt_tow = next((r for r in day_rows[d2['id']] if tow_re_n.search(re.sub(r'\s*\[[^\]]*\]\s*$', '', r['text']))), None)
+                    if nxt_tow is not None and nxt_tow['who'] and not (nxt_tow['who'] & crew):
+                        towing = False
+                factor = _dl.get('tow_factor', 1.0) if towing else 1.0
+                minutes = round(leg[0] * factor / 60)
+                zx = zones.get(x.get('id')) or zones.get(y.get('id'))
+                zy = zones.get(y.get('id')) or zones.get(x.get('id'))
+                arr = y0 - row_offset(y, zy, date, y0)
+                if stated:
+                    dep_row, dep_t = stated[-1]
+                    dep = dep_t - row_offset(dep_row, zx, date, dep_t)
+                    what = f"{dep_row['text'][:40]!r}"
+                else:
+                    eu = end_utc(x, date)
+                    has_end = x.get('end') is not None and rally(x['end']) >= x0
+                    dep_t = rally(x['end']) if has_end else x0
+                    dep = eu if eu is not None else dep_t - row_offset(x, zx, date, dep_t)
+                    what = f"{x['place'].get('name', '')}{' (end)' if has_end else ''}"
+                room = arr - dep
+                if minutes > room:
+                    when = f"{date} {hhmm(dep_t)} +1" if dep_t < 1440 + CUTOFF else f"{d2.get('date')} {hhmm(dep_t)}"
+                    tight.append(f"{when} {what} → {d2.get('date')} {hhmm(y['t'])} {y['place'].get('name', '')}: the drive takes "
+                                 f"{minutes} min{' towing' if factor != 1.0 else ''}, the plan leaves {room}")
     for i, d in enumerate(days):
         rs = rows(d)
         if not rs or i + 1 >= len(days):
@@ -1759,13 +1899,16 @@ def cmd_fill(api: Api, args) -> None:
             groups.append((people_, wt - hours, wt, True))
         nxt = days[i + 1]['id']
         if nxt in wake_at:
-            # Everyone else: bed before the next day's wake-up, if they are on the next day's rows at all.
-            q = team - set(ewake) - covered
+            # Everyone else: bed before the next day's wake-up, if they are on the next day's rows at all. Only people
+            # with a row that day or a stay that night: someone who first appears on a later day isn't put to bed here
+            # (P5 R1, Neon 3b, Sol 4).
+            q = ((team | lodged_before[nxt]) if team else team) - set(ewake) - covered
             if team_day[nxt]:
                 q &= team_day[nxt]
             if q or not team:
                 bed = wake_at[nxt] - hours
-                groups.append((q, bed + 1440 if bed < CUTOFF else bed, 1440 + wake_at[nxt], q != team))
+                # It names them unless the day has an everyone row (Opus R7-4).
+                groups.append((q, bed + 1440 if bed < CUTOFF else bed, 1440 + wake_at[nxt], q != team or bool(q) and not everyone_day[d['id']]))
         for people_, bed_r, wake_r, explicit in groups:
             rel = [r for r in rs if (not r['who'] or not people_ or r['who'] & people_) and rally(r['t']) < wake_r]
             last = max((rally(r['t']) for r in rel), default=bed_r - 1)
@@ -1792,6 +1935,7 @@ def cmd_fill(api: Api, args) -> None:
                     who_of[(d['id'], text)] = set(next(iter(sets_)))
     if rules['bookings']['enabled']:
         day_by_id = {d['id']: d for d in days}
+        co_match = re.compile(rules['bookings'].get('check_out_match', CHECK_OUT_MATCH), re.I)
         stay_people: dict[int, set] = {}
         for r in b.get('reservations', []):
             if r.get('accommodation_id') not in (None, ''):
@@ -1815,8 +1959,9 @@ def cmd_fill(api: Api, args) -> None:
             # is not the flyers' (field test 5, B6).
             if acc['start_day_id'] in day_by_id and any(re.search(r'check.?in', r['text'], re.I) and theirs(r) for r in rows(day_by_id[acc['start_day_id']])):
                 acc = {**acc, 'check_in': None}
-            # The crew's own check-out row ("Cabins: keys to the office") counts too (field test 3, F16).
-            if any(re.search(r'check.?out|\bkeys? (to|back|in)\b|\breturn (the )?keys\b', r['text'], re.I) and theirs(r)
+            # The crew's own check-out row ("Cabins: keys to the office", "Leave for PDX (key cards in the express box)")
+            # counts too (field test 3, F16; P5 R1, Neon 3c).
+            if any(co_match.search(r['text']) and theirs(r)
                    for dd in {acc['end_day_id'], co_day} if dd in day_by_id for r in rows(day_by_id[dd])):
                 acc = {**acc, 'check_out': None}
             lodge_pt = {'lat': acc.get('place_lat'), 'lng': acc.get('place_lng')}
