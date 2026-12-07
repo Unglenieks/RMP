@@ -2,6 +2,7 @@
 import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
+import { rmpTransportEnds, rmpTransportWhere } from './transportText' // RMP: a typed booking's ends on paper (P7 R1)
 
 export type Any = Record<string, any>
 
@@ -175,22 +176,27 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     // P6 R2, Fable F1), else coordinates when an API gives them.
     const own = placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : (r.place ?? (r.place_id != null ? placeById.get(Number(r.place_id)) : undefined)))
     const [fromZone, toZone] = rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln })) // a typed Flight/Rental's own ends (P7)
-    const zz = rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: whoIds, placeZone: own, fromZone, toZone,
+    const zz = rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: whoIds, placeZone: own, placeName: r.place_name ?? (r.place_id != null ? placeById.get(Number(r.place_id))?.name ?? null : null), fromZone, toZone,
       startMin: startHere ? rmpOnDay(st, day.date) : null, endMin: endHere || (startHere && oneDay) ? rmpOnDay(en, day.date) : null }, dayRows, day.date)
+    // A typed Flight or Rental car keeps its places in its endpoints: the start row says where it leaves from (and both ends
+    // when it is one row), the end row where it arrives; a flight's number goes with its title (P7 R1, Sol 4, Astra 3).
+    const ends = rmpTransportEnds(r)
+    const whereAt = (side: 'both' | 'from' | 'to') => String(r.location || r.place_name || (side === 'from' ? ends.from : side === 'to' ? ends.to : rmpTransportWhere(r)) || '')
+    const titled = String(r.title || '') + (ends.number && !String(r.title || '').includes(ends.number) ? ` · ${ends.number}` : '')
     const base = {
-      where: String(r.location || r.place_name || ''), who: names(r.travelers), whoIds,
+      where: whereAt('both'), who: names(r.travelers), whoIds,
       auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`, booking: true,
     }
     const out: Row[] = []
     if (startHere) {
       const k = keyOf(st)
-      out.push({ ...base, time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: String(r.title || '') + (oneDay ? '' : ' · starts'),
+      out.push({ ...base, where: whereAt(oneDay ? 'both' : 'from'), time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: titled + (oneDay ? '' : ' · starts'),
         order: 2e6 + Number(r.id || 0), zone: zz.start, endZone: oneDay ? zz.end : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && zz.endUnknown,
         endNextDay: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(0, 10) > String(day.date) : undefined })
     }
     if (endHere) {
       const k = keyOf(en)
-      out.push({ ...base, time: en.slice(11, 16), end: null, what: `${r.title || ''} · ends`, order: 2e6 + Number(r.id || 0) + 0.5,
+      out.push({ ...base, where: whereAt('to'), time: en.slice(11, 16), end: null, what: `${titled} · ends`, order: 2e6 + Number(r.id || 0) + 0.5,
         zone: zz.end, endZone: null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), resEnd: true, endUnknown: zz.endUnknown })
     }
     return out

@@ -3,7 +3,7 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
-import { rmpBookingZonesAt, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpBookingZonesAt, rmpDayHasBothTags, rmpIsFallBackNight, rmpStructuredZones } from '@trek/shared' // RMP
 import { rmpTimeCell } from './printClock'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
@@ -21,6 +21,8 @@ import { useMemoState } from './memoState'
 import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
 import { rmpGatedFetch } from './routeGate'
 import './print.css'
+import { rmpRouterBase } from './routerClient' // RMP (P7 R1)
+import { rmpTransportWhere } from './transportText' // RMP (P7 R1)
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
 
@@ -37,7 +39,7 @@ async function drive(a: Any, b: Any): Promise<Eta> {
   if (a?.lat == null || b?.lat == null) return null
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const r = await rmpGatedFetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
+      const r = await rmpGatedFetch(`${rmpRouterBase('driving') ?? OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`) // RMP: the server's own router when it has one (P7 R1, Neon 8)
       const j = await r.json()
       if (j?.code === 'NoRoute') return 'none'
       const route = j?.routes?.[0]
@@ -429,7 +431,7 @@ export default function PrintPlanPage() {
             // unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
             // A booking on no day sheet (filed outside the plan's days, or a parking space: P6 R1, Opus N4) reads what it writes,
             // else its own place's zone, each end in place: an unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
-            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], placeZone: placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : model.placeById.get(Number(r.place_id))) }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
+            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], fromZone: rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln }))[0], toZone: rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln }))[1], placeZone: placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : model.placeById.get(Number(r.place_id))) }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
             const bz: (string | undefined)[] = acc ? [] : [res.start, res.end]
             // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
             const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))
@@ -439,7 +441,7 @@ export default function PrintPlanPage() {
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
                 <td>{inDate}{zAt(bz[0], r.reservation_time)}</td><td>{outDate}</td>
-                <td>{r.accommodation_name || r.location || r.place_name}</td>
+                <td>{r.accommodation_name || r.location || r.place_name || rmpTransportWhere(r)}</td>
                 <td>{r.confirmation_number}</td>
                 <td>{who(r.travelers)}</td>
               </tr>
