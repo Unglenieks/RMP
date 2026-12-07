@@ -30,6 +30,10 @@ services:
       # public OSRM router instead, as the printout does. Place search still queries TREK's public places index
       # (Overture data), now anonymously, with Nominatim as its fallback.
       TREK_SERVICES: "off"
+      # RMP's own router (P7): a Valhalla server on the LAN. With it set, the planner's day routes and drive times (and
+      # rmp.py's) go through this server's /api/rmp/osrm proxy (signed-in users only, 120 questions a minute each,
+      # answers kept 15 min) instead of the public OSRM hosts. Leave it unset to use public OSRM.
+      RMP_ROUTER_URL: ${RMP_ROUTER_URL:-}
     volumes:
       - rmp-data:/app/data
       - rmp-uploads:/app/uploads

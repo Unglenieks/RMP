@@ -184,6 +184,32 @@ export function rmpGroupLegPairs(rows: readonly { kind: string; who: number[]; l
   return out
 }
 
+/** RMP (P6 R3, Opus N10): one leg per edge out of a row, however many groups share it, the row's legs in the day's order of
+ *  their destinations (two legs to the same destination at the same pin are one). */
+export function rmpAddLeg<L extends { seg: { to?: [number, number] }; toId?: number }>(legs: Record<number, L[]>, fromId: number, leg: L, order?: Map<number, number>): void {
+  const list = (legs[fromId] ??= [])
+  // The same destination: by row id when both legs name one, else by where the segment ends (a placeholder may lack the id).
+  const same = (x: L) => (x.toId != null && leg.toId != null) ? x.toId === leg.toId : (x.seg.to?.[0] === leg.seg.to?.[0] && x.seg.to?.[1] === leg.seg.to?.[1])
+  if (list.some(same)) return
+  list.push(leg)
+  if (order) list.sort((x, y) => (x.toId != null ? order.get(x.toId) ?? 1e9 : 1e9) - (y.toId != null ? order.get(y.toId) ?? 1e9 : 1e9))
+}
+
+/** RMP (P6 R3, Opus N11): whether the router can be reached at all right now: one tiny request, remembered for a minute,
+ *  so a day of failed legs says "router unreachable" instead of "no road" on the desktop too. */
+let routerProbe: { at: number; down: boolean } | null = null
+export async function rmpRouterUnreachable(): Promise<boolean> {
+  if (routerProbe && Date.now() - routerProbe.at < 60_000) return routerProbe.down
+  let down = false
+  try {
+    const { rmpRouterProbeUrl } = await import('./routerClient')
+    const r = await fetch(rmpRouterProbeUrl(), { method: 'GET', signal: AbortSignal.timeout(4000) })
+    down = r.status >= 500 || r.status === 429
+  } catch { down = true }
+  routerProbe = { at: Date.now(), down }
+  return down
+}
+
 /** A leg's chip named for where it goes, where a row has legs into two groups ("→ TC3 SS3 · 46 min"; P6 R2, Opus M1). */
 export function rmpLegTo<S extends { noteText?: string }>(seg: S, name: string | null | undefined): S {
   return name ? { ...seg, noteText: [`→ ${name}`, seg.noteText].filter(Boolean).join(' · ') } : seg

@@ -39,6 +39,31 @@ import urllib.request
 HERE = pathlib.Path(__file__).resolve().parent
 AUTO = '⚙'  # prefix of every row `rmp fill` owns; it deletes and re-adds only these
 OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
+# The server's own router (P7): set by use_router() when /api/auth/app-config says rmp_router (RMP_ROUTER_URL on the
+# server); route questions then go to its /api/rmp/osrm proxy (Valhalla, answered in OSRM's shape) as the browser's do.
+_ROUTER: 'Api | None' = None
+
+
+def use_router(api: 'Api') -> bool:
+    """Route through the server when it advertises its own router; else the public OSRM hosts, as before."""
+    global _ROUTER
+    cfg = api.call('GET', '/auth/app-config', ok404=True) or {}
+    _ROUTER = api if cfg.get('rmp_router') else None
+    return _ROUTER is not None
+
+
+def _route_request(coords: str, query: str) -> urllib.request.Request:
+    """An OSRM-shaped driving route request: to the server's proxy (signed in) when it has one, else public OSRM."""
+    if _ROUTER is not None:
+        headers = {'User-Agent': UA, 'X-Requested-With': 'XMLHttpRequest'}
+        if _ROUTER.token:
+            headers['Authorization'] = 'Bearer ' + _ROUTER.token
+        return urllib.request.Request(f"{_ROUTER.base}/api/rmp/osrm/route/v1/driving/{coords}?{query}", headers=headers)
+    return urllib.request.Request(f"{OSRM}/{coords}?{query}", headers={'User-Agent': UA})
+
+
+def _route_open(req: urllib.request.Request, timeout: float):
+    return (_ROUTER.op if _ROUTER is not None else urllib.request.build_opener()).open(req, timeout=timeout)
 UA = 'rmp-cli/1 (Radix Movement Plan)'
 
 
@@ -771,7 +796,8 @@ def drive(a: dict, b: dict) -> tuple[float, float] | None:
     key = (round(a['lat'], 5), round(a['lng'], 5), round(b['lat'], 5), round(b['lng'], 5))
     if key not in _DRIVE_CACHE:
         _DRIVE_CACHE[key] = _drive(a, b)
-        time.sleep(0.4)  # be gentle with the public router; it refuses bursts
+        if _ROUTER is None:
+            time.sleep(0.4)  # be gentle with the public router; it refuses bursts
     return _DRIVE_CACHE[key]
 
 
@@ -801,14 +827,13 @@ def first_leave(rs: list, after: int, depart_re) -> int | None:
 
 
 def _drive(a: dict, b: dict) -> tuple[float, float] | None:
-    """Driving (seconds, metres) from a to b via public OSRM. None = no route exists.
-    Raises RoutingError when the service can't be reached after retries, so callers never
-    mistake an outage for "no leg needed"."""
-    url = f"{OSRM}/{a['lng']},{a['lat']};{b['lng']},{b['lat']}?overview=false"
+    """Driving (seconds, metres) from a to b via the server's router (use_router) or public OSRM. None = no route
+    exists. Raises RoutingError when the service can't be reached after retries, so callers never mistake an outage
+    for "no leg needed"."""
     last = None
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=20) as r:
+            with _route_open(_route_request(f"{a['lng']},{a['lat']};{b['lng']},{b['lat']}", 'overview=false'), 20) as r:
                 j = json.loads(r.read())
             if j.get('code') == 'NoRoute':
                 return None
@@ -896,10 +921,9 @@ def track_km(pts: list[list[float]]) -> float:
 
 
 def route_via(points: list[list[float]]) -> list[list[float]]:
-    """A road line through start, via points and finish (public OSRM, one request), for a stage whose organiser
-    publishes the roads but no GPX: the chief or the agent traces it from the stage map's road names."""
-    url = f"{OSRM}/{';'.join(f'{p[1]},{p[0]}' for p in points)}?overview=full&geometries=geojson"
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': UA}), timeout=30) as r:
+    """A road line through start, via points and finish (the server's router or public OSRM, one request), for a stage
+    whose organiser publishes the roads but no GPX: the chief or the agent traces it from the stage map's road names."""
+    with _route_open(_route_request(';'.join(f'{p[1]},{p[0]}' for p in points), 'overview=full&geometries=geojson'), 30) as r:
         j = json.loads(r.read())
     if j.get('code') != 'Ok' or not j.get('routes'):
         raise SystemExit(f"rmp: no road route through those points ({j.get('code')})")
@@ -1154,7 +1178,7 @@ WORD_SPLIT = re.compile(r'^(.*?)\b[Tt][Oo]\b(.*)$', re.S)
 # A zone written for a clock: an abbreviation in brackets or after a clock (case-sensitive, as rally.ts: "est." and "Mt" are
 # not zones), a name in brackets or as "<name> time" (any case), an IANA name.
 _ZONE_WRITTEN = re.compile(r'\((?:[^()]*,\s*)?(?i:eastern|central|mountain|pacific|alaska)\)|\b(?i:eastern|central|mountain|pacific|alaska) time\b'
-                           r'|\((?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|AKT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|AKT|AKST|AKDT)\b'
+                           r'|\((?:[^()]*,\s*)?(?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|AKT|AKST|AKDT)\)|\d{1,2}:\d{2}\s*(?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|AKT|AKST|AKDT)\b'
                            r'|\b(?:America|Europe|Pacific|Asia|Australia|Africa|Atlantic)/[A-Za-z_]+')
 _ZONE_NAMES = {'e': 'America/New_York', 'c': 'America/Chicago', 'm': 'America/Denver', 'p': 'America/Los_Angeles', 'a': 'America/Anchorage'}
 
@@ -1181,31 +1205,115 @@ def airports_at(text: str) -> list[tuple[int, str]]:
     return [(m.start(), AIRPORT_ZONE[m.group(1)]) for m in re.finditer(r'\b([A-Z]{3})\b', text or '') if m.group(1) in AIRPORT_ZONE]
 
 
+_ARRIVAL_CLAUSE = re.compile(r'\b(arr(?:ives?|ival|iving|\.)?|lands?|landing)\b', re.I)
+
+
+def same_zone(a: str | None, b: str | None) -> bool:
+    """Whether two zones keep the same clock all year (America/Detroit and America/New_York are both Eastern)."""
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    import zoneinfo
+    try:
+        za, zb = zoneinfo.ZoneInfo(a), zoneinfo.ZoneInfo(b)
+    except (KeyError, zoneinfo.ZoneInfoNotFoundError):
+        return False
+    return all(za.utcoffset(d) == zb.utcoffset(d) for d in (datetime.datetime(2026, 1, 15, 12), datetime.datetime(2026, 7, 15, 12)))
+
+
+def _clause_around(text: str, pos: int) -> tuple[int, int]:
+    open_, close = text.rfind('(', 0, pos + 1), text.find(')', pos)
+    if open_ >= 0 and close > pos and ')' not in text[open_:pos]:
+        return open_, close + 1
+    start = max(text.rfind(',', 0, pos), text.rfind('·', 0, pos), text.rfind(';', 0, pos), -1) + 1
+    ends = [i for i in (text.find(',', pos), text.find('·', pos), text.find(';', pos)) if i > pos]
+    return start, (min(ends) if ends else len(text))
+
+
+def _end_evidence(text: str) -> str | None:
+    zs, aps = zones_at(text), airports_at(text)
+    return zs[0][1] if zs else (aps[0][1] if aps else None)
+
+
 def flight_ends(title: str, location: str) -> tuple[bool, bool]:
-    """Whether a flight-like booking's departure and arrival each have a zone basis (a zone written for that end or a known
-    airport named for it), by the rule rally.ts bookingEnds uses: ends split at an arrow, else at "to"; without a separator
-    two zones, two airports, or a zone and an airport in different zones are the two ends; a zone and an airport of the same
-    zone describe one end (P6 R2, Sol 2, Astra 1)."""
+    """Whether a flight-like booking's departure and arrival each have a zone basis (a zone written for THAT end or a
+    known airport named for it), by the rule rally.ts bookingEnds uses (P7, Astra 1, Sol 1): ends split at an arrow, else
+    at "to"; a field without a separator lends its evidence to the end whose airport it names; without a separator an
+    arrival clause ("arrives", "lands", "arr.") starts the arrival's text, else the second distinct airport does; a zone
+    and an airport in the same zone (or two names of one zone) describe one end; a repeated origin code is the departure."""
     def split(s):
         m = ARROW_SPLIT.match(s or '') or WORD_SPLIT.match(s or '')
         return [m.group(1), m.group(2)] if m else None
-    tt, ll = split(title), split(location)
-    if tt or ll:
-        side = lambda i: any(zones_at(x[i]) or airports_at(x[i]) for x in (tt, ll) if x)
-        return side(0), side(1)
-    text = f"{title or ''} {location or ''}"
-    zs, aps = zones_at(text), airports_at(text)
-    if len(zs) > 1 or len(aps) > 1:
-        return True, True
-    if len(zs) == 1 and len(aps) == 1 and zs[0][1] != aps[0][1]:
-        return True, True
-    return bool(zs or aps), False
+    fields = [title or '', location or '']
+    separated = [split(f) for f in fields]
+    # An arrival clause splits its own field like a separator (P7, Astra 1a); the other field lends by the code it names.
+    clauses = [(lambda m: [f[:m.start()], f[m.start():]] if m else None)(_ARRIVAL_CLAUSE.search(f)) for f in fields]
+    splits = separated if any(separated) else (clauses if any(clauses) else separated)
+    if any(splits):
+        side_text = lambda i: ' '.join(x[i] for x in splits if x)
+        a, b = _end_evidence(side_text(0)), _end_evidence(side_text(1))
+        for k, f in enumerate(fields):
+            if splits[k]:
+                continue
+            for m in re.finditer(r'\b([A-Z]{3})\b', f):
+                side = next((i for i in (0, 1) if re.search(rf'\b{m.group(1)}\b', side_text(i))), None)
+                if side is None:
+                    continue
+                c0, c1 = _clause_around(f, m.start())
+                zs = zones_at(f[c0:c1])
+                tag = zs[0][1] if zs else None
+                z = tag or AIRPORT_ZONE.get(m.group(1))
+                if not z:
+                    continue
+                if side == 0:
+                    a = tag or a or z
+                else:
+                    b = tag or b or z
+        return a is not None, b is not None
+    text = ' '.join(fields)
+    codes = [m for m in re.finditer(r'\b([A-Z]{3})\b', text) if m.group(1) in AIRPORT_ZONE]
+    distinct, seen = [], set()
+    for m in codes:
+        if m.group(1) not in seen:
+            seen.add(m.group(1)); distinct.append(m)
+    if len(distinct) > 1:
+        cut = distinct[1].start()
+        a, b = _end_evidence(text[:cut]), _end_evidence(text[cut:])
+        if a is not None or b is not None:
+            return a is not None, b is not None
+    tokens = sorted(zones_at(text) + ([(distinct[0].start(), AIRPORT_ZONE[distinct[0].group(1)])] if distinct else []))
+    ends: list[str] = []
+    for _, z in tokens:
+        if not any(same_zone(e, z) for e in ends):
+            ends.append(z)
+    return bool(ends), len(ends) >= 2
 
 
 def airport_pair(text: str) -> bool:
     """Two airport codes the app knows either side of → or "to": a flight by itself. Two three-letter words are not
     ("Tow RRC → MTC"; P6 R1, Astra 2). The same rule as rally.ts rmpAirportPair."""
     return any(m.group(1) in AIRPORTS and m.group(3) in AIRPORTS for m in AIRPORT_PAIR.finditer(text))
+
+
+TYPED_TRANSPORT = frozenset(['flight', 'train', 'bus', 'ferry', 'car'])
+
+
+def endpoint_ends(r: dict) -> tuple[bool | None, bool | None]:
+    """A typed Flight or Rental's own ends (the app's rmpStructuredZones): True where its from/to endpoint carries a
+    zone (its airport's, or coordinates to look one up), None where the booking has no such field."""
+    eps = sorted(r.get('endpoints') or [], key=lambda e: e.get('sequence') or 0)
+    def known(e):
+        return bool(e and (e.get('timezone') or (e.get('lat') is not None and e.get('lng') is not None)))
+    frm = next((e for e in eps if e.get('role') == 'from'), eps[0] if len(eps) > 1 else None)
+    to = next((e for e in eps if e.get('role') == 'to'), eps[-1] if len(eps) > 1 else None)
+    meta = r.get('metadata') or {}
+    if isinstance(meta, str):
+        try: meta = json.loads(meta)
+        except ValueError: meta = {}
+    dep = True if known(frm) or meta.get('departure_timezone') else None
+    arr = True if known(to) or meta.get('arrival_timezone') else None
+    return dep, arr
 
 
 def is_transport_text(match: re.Pattern, text: str) -> bool:
@@ -1859,10 +1967,13 @@ def cmd_fill(api: Api, args) -> None:
                 # The people a flight (train, bus, ferry) takes between the two stops don't drive this leg: no row and no
                 # report for them (field test 5, B4: "MQT 05:00 → PDX 10:30: the drive takes 2197 min").
                 x0, y0 = rally(x['t']), rally(y['t'])
+                # A flight with nobody on it says nothing about named people: it takes only a leg whose rows name nobody
+                # (P6 R3, Fable F1; the map's rmpFlightBreaks reads it the same way).
+                leg_who = (x.get('who') or set()) | (y.get('who') or set())
                 flying = set()
                 for s0, e0, pp in transport:
                     if s0 < y0 and (e0 > x0 or s0 >= x0):
-                        flying |= pp or crew
+                        flying |= pp or (crew if not leg_who else set())
                 crew = crew - flying
                 if not crew:
                     continue
@@ -2024,10 +2135,11 @@ def cmd_fill(api: Api, args) -> None:
                     continue
                 x0, y0 = rally(x['t']), rally(y['t']) + 1440  # both in day d's rally minutes
                 trans = transport_of(d, day_rows[d['id']]) + [(a + 1440, e + 1440, pp) for a, e, pp in transport_of(d2, day_rows[d2['id']])]
+                leg_who = (x.get('who') or set()) | (y.get('who') or set())
                 flying = set()
                 for a, e, pp in trans:
                     if a < y0 and (e > x0 or a >= x0):
-                        flying |= pp or crew
+                        flying |= pp or (crew if not leg_who else set())  # F1: see the same-day legs
                 crew = crew - flying
                 if not crew:
                     continue
@@ -2493,16 +2605,26 @@ def cmd_check(api: Api, args) -> None:
     _tm = re.compile((_rules.get('drive_legs') or {}).get('transport_match', r'$^'))
     # Each end on its own side of the arrow, as the server reads it (shared rmpBookingZoneSides): a zone word, or a KNOWN
     # airport code; "MQT (ET) → Mystery" names none for its arrival, and "UIN" is not an airport the app knows (P5 R4–R5, Neon 3).
+    # A plan that names people somewhere (row participants or booking travelers) tells "nobody" from "everyone".
+    _named = any(a.get('participants') for d in b.get('days', []) for a in d.get('assignments', [])) or any(x.get('travelers') for x in b.get('reservations', []))
     for r in b.get('reservations', []):
         if r.get('accommodation_id') is not None:
             continue
         text = f"{r.get('title') or ''} {r.get('location') or ''}"
-        if not is_transport_text(_tm, text):
+        typed = str(r.get('type') or '').lower() in TYPED_TRANSPORT
+        if not typed and not is_transport_text(_tm, text):
             continue
+        # A flight nobody is on takes no one off a drive and breaks no path (P6 R3, Fable F1): say so where the plan
+        # names people elsewhere; a plan with nobody named anywhere means everyone, and keeps its silence.
+        if _named and (str(r.get('type') or '').lower() == 'flight' or is_transport_text(_tm, text)):
+            if not r.get('travelers'):
+                print(f"  ⚠ people: '{(r.get('title') or '')[:50]}' has no travelers: the plan can't tell who flies (its drives and the map treat it as nobody's)")
         # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
         # airport named for it, or the booking's linked place (P6 R2, Sol 2: "MSP 13:10 (CT), arrival ABE 15:30" has none
-        # for its arrival, whatever the separator).
+        # for its arrival, whatever the separator). A typed Flight/Rental's own endpoint zones come first (P7).
         dep, arr = flight_ends(r.get('title') or '', r.get('location') or '')
+        e_dep, e_arr = endpoint_ends(r)
+        dep, arr = (e_dep if e_dep is not None else dep), (e_arr if e_arr is not None else arr)
         if r.get('place_id') is not None:
             dep = arr = True
         missing = [n for n, ok in (('departure', dep), ('arrival', arr)) if not ok]
@@ -2728,6 +2850,7 @@ def main() -> None:
         return
     api = Api()
     api.login()
+    use_router(api)  # the server's own router when it has one (P7)
     {'bootstrap': cmd_bootstrap, 'import': cmd_import, 'branch': cmd_branch, 'fill': cmd_fill,
      'share': cmd_share, 'shift': cmd_shift, 'merge-guest': cmd_merge_guest, 'check': cmd_check, 'track': cmd_track, 'set-password': cmd_set_password, 'handover': cmd_handover}[args.cmd](api, args)
 

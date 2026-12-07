@@ -1390,7 +1390,11 @@ check('rmp.py AIRPORT_ZONE zones match rally.ts', _tsz == dict(rmp.AIRPORT_ZONE)
 for _t, _l, _exp in [('DL 4150 MQT to MSP (CT)', '', (True, True)), ('DL 4150 MQT TO MSP (CT)', '', (True, True)), ('DL 4150 · flight to Minneapolis · MQT → MSP (CT)', '', (True, True)),
                      ('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', '', (True, False)), ('DL 2387 08:15 (CT)', '', (True, False)), ('DL 1 MSP 13:10 (CT)', '', (True, False)),
                      ('DL 4150 MQT MSP', '', (True, True)), ('DL 1 08:00 (CT) MQT 10:30', '', (True, True)), ('DL 4150', 'Marquette Sawyer (MQT, Eastern) → Minneapolis–St Paul (MSP, Central)', (True, True)),
-                     ('Flight MSP to Marquette', '', (True, False)), ('DL 3911 Minneapolis 13:10 to Marquette 15:30', '', (False, False)), ('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', (False, True)), ('Flight out of MSP 13:10 (CT)', 'MSP to UIN', (True, False))]:
+                     ('Flight MSP to Marquette', '', (True, False)), ('DL 3911 Minneapolis 13:10 to Marquette 15:30', '', (False, False)), ('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', (False, True)), ('Flight out of MSP 13:10 (CT)', 'MSP to UIN', (True, False)),
+                     # P7 (Astra 1, Sol 1): per-end evidence
+                     ('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', '', (True, True)), ('DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25', '', (True, False)), ('DL 4150 MQT 06:00 America/New_York', '', (True, False)),
+                     ('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'MSP Terminal 1', (True, False)), ('DL 1712 PDX 05:55 (PT) → MSP 11:25 (CT)', 'MSP Terminal 1', (True, True)),
+                     ('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Lehigh Valley International Airport (ABE, ET)', (True, True)), ('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Minneapolis–St Paul (MSP, Central)', (True, False))]:
     check(f'flight_ends {_t!r} {_l!r}', rmp.flight_ends(_t, _l) == _exp, (rmp.flight_ends(_t, _l), _exp))
 check('_ANY_ZONE: abbreviations only in capitals, names in any case (Neon 1)', [m.group(0) for m in rmp._ANY_ZONE.finditer('est. Mt view 20:30 ET (ct) (Eastern) eastern time')] == ['ET', '(Eastern)', 'eastern time'], [m.group(0) for m in rmp._ANY_ZONE.finditer('est. Mt view 20:30 ET (ct) (Eastern) eastern time')])
 check('clock conflict seen despite "est." in the text', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT, est. 1 h, Mt view room', '2026-11-05', 21 * 60 + 30) is not None, '')
@@ -1440,6 +1444,16 @@ v = out.getvalue()
 check('check accepts "MQT TO MSP (CT)" and the arrow after prose', 'DL 4150' not in v, v)
 check('check flags a separator-free arrival with no zone basis', "'DL 3911 MSP 13:10 (CT), arrival ABE 15:30' names no zone or airport for its arrival:" in v, v)
 check('a linked venue is a zone basis', 'DL 2387' not in v, v)
+_b12c = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'location': 'MSP Terminal 1', 'travelers': []},
+                               {'id': 2, 'type': 'other', 'title': 'DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'location': '', 'travelers': []},
+                               {'id': 3, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT) → ABE 15:30', 'location': 'Lehigh Valley International Airport (ABE, ET)', 'travelers': []}])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b12c), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check warns about a repeated origin with no arrival basis (P7, Sol 1c)', "'DL 3911 MSP 13:10 (CT), arrival ABE 15:30' names no zone or airport for its arrival:" in v, v)
+check('check accepts an arrival clause and a located arrival tag (P7, Astra 1a, Sol 1d)', 'DL 4150' not in v and '→ ABE' not in v, v)
+check('same_zone: Detroit and New York are one zone, Chicago is not', rmp.same_zone('America/Detroit', 'America/New_York') and not rmp.same_zone('America/Chicago', 'America/New_York'), '')
 check('check leaves a tow between three-letter places alone', 'Tow RRC' not in v, v)
 
 # P6 R1 (Opus N1, Sol 5): at a pin two stages share, the suggestion names the stage's own line, or none.
@@ -1487,3 +1501,19 @@ check('check warns about the clock conflict', "⚠ clock: 2026-11-05 'Pre-event 
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)
+
+# P7: a typed Flight's or Rental's own endpoint zones win over its text (the app's rmpStructuredZones).
+check('endpoint_ends: a typed flight with two zoned endpoints has both ends', rmp.endpoint_ends({'type': 'flight', 'endpoints': [{'role': 'from', 'timezone': 'America/Detroit'}, {'role': 'to', 'lat': 44.88, 'lng': -93.22}]}) == (True, True), '')
+check('endpoint_ends: an endpoint with neither zone nor coordinates says nothing', rmp.endpoint_ends({'type': 'flight', 'endpoints': [{'role': 'from', 'timezone': 'America/Detroit'}, {'role': 'to', 'name': 'Unlisted Field'}]}) == (True, None), '')
+check('endpoint_ends: a text-typed booking has no endpoint ends', rmp.endpoint_ends({'type': 'other', 'title': 'DL 4150 MQT → MSP'}) == (None, None), '')
+check('endpoint_ends: metadata zones count', rmp.endpoint_ends({'type': 'car', 'metadata': {'departure_timezone': 'America/Chicago', 'arrival_timezone': 'America/Detroit'}}) == (True, True), '')
+_b13 = dict(_b, reservations=[{'id': 1, 'type': 'flight', 'title': 'DL 3911', 'location': '', 'travelers': [{'user_id': 1}],
+                               'endpoints': [{'role': 'from', 'code': 'MSP', 'timezone': 'America/Chicago'}, {'role': 'to', 'code': 'ABE', 'lat': 40.65, 'lng': -75.44}]},
+                              {'id': 2, 'type': 'flight', 'title': 'DL 4150', 'location': '', 'travelers': [],
+                               'endpoints': [{'role': 'from', 'code': 'MQT', 'timezone': 'America/Detroit'}, {'role': 'to', 'name': 'Unlisted Field'}]}])
+with contextlib.redirect_stdout(io.StringIO()) as _out13:
+    rmp.cmd_check(_CheckFake(_b13), SimpleNamespace(trip='1', fix=False, plan=None))
+_o13 = _out13.getvalue()
+check('check: a typed flight with zoned endpoints gets no zone warning (P7)', "'DL 3911' names no zone" not in _o13, _o13)
+check('check: a typed flight whose arrival endpoint has no zone basis is flagged for its arrival (P7)', "'DL 4150' names no zone or airport for its arrival" in _o13, _o13)
+check('check: a flight with no travelers is flagged (F1)', "'DL 4150' has no travelers" in _o13 and "'DL 3911' has no travelers" not in _o13, _o13)
