@@ -3,14 +3,14 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
-import { rmpBookingZones, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpBookingZonesAt, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
 import { rmpTimeCell } from './printClock'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
 import { useTranslation } from '../i18n'
 import {
-  type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayRows, fmtDate, fmtDuration,
+  type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayHeadZone, dayRows, fmtDate, fmtDuration,
   keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneChange, zoneShort,
 } from './printModel'
 import { rmpTrackKm } from './stageTrack'
@@ -383,6 +383,8 @@ export default function PrintPlanPage() {
         // On the fall-back night written out, a tagged row shows its own CDT or CST in the time cell (Panel FT3 R7, Sol).
         // Each row's own zone decides, not only the event's (a plan with no HQ typed has none; Panel FT3 R9, Astra).
         const bothTags = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(model.zone, d.date) || rows.some(r => rmpIsFallBackNight(r.zone, d.date))
+        // The header names the day's own zone (most rows); rows in another zone are tagged (P5 R5, Opus R4-7).
+        const headZone = dayHeadZone(rows, model.zone, d.date)
         return (
           <section className="rmp-page" key={d.id}>
             <Header trip={trip} rev={rev} section={fmtDate(d.date, { weekday: 'long' })} />
@@ -393,12 +395,12 @@ export default function PrintPlanPage() {
                 <tr className="rmp-dayhead"><th colSpan={4}>
                   {d.title || `Day ${d.day_number}`} <span>{fmtDate(d.date)}{car ? ` · Car ${car}` : ''}{rev ? ` · ${rev}` : ''}</span>
                 </th></tr>
-                <tr><th>Time{model.zone ? ` (${zoneShort(model.zone, d.date)})` : ''}{model.zone && zoneChange(model.zone, d.date) ? <div className="rmp-tz">{zoneChange(model.zone, d.date)}</div> : null}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
+                <tr><th>Time{headZone ? ` (${zoneShort(headZone, d.date)})` : ''}{headZone && zoneChange(headZone, d.date) ? <div className="rmp-tz">{zoneChange(headZone, d.date)}</div> : null}</th><th>Location</th><th>Description</th><th>Personnel</th></tr>
               </thead>
               <tbody>{rows.map((r, i) => (
                 <tr key={i} className={r.auto ? 'rmp-auto' : undefined}>
-                  <td className="rmp-time">{rmpTimeCell(r, d.date, bothTags, model.zone).map((p, i) => (p.tz ? <span key={i} className="rmp-tz">{p.text}</span> : <span key={i}>{p.text}</span>))}</td>
-                  <td>{r.where}</td><td>{r.what}</td><td>{r.who}</td>
+                  <td className="rmp-time">{rmpTimeCell(r, d.date, bothTags, headZone).map((p, i) => (p.tz ? <span key={i} className="rmp-tz">{p.text}</span> : <span key={i}>{p.text}</span>))}</td>
+                  <td>{r.where}</td><td>{r.what}{r.conflict ? <span className="rmp-sub"> ⚠ Clock conflict: {r.conflict}. Fix the time or the text; the calendar carries no alarm time until they agree.</span> : null}</td><td>{r.who}</td>
                 </tr>
               ))}</tbody>
               {/* In the table's foot, so it prints with the day's last rows, never alone on a page (Panel FT3 R1, Astra). */}
@@ -423,13 +425,16 @@ export default function PrintPlanPage() {
             // Each end in its written zone, as the calendar exports it (field test 5 B2; Panel FT3 R10, Sol).
             // The zone the daily sheets resolved for each end (written, else its travelers' zone that day), so the
             // appendix and the day page agree (P5 R3, Astra).
-            const res = bookingZoneById.get(Number(r.id))
-            const bz0 = acc ? [] : rmpBookingZones(r.title, r.location)
-            const bz = acc ? [] : [res?.start ?? bz0[0], res?.end ?? bz0[bz0.length - 1] ?? res?.start].filter((z): z is string => !!z)
+            // A booking on no day sheet (filed outside the plan's days) gets only what it writes, each end in its place: an
+            // unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
+            // A booking on no day sheet (filed outside the plan's days, or a parking space: P6 R1, Opus N4) reads what it writes,
+            // else its own place's zone, each end in place: an unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
+            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], placeZone: placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : model.placeById.get(Number(r.place_id))) }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
+            const bz: (string | undefined)[] = acc ? [] : [res.start, res.end]
             // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
             const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))
             const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
-            const outDate = `${outDate0}${res?.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1] ?? bz[0], r.reservation_end_time)}`
+            const outDate = `${outDate0}${res.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1], r.reservation_end_time)}`
             return (
               <tr key={r.id}>
                 <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { isAfterMidnight } from '@trek/shared'
+import { rmpClockConflict, isAfterMidnight } from '@trek/shared'
 
 /**
  * RMP: a day note's clock is the start of TREK's note detail text ("12:00 Lunch at the inn"):
@@ -51,9 +51,10 @@ interface Props {
   onValidity?: (ok: boolean) => void
 }
 
-export function RmpNoteTimeField({ value, onChange, inputClassName, label, onValidity }: Props) {
+export function RmpNoteTimeField({ value, onChange, inputClassName, label, onValidity, text, date }: Props & { /** the row's text and its day's date, for the clock-conflict diagnostic (P6 R1, Sol 2) */ text?: string | null; date?: string | null }) {
   const id = useId()
   const clock = rmpNoteClock(value)
+  const conflict = rmpClockConflict(`${text ?? ''} ${value ?? ''}`, date, clock ? Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5)) : null)
   const [draft, setDraft] = useState(clock)
   const [bad, setBad] = useState(false)
   useEffect(() => { setDraft(clock); setBad(false) }, [clock])
@@ -90,8 +91,8 @@ export function RmpNoteTimeField({ value, onChange, inputClassName, label, onVal
           className={`${inputClassName} tabular-nums`}
           style={{ width: 110, flex: 'none', ...(bad ? { borderColor: 'var(--color-danger, #dc2626)' } : {}) }}
         />
-        <span className="text-[11px] text-content-faint">
-          {bad ? '24 h clock, e.g. 07:30 or 2215' : isAfterMidnight(clock) ? 'After midnight: the night after this day (+1), listed last. For early this morning, put it on the day before.' : '24 h, empty for no time'}
+        <span className={`text-[11px] ${conflict && !bad ? 'text-warning' : 'text-content-faint'}`} data-rmp-clock-conflict={conflict && !bad ? '' : undefined}>
+          {bad ? '24 h clock, e.g. 07:30 or 2215' : conflict ? `⚠ Clock conflict: ${conflict}. Fix the time or the text; the plan shows ⚠ and the calendar carries no alarm time until they agree.` : isAfterMidnight(clock) ? 'After midnight: the night after this day (+1), listed last. For early this morning, put it on the day before.' : '24 h, empty for no time'}
         </span>
       </div>
     </div>

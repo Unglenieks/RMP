@@ -5,7 +5,7 @@
 import { rmpOccurrenceTag, rmpRowEndUtc, rmpRowStartUtc, rmpWallOffsets } from '@trek/shared'
 import { hhmm, isNextDay, zoneShort } from './printModel'
 
-type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[]; endUnknown?: boolean; resEnd?: boolean }
+type CellRow = { time: string | null; end?: string | null; zone?: string | null; zoneText?: string; what: string; endZone?: string | null; nextDay?: boolean; endNextDay?: boolean; mixedZones?: string[]; endUnknown?: boolean; resEnd?: boolean; conflict?: string }
 /** A piece of the time cell: plain text, or a zone tag (printed smaller). */
 export type CellPart = { text: string; tz?: boolean }
 
@@ -41,6 +41,11 @@ export function rmpRangeTags(r: CellRow, date: string): [string, string] | null 
 export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZone: string | null): CellPart[] {
   if (!r.time) return []
   const parts: CellPart[] = [{ text: hhmm(r.time) + ((r.nextDay ?? isNextDay(r.time)) ? ' +1' : '') }]
+  // The row's time is none of the clocks its text writes: no zone can be trusted; the description says what to fix (P6 R1, Sol 2).
+  if (r.conflict) {
+    if (r.end) parts.push({ text: `–${hhmm(r.end)}` })
+    return [...parts, { text: ' ⚠', tz: true }]
+  }
   // People in two zones on one row: both, so the crew sees the clock is ambiguous (P5 R1, Sol).
   if (r.mixedZones && r.mixedZones.length > 1) {
     if (r.end) parts.push({ text: `–${hhmm(r.end)}` })

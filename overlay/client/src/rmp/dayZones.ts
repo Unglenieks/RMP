@@ -1,10 +1,10 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpInstantKey, rmpBookingEndUnknown, rmpBookingZones, rmpBookingZonesKnown, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowMixedZones, rmpRowZones, rmpTravelerZone, zoneFromText } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, zoneFromText } from '@trek/shared'
 import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
-import { rmpBookingKey, rmpDayDate } from './bookingClock'
+import { rmpBookingKey, rmpDayDate, rmpOwnPlaceZone } from './bookingClock'
 import { rmpRangeTags } from './printClock'
 import { placeZone, zoneShort } from './printModel'
 
@@ -64,7 +64,7 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
   // 06:25: "Lunch at MSP" after it is in Central time; P5 R2, Opus N2).
   const zoneRows = list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) }))
   const endMin = (r: Any): number | null => { const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(r?.reservation_end_time || '')); if (!m || !civil) return null; const mm = mins(m[2]) as number; return m[1] === civil ? (mm < 240 ? null : mm) : m[1] > civil && mm < 240 ? mm + 1440 : null }
-  const anchors = items.filter(it => it.type === 'transport').flatMap(it => rmpBookingAnchors({ title: it.data?.title, location: it.data?.location, startMin: rallyMinutes(clockOf(it)), endMin: endMin(it.data), who: rmpTravelerIds(it.data) }))
+  const anchors = items.filter(it => it.type === 'transport').flatMap(it => rmpBookingAnchors({ id: it.data?.id, title: it.data?.title, location: it.data?.location, type: it.data?.type, startMin: rallyMinutes(clockOf(it)), endMin: endMin(it.data), who: rmpTravelerIds(it.data) }))
   const dayRows = [...zoneRows, ...anchors]
   const zs = rmpRowZones(dayRows, civil).slice(0, zoneRows.length)
   // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
@@ -73,8 +73,16 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
   const mixed = new Map<MergedItem, string[]>()
   const ms = rmpRowMixedZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })), civil)
   list.forEach((it, i) => { const m = it.data && Array.isArray(it.data.rmp_mixed) ? (it.data.rmp_mixed as string[]) : ms[i]; if (m.length > 1) mixed.set(it, m) })
-  return { clockOf, textOf, both, rowZone, civil, mixed, dayRows }
+  // A row timed with none of the clocks its text writes (shared rmpClockConflict; the share page gets it from the server):
+  // every surface marks it and the calendar gives it no alarm time (P6 R1, Sol 2).
+  const conflict = new Map<MergedItem, string>()
+  const cs = rmpRowClockConflicts(zoneRows, civil)
+  list.forEach((it, i) => { const c = (it.data && typeof it.data.rmp_conflict === 'string' ? it.data.rmp_conflict : null) ?? cs[i]; if (c) conflict.set(it, c) })
+  return { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin, conflict }
 }
+
+/** The short tag a clock conflict shows beside a clock, on every surface. */
+export const RMP_CONFLICT_TAG = '⚠ time ≠ text'
 
 /** RMP: the zone tag beside each clock on screen (planner, phone timeline, share page), carried on the merged row
  *  (`rmpTag`), as on paper and in the calendar: on the night the clocks go back, which of the two 01:xx a clock means
@@ -82,7 +90,7 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
  *  between zones, each end's (Panel FT3 R9–R10, Sol, Opus; field test 5, B9). Pure: it sets fields on the rows it is
  *  given, which getMergedItems creates for each call. */
 export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: DisplayTimeOf, transportTimeZone: (r: MergedItem['data'], dayId: number) => string | null): MergedItem[] {
-  const { clockOf, textOf, both, rowZone, civil, mixed, dayRows } = rmpDayContext(items, dayId, getDisplayTime)
+  const { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin, conflict } = rmpDayContext(items, dayId, getDisplayTime)
   const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const civilOf = (rm: number) => { const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
   const multiZone = !!civil && new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => zoneShort(z as string, civil))).size > 1
@@ -102,14 +110,21 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       if (!start && multiZone && z) start = zoneShort(z, civil)
       const mz = mixed.get(it)
       if (mz) start = [...new Set(mz.map(x => zoneShort(x, civil)))].join('/')
+      if (conflict.has(it)) { start = RMP_CONFLICT_TAG; end = '' }
       if (start || end) it.rmpTag = { start, end }
     } else {
       // A booking: each end in its written zone, else its endpoint's (transportTimeZone).
       // With neither, where the crew is at that time, as the feed reads it (zoneAtTime over the day's place rows; P5 R1,
       // Astra: the PDX rental showed "10:30" untagged beside "10:30 PT").
-      const r = it.data, written = rmpBookingZonesKnown(r?.title, r?.location, r?.type) // RMP: an unknown departure is not the arrival's zone
-      // Its travelers' zone at its time, the same rule the printout and the calendar use (P5 R2, Opus N1).
-      const zs = written[0] ?? r?.rmp_zone_start ?? transportTimeZone(r, dayId) ?? rmpTravelerZone(rallyMinutes(clockOf(it)), rmpTravelerIds(r), dayRows, civil), ze = written[1] ?? r?.rmp_zone_end ?? zs
+      // Each clock by THE booking-zone rule (shared rmpBookingZonesAt, as the feed, print and share page): written for that
+      // end, else its endpoint's (transportTimeZone), else its travelers' at that clock over the day's rows (P5 R2, Opus N1;
+      // P5 R5). The share page gets the server's answer (rmp_zone_start/end: it knows the people the page may not).
+      const r = it.data
+      // Its endpoint's zone (TREK's transport metadata), else its own linked venue's (P6 R2, Fable F1: the feed and the share
+      // page read the venue; the tags read the travelers).
+      const zz = rmpBookingZonesAt({ id: r?.id, title: r?.title, location: r?.location, type: r?.type, who: rmpTravelerIds(r), placeZone: transportTimeZone(r, dayId) ?? rmpOwnPlaceZone(r),
+        startMin: rallyMinutes(clockOf(it)), endMin: endMin(r) }, dayRows, civil)
+      const zs = r?.rmp_zone_start ?? zz.start, ze = r?.rmp_zone_end ?? zz.end ?? zs
       const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')
       const text = `${r?.title ?? ''} ${r?.location ?? ''}`
       const tagAt = (iso: string, z: string | null): string => {
@@ -119,7 +134,7 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       }
       // A flight-like booking whose arrival names no zone or known airport: "?" rather than the start's zone, as the
       // booking cards say (P5 R3, Opus R3-1).
-      const endUnknown = rmpBookingEndUnknown(r?.title, r?.location, r?.type)
+      const endUnknown = zz.endUnknown
       // On a multi-day booking's last day the clock shown is its end, in the end's zone (P5 R3, Neon 2).
       const endDay = r?.end_day_id != null && Number(r.end_day_id) === Number(dayId) && Number(r?.day_id) !== Number(dayId)
       const start = endDay ? (endUnknown ? '?' : tagAt(st, ze)) : tagAt(st, zs)

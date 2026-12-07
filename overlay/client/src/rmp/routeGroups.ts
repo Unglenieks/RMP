@@ -2,6 +2,7 @@
 // rows by the same rule, so a chip always describes the leg the map draws (Panel FT3 R10, Sol).
 // The rule itself lives in shared rally.ts, so the share page's server-side paths use it too (P5 R2, Sol).
 export { rmpRouteGroups } from '@trek/shared'
+import { rmpRouteGroups } from '@trek/shared'
 
 // The flight rule lives in shared rally.ts (the feed uses it too); test_fill.py checks it against fill's transport_match.
 export { rmpIsFlightLike } from '@trek/shared'
@@ -55,14 +56,16 @@ type Places = readonly { id?: number | null; lat?: number | null; lng?: number |
 /** What a route point's row says for stage routing: its venue (place id) and its stage pass ("SS2" → "2"). */
 export type RmpStageRow = { place?: number | null; pass?: string | null }
 
-/** The line of the venue at this pin: by the row's own venue id when known; by the pin alone only when one tracked venue
- *  sits there. Two tracked venues sharing a pin (Lac Plongeon and Lac au Sable Sud start at one point) never borrow each
- *  other's line (P5 R4, Opus R4-1 and Sol 3). */
+/** The line of the venue at this pin: the row's own venue's when it has one; else the one tracked venue at the pin (a
+ *  line left on a separate imported "… track" venue at the stage's pin still counts: P5 R5, Opus M-2); nothing when two
+ *  tracked venues share the pin and the row's own has no line (Lac Plongeon and Lac au Sable Sud start at one point:
+ *  they never borrow each other's; P5 R4, Opus R4-1 and Sol 3). */
 function trackAt(pt: Pt, places: Places, placeId?: number | null): RmpStageEnds | null {
   if (!places) return null
   const at = places.filter(p => p.lat != null && p.lng != null && p.route_geometry && samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) }))
   if (!at.length) return null
-  const p = placeId != null ? at.find(x => Number(x.id) === Number(placeId)) : (at.length === 1 ? at[0] : undefined)
+  const own = placeId != null ? at.find(x => Number(x.id) === Number(placeId)) : undefined
+  const p = own ?? (at.length === 1 ? at[0] : undefined)
   return p ? endsOf(p.route_geometry) : null
 }
 
@@ -77,12 +80,15 @@ export function rmpStageEndsAt(pt: Pt | null | undefined, places: Places, placeI
   return a > 0.5 && z < a / 2 ? null : ends
 }
 
-/** A pin with a tracked venue whose line the drives can't use (shared pin, reversed line): legs there are estimates via
- *  the pin, and the chips say so. */
-export function rmpStageUnresolved(pt: Pt | null | undefined, places: Places): boolean {
+/** A pin with a tracked venue whose line the drives can't use (shared pin without the row's venue, reversed line): legs
+ *  there are estimates via the pin, and the chips say so. With the row's venue id the question is settled the way the
+ *  route settles it (rmpStageEndsAt), so a leg routed by its own line is not called an estimate (P5 R5, Opus M-1, Sol 4). */
+export function rmpStageUnresolved(pt: Pt | null | undefined, places: Places, placeId?: number | null): boolean {
   if (!pt || !places) return false
   const at = places.filter(p => p.lat != null && p.lng != null && p.route_geometry && samePt(pt, { lat: Number(p.lat), lng: Number(p.lng) }))
-  return at.length > 1 || (at.length === 1 && !rmpStageEndsAt(pt, places, at[0].id ?? null))
+  if (!at.length) return false
+  if (placeId != null) return !rmpStageEndsAt(pt, places, placeId)
+  return at.length > 1 || !rmpStageEndsAt(pt, places, at[0].id ?? null)
 }
 
 /** Where a leg from `a` to `b` is routed: out of a stage from its finish, into a stage to its start. Two rows at the
@@ -96,6 +102,25 @@ export function rmpStageLeg<A extends Pt, B extends Pt>(a: A, b: B, places: Plac
 }
 
 export type RmpRoutePoint = Pt & { rmpPin?: [number, number] }
+
+/** RMP (P6 R1, Sol 6): a leg's chip while the router works, or when it refused: a stand-in segment with the status as its
+ *  text and no figures (duration 0, so no slack arithmetic; distance 0, so no total grows). `rmpStatus` marks it. */
+export type RmpLegStatus = 'pending' | 'unrouted' | 'unreachable'
+/** The chip text for a leg with no drive time: the router is still working, answered with no road, or could not be reached
+ *  or was busy (P6 R2, Opus N8: "no road" read as if no road existed when the router was down). */
+export const rmpLegStatusText = (status: RmpLegStatus): string =>
+  status === 'pending' ? 'working out drive times…' : status === 'unreachable' ? 'router unreachable or busy: drive times will load when it answers' : 'no drive time: the router gave no road'
+export function rmpPlaceholderLegs<P extends Pt & { rmpPin?: [number, number]; isPlace?: boolean }>(run: readonly P[], status: RmpLegStatus, mode: string, hotelBookendOf?: (a: P, b: P) => string | undefined): Record<string, unknown>[] {
+  const text = rmpLegStatusText(status)
+  const out: Record<string, unknown>[] = []
+  for (let i = 0; i + 1 < run.length; i++) {
+    const a = run[i], b = run[i + 1]
+    const from = a.rmpPin ?? [a.lat, a.lng], to = b.rmpPin ?? [b.lat, b.lng]
+    const hb = hotelBookendOf?.(a, b)
+    out.push({ from, to, mid: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], distance: 0, duration: 0, walkingText: text, drivingText: text, durationText: text, distanceText: '', mode, rmpStatus: status, ...(hb ? { hotelBookend: hb } : {}) })
+  }
+  return out
+}
 
 /** The stage pass a row is about, from its own text: "TC2 · SS2 Nehalem Divide Reverse II ATC" and "SS2 … · 9.68 mi"
  *  are pass 2. A stage run several times a day at one venue (SS1/SS2, SS3/SS4) is one pass per number, joined by the
@@ -142,6 +167,26 @@ export function rmpSplitAtStages<T extends Pt>(runs: T[][], places: Places, rowO
     if (cur.length >= 2) out.push(cur)
   }
   return out
+}
+
+/** RMP (P6 R2, Opus M1b): on a day whose rows split into groups (rmpRouteGroups), the legs each group drives: pairs of row
+ *  indexes [from, to] for consecutive located venue rows WITHIN a path, adjacent on the day's list or not (the tow crew's
+ *  Baker City → Biggs Junction with the flyers' PDX row between them). One path: nothing (the day's list already pairs
+ *  neighbours). The phone timeline attaches each leg under its origin row, as the desktop does. */
+export function rmpGroupLegPairs(rows: readonly { kind: string; who: number[]; located: boolean }[]): [number, number][] {
+  const paths = rmpRouteGroups(rows.map((r, i) => ({ kind: r.kind, who: r.who, i, located: r.located })))
+  if (paths.length < 2) return []
+  const out: [number, number][] = []
+  for (const path of paths) {
+    const stops = path.filter(e => e.kind === 'place' && e.located)
+    for (let k = 1; k < stops.length; k++) if (!out.some(p => p[0] === stops[k - 1].i && p[1] === stops[k].i)) out.push([stops[k - 1].i, stops[k].i])
+  }
+  return out
+}
+
+/** A leg's chip named for where it goes, where a row has legs into two groups ("→ TC3 SS3 · 46 min"; P6 R2, Opus M1). */
+export function rmpLegTo<S extends { noteText?: string }>(seg: S, name: string | null | undefined): S {
+  return name ? { ...seg, noteText: [`→ ${name}`, seg.noteText].filter(Boolean).join(' · ') } : seg
 }
 
 /** A point as a drive arrives at it (a stage's line start) or leaves it (its finish), its pin kept as `rmpPin`. */

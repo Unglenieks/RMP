@@ -271,6 +271,12 @@ for f in ('client/src/mobile/screens/trip/sheets/PlContactFields.tsx', 'client/s
     replace(f, [('placeholder="+49 …"', 'placeholder="+1 …"')])
 # Field test 5 (S15): the last tourist words a crew chief meets.
 replace(EN + 'trip.ts', [("'trip.toast.reservationAdded': 'Reservation added'", "'trip.toast.reservationAdded': 'Booking added'")])
+# P6 R1 (Fable F2, Neon 4): the Edit plan hints and the invitation button still said "trip".
+replace(EN + 'trip.ts', [
+    ("\"Shown on the trip's card and at the top of the planner.\"", "\"Shown on the plan's card and at the top of the planner.\""),
+    ("'What the trip is called and what it is about.'", "'What the plan is called and what it is about.'"),
+])
+replace(EN + 'notif.ts', [("'notif.action.view_trip': 'View Trip'", "'notif.action.view_trip': 'View plan'")])
 replace(EN + 'todo.ts', [("'todo.empty': 'No tasks yet. Add a task to get started!'", "'todo.empty': 'No checks yet. Add one to get started.'")])
 replace(EN + 'dashboard.ts', [("'dashboard.title': 'My Trips'", "'dashboard.title': 'My plans'")])
 replace(EN + 'nav.ts', [("'nav.myTrips': 'My Trips'", "'nav.myTrips': 'My plans'")])
