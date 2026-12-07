@@ -34,6 +34,9 @@ services:
       # rmp.py's) go through this server's /api/rmp/osrm proxy (signed-in users only, 120 questions a minute each,
       # answers kept 15 min) instead of the public OSRM hosts. Leave it unset to use public OSRM.
       RMP_ROUTER_URL: ${RMP_ROUTER_URL:-}
+      # TREK's live flight status polls public ADS-B feeds (api.adsb.lol, adsb.fi) by callsign once Flight bookings exist.
+      # Off for the same reason as TREK_SERVICES: the plan's data stays on Daniel's hardware (P7 R1, Opus 9).
+      FLIGHT_LIVE_ENABLED: "false"
     volumes:
       - rmp-data:/app/data
       - rmp-uploads:/app/uploads

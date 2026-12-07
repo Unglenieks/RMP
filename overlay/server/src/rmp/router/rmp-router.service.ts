@@ -3,7 +3,7 @@
 // already turns into "router unreachable or busy" / "no road" on its chips.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { RateLimitService } from '../../nest/common/rate-limit.service';
-import { fromValhallaError, fromValhallaRoute, parseOsrmQuestion, toValhallaRoute, type OsrmQuestion } from './translate';
+import { chunkQuestion, fromValhallaError, fromValhallaRoute, parseOsrmQuestion, stitchAnswers, toValhallaRoute, type OsrmQuestion } from './translate';
 
 /** Questions one user may put a minute: a day of twenty legs routed twice over fits. */
 const QUESTIONS_PER_MINUTE = 120;
@@ -66,7 +66,23 @@ export class RmpRouterService {
     if (!(await this.rateLimit.check('rmp-router', String(userId), QUESTIONS_PER_MINUTE, 60_000, Date.now()))) {
       return { status: 429, body: { code: 'TooManyRequests', message: 'Too many route questions this minute' }, retryAfter: 30 };
     }
-    return this.ask(base, q, key);
+    // Over Valhalla's location limit the question goes in overlapping chunks, stitched into one answer (P7 R1, Opus 5).
+    const chunks = chunkQuestion(q);
+    if (chunks.length === 1) return this.ask(base, q, key);
+    const parts: Record<string, unknown>[] = [];
+    for (const c of chunks) {
+      const a = await this.ask(base, c, `${c.profile}|${c.overview}|${c.geometries}|${c.points.map((p) => p.join(',')).join(';')}`);
+      if (a.status !== 200) return a;
+      parts.push(a.body);
+    }
+    const body = stitchAnswers(parts, q);
+    if (body.code === 'Ok') this.remember(key, body);
+    return { status: 200, body };
+  }
+
+  private remember(key: string, body: Record<string, unknown>): void {
+    if (this.cache.size >= CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
+    this.cache.set(key, { at: Date.now(), body });
   }
 
   private async ask(base: string, q: OsrmQuestion, key: string): Promise<RmpRouteAnswer> {
@@ -81,10 +97,10 @@ export class RmpRouterService {
     try { body = await r.json(); } catch { body = null; }
     if (!r.ok) return { ...fromValhallaError(r.status, body), ...(r.status >= 500 ? { retryAfter: 30 } : {}) };
     const answer = fromValhallaRoute(body, q);
-    if (answer.code === 'Ok') {
-      if (this.cache.size >= CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
-      this.cache.set(key, { at: Date.now(), body: answer });
-    }
+    // A 200 whose body is not a route answer (HTML, empty, another service) is the router being unavailable, not "no
+    // road": the planner draws an estimate and says so (P7 R1, Sol 8).
+    if (answer.code === 'RouterUnavailable') return { status: 503, body: answer, retryAfter: 30 };
+    if (answer.code === 'Ok') this.remember(key, answer);
     return { status: 200, body: answer };
   }
 }

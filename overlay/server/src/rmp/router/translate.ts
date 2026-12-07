@@ -26,7 +26,7 @@ export function parseOsrmQuestion(profile: string, coords: string, query: Record
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
     points.push([lat, lng]);
   }
-  if (points.length < 2 || points.length > 25) return null;
+  if (points.length < 2 || points.length > 100) return null;
   const overview = String(query.overview ?? 'simplified');
   const geometries = String(query.geometries ?? 'polyline');
   return {
@@ -69,9 +69,13 @@ export function decodePolyline6(encoded: string): [number, number][] {
 /** Valhalla's OSRM-format answer made into exactly what the planner reads: `code`, `routes[].geometry` as a GeoJSON
  *  LineString when asked for, `routes[].legs[].{distance,duration}` in metres and seconds, and `waypoints[].location`. */
 export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<string, unknown> {
-  const a = (answer ?? {}) as Record<string, unknown>;
+  // Not an OSRM-shaped answer at all (HTML, an empty body, a different service): the router is unavailable, which is not
+  // "no road" (P7 R1, Sol 8). A real no-route answer carries its code.
+  if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return { code: 'RouterUnavailable', message: 'The router answered with something that is not a route' };
+  const a = answer as Record<string, unknown>;
   const routes = Array.isArray(a.routes) ? (a.routes as Record<string, unknown>[]) : [];
   if (a.code && a.code !== 'Ok') return { code: String(a.code), message: String(a.message ?? '') };
+  if (!a.code && !Array.isArray(a.routes)) return { code: 'RouterUnavailable', message: 'The router answered without a code or routes' };
   if (!routes.length) return { code: 'NoRoute', message: 'No route found between the points' };
   const toGeometry = (g: unknown): unknown => {
     if (q.geometries !== 'geojson') return g;
@@ -113,4 +117,47 @@ export function fromValhallaError(status: number, body: unknown): { status: numb
   }
   if (status >= 400 && status < 500) return { status: 400, body: { code: 'InvalidQuery', message: String(b.error ?? `Valhalla answered ${status}`) } };
   return { status: 503, body: { code: 'RouterUnavailable', message: String(b.error ?? `Valhalla answered ${status}`) } };
+}
+
+/** Valhalla answers at most this many locations in one /route question (its default service limit); the planner may ask
+ *  for a whole rally day with more stops. The proxy asks in overlapping chunks and stitches the answers (P7 R1, Opus 5). */
+export const CHUNK_LOCATIONS = 20;
+
+/** The chunks of a question: each at most CHUNK_LOCATIONS points, consecutive chunks sharing their junction point. */
+export function chunkQuestion(q: OsrmQuestion): OsrmQuestion[] {
+  if (q.points.length <= CHUNK_LOCATIONS) return [q];
+  const out: OsrmQuestion[] = [];
+  for (let i = 0; i < q.points.length - 1; i += CHUNK_LOCATIONS - 1) {
+    out.push({ ...q, points: q.points.slice(i, i + CHUNK_LOCATIONS) });
+  }
+  return out;
+}
+
+/** The OSRM-shaped answers of a question's chunks as the one answer the planner asked for: legs in order, the geometry
+ *  joined at the shared junction points, waypoints once each, distances and durations summed. */
+export function stitchAnswers(parts: Record<string, unknown>[], q: OsrmQuestion): Record<string, unknown> {
+  if (parts.length === 1) return parts[0];
+  const bad = parts.find((p) => p.code !== 'Ok');
+  if (bad) return bad;
+  const routes = parts.map((p) => ((p.routes as Record<string, unknown>[])?.[0] ?? {}) as Record<string, unknown>);
+  const legs = routes.flatMap((r) => (Array.isArray(r.legs) ? (r.legs as unknown[]) : []));
+  const coords: unknown[] = [];
+  let geometryEncoded: string | null = null;
+  routes.forEach((r, i) => {
+    const g = r.geometry as { type?: string; coordinates?: unknown[] } | string | undefined;
+    if (typeof g === 'string') { geometryEncoded = (geometryEncoded ?? '') + g; return; }
+    const c = g?.coordinates ?? [];
+    coords.push(...(i === 0 ? c : c.slice(1))); // the junction point is the previous chunk's last and this chunk's first
+  });
+  const waypoints = parts.flatMap((p, i) => { const w = Array.isArray(p.waypoints) ? (p.waypoints as unknown[]) : []; return i === 0 ? w : w.slice(1); });
+  const sum = (k: string) => routes.reduce((t, r) => t + Number(r[k] ?? 0), 0);
+  return {
+    code: 'Ok',
+    routes: [{
+      distance: sum('distance'), duration: sum('duration'), weight: sum('weight'), weight_name: String(routes[0].weight_name ?? 'duration'),
+      geometry: geometryEncoded != null && q.geometries !== 'geojson' ? geometryEncoded : { type: 'LineString', coordinates: coords },
+      legs,
+    }],
+    waypoints,
+  };
 }
