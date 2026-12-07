@@ -1,7 +1,7 @@
 // RMP (P7): the routing proxy behind /api/rmp/osrm. One Valhalla on the LAN (RMP_ROUTER_URL), asked on behalf of a
 // signed-in user, with per-user allowance, a short memory of answers, a timeout, and errors in the shape the planner
 // already turns into "router unreachable or busy" / "no road" on its chips.
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { RateLimitService } from '../../nest/common/rate-limit.service';
 import { fromValhallaError, fromValhallaRoute, parseOsrmQuestion, toValhallaRoute, type OsrmQuestion } from './translate';
 
@@ -14,12 +14,27 @@ const CACHE_MS = 15 * 60_000;
 const CACHE_MAX = 2000;
 
 export interface RmpRouteAnswer { status: number; body: Record<string, unknown>; retryAfter?: number; cached?: boolean }
-type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Injection tokens for what the service reaches outside itself, so Nest has a token for each constructor argument
+ *  (a type-only parameter such as `Fetcher` or `NodeJS.ProcessEnv` has none and broke the boot: "can't resolve
+ *  dependencies of the RmpRouterService (RateLimitService, ?, Object)"). The module provides both; tests pass their own. */
+export const RMP_ROUTER_FETCH = Symbol('RMP_ROUTER_FETCH');
+export const RMP_ROUTER_ENV = Symbol('RMP_ROUTER_ENV');
 
 @Injectable()
 export class RmpRouterService {
   private readonly cache = new Map<string, { at: number; body: Record<string, unknown> }>();
-  constructor(private readonly rateLimit: RateLimitService, private readonly fetcher: Fetcher = (u, i) => fetch(u, i), private readonly env: NodeJS.ProcessEnv = process.env) {}
+  private readonly fetcher: Fetcher;
+  private readonly env: NodeJS.ProcessEnv;
+  constructor(
+    private readonly rateLimit: RateLimitService,
+    @Optional() @Inject(RMP_ROUTER_FETCH) fetcher?: Fetcher | null,
+    @Optional() @Inject(RMP_ROUTER_ENV) env?: NodeJS.ProcessEnv | null,
+  ) {
+    this.fetcher = fetcher ?? ((u, i) => fetch(u, i));
+    this.env = env ?? process.env;
+  }
 
   /** The Valhalla base URL, or null when the image runs without a router of its own (the planner then asks public OSRM). */
   baseUrl(): string | null {

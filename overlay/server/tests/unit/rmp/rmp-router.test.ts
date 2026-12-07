@@ -1,8 +1,13 @@
 // RMP (P7): the routing proxy's translation, with fixture Valhalla answers and no live router.
 import { describe, expect, it } from 'vitest';
 import { decodePolyline6, fromValhallaError, fromValhallaRoute, parseOsrmQuestion, toValhallaRoute } from '../../../src/rmp/router/translate';
-import { RmpRouterService } from '../../../src/rmp/router/rmp-router.service';
+import { RMP_ROUTER_ENV, RMP_ROUTER_FETCH, RmpRouterService } from '../../../src/rmp/router/rmp-router.service';
 import { RateLimitService } from '../../../src/nest/common/rate-limit.service';
+import { RmpRouterModule } from '../../../src/rmp/router/rmp-router.module';
+import { RmpRouterController } from '../../../src/rmp/router/rmp-router.controller';
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../../../src/nest/app.module';
+import { JwtAuthGuard } from '../../../src/nest/auth-core/jwt-auth.guard';
 
 const coords = '-122.6,45.59;-122.82,45.86';
 const query = { overview: 'full', geometries: 'geojson', annotations: 'distance,duration' };
@@ -85,6 +90,42 @@ describe('the proxy service', () => {
     for (let i = 0; i < 125; i++) last = (await svc.route(7, 'driving', `-122.${600 + i},45.59;-122.82,45.86`, query)).status;
     expect(last).toBe(429);
     expect((await svc.route(8, 'driving', coords, query)).status).toBe(200); // another user is not held back
+  });
+});
+
+describe('the module as the app boots it', () => {
+  // The image built from 4d27e31 did not boot: Nest had no token for the service's fetcher and env parameters. This
+  // compiles the real module (imports as in app.module.ts) and resolves the controller, so boot-time DI is covered.
+  it('compiles RmpRouterModule and resolves its controller and service', async () => {
+    // The guard is TREK's and takes the ORM's EntityManager from the app's global MikroORM module; alone, the module
+    // has no ORM, so the guard is stood in for here and resolved for real in the AppModule case below.
+    const moduleRef = await Test.createTestingModule({ imports: [RmpRouterModule] }).overrideGuard(JwtAuthGuard).useValue({ canActivate: () => true }).compile();
+    expect(moduleRef.get(RmpRouterController)).toBeInstanceOf(RmpRouterController);
+    const svc = moduleRef.get(RmpRouterService);
+    expect(svc).toBeInstanceOf(RmpRouterService);
+    expect(typeof moduleRef.get(RMP_ROUTER_FETCH, { strict: false })).toBe('function');
+    expect(moduleRef.get(RMP_ROUTER_ENV, { strict: false })).toBe(process.env);
+    // Without RMP_ROUTER_URL in the real environment the proxy says so.
+    if (!process.env.RMP_ROUTER_URL) expect(svc.baseUrl()).toBeNull();
+    await moduleRef.close();
+  });
+  it('the module\'s service answers from an overridden fetcher and env', async () => {
+    const ok = { code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: { type: 'LineString', coordinates: [[-122.6, 45.59], [-122.82, 45.86]] }, legs: [{ distance: 1, duration: 1 }] }], waypoints: [] };
+    const moduleRef = await Test.createTestingModule({ imports: [RmpRouterModule] })
+      .overrideGuard(JwtAuthGuard).useValue({ canActivate: () => true })
+      .overrideProvider(RMP_ROUTER_FETCH).useValue(async () => new Response(JSON.stringify(ok), { status: 200, headers: { 'content-type': 'application/json' } }))
+      .overrideProvider(RMP_ROUTER_ENV).useValue({ RMP_ROUTER_URL: 'http://10.33.0.71:8002' })
+      .compile();
+    const svc = moduleRef.get(RmpRouterService);
+    expect(svc.baseUrl()).toBe('http://10.33.0.71:8002');
+    expect((await svc.route(1, 'driving', coords, query)).status).toBe(200);
+    await moduleRef.close();
+  });
+  it('boots inside the whole AppModule, guard included, as the server does', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    expect(moduleRef.get(RmpRouterController)).toBeInstanceOf(RmpRouterController);
+    expect(moduleRef.get(RmpRouterService)).toBeInstanceOf(RmpRouterService);
+    await moduleRef.close();
   });
 });
 
