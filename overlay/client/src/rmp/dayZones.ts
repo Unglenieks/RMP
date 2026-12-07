@@ -4,7 +4,7 @@
 import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, zoneFromText } from '@trek/shared'
 import { rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
-import { rmpBookingKey, rmpDayDate, rmpOwnPlaceZone } from './bookingClock'
+import { rmpBookingKey, rmpDayDate, rmpOwnPlaceName, rmpOwnPlaceZone } from './bookingClock'
 import { rmpRangeTags } from './printClock'
 import { placeZone, zoneShort } from './printModel'
 
@@ -124,7 +124,7 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       // Its endpoint's zone (TREK's transport metadata), else its own linked venue's (P6 R2, Fable F1: the feed and the share
       // page read the venue; the tags read the travelers).
       const [fromZone, toZone] = rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln }))
-      const zz = rmpBookingZonesAt({ id: r?.id, title: r?.title, location: r?.location, type: r?.type, who: rmpTravelerIds(r), placeZone: transportTimeZone(r, dayId) ?? rmpOwnPlaceZone(r), fromZone, toZone,
+      const zz = rmpBookingZonesAt({ id: r?.id, title: r?.title, location: r?.location, type: r?.type, who: rmpTravelerIds(r), placeZone: transportTimeZone(r, dayId) ?? rmpOwnPlaceZone(r), placeName: rmpOwnPlaceName(r), fromZone, toZone,
         startMin: rallyMinutes(clockOf(it)), endMin: endMin(r) }, dayRows, civil)
       const zs = r?.rmp_zone_start ?? zz.start, ze = r?.rmp_zone_end ?? zz.end ?? zs
       const st = String(getDisplayTime(r, dayId) || ''), en = String(r?.reservation_end_time || '')

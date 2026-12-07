@@ -1517,3 +1517,20 @@ _o13 = _out13.getvalue()
 check('check: a typed flight with zoned endpoints gets no zone warning (P7)', "'DL 3911' names no zone" not in _o13, _o13)
 check('check: a typed flight whose arrival endpoint has no zone basis is flagged for its arrival (P7)', "'DL 4150' names no zone or airport for its arrival" in _o13, _o13)
 check('check: a flight with no travelers is flagged (F1)', "'DL 4150' has no travelers" in _o13 and "'DL 3911' has no travelers" not in _o13, _o13)
+
+# P7 R1 (Astra 1): each field splits on its own: an arrow in the location must not stop the title's arrival clause.
+check('flight_ends: arrival clause in the title with an arrow in the location keeps both ends', rmp.flight_ends('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'Marquette → Minneapolis') == (True, True), str(rmp.flight_ends('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'Marquette → Minneapolis')))
+check('flight_ends: the same title with an empty location is unchanged', rmp.flight_ends('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', '') == (True, True), '')
+# P7 R1 (Sol 3): a linked venue that is the flight's origin is no arrival evidence.
+check('linked_place_is_origin: the departure airport\'s venue', rmp.linked_place_is_origin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', '', 'Sawyer/MQT') is True, '')
+check('linked_place_is_origin: a Marquette venue for a flight out of Marquette', rmp.linked_place_is_origin('DL 4150 Marquette 06:00 (ET), arrives Unlisted Field 06:25', '', 'Marquette Sawyer International') is True, '')
+check('linked_place_is_origin: the destination\'s venue is not the origin', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', '', 'RRC shop (MQT)') is False and rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → MQT 15:30', '', 'RRC shop (MQT)') is False, '')
+_b14 = dict(_b, places=[{'id': 9, 'name': 'Sawyer/MQT', 'lat': 46.35, 'lng': -87.4}, {'id': 10, 'name': 'RRC shop (MQT)', 'lat': 46.55, 'lng': -87.4}],
+            reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'location': '', 'travelers': [], 'place_id': 9},
+                          {'id': 2, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'location': '', 'travelers': [], 'place_id': 10}])
+with contextlib.redirect_stdout(io.StringIO()) as _out14:
+    rmp.cmd_check(_CheckFake(_b14), SimpleNamespace(trip='1', fix=False, plan=None))
+_o14 = _out14.getvalue()
+check('check: a flight linked to its origin airport is still asked for its arrival (Sol 3)', "'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25' names no zone or airport for its arrival" in _o14, _o14)
+check('check: a flight linked to its destination venue is not asked (Sol 3)', "'DL 3911" not in _o14, _o14)
+check('check: a typed flight with no endpoints gets the form advice (Fable F5)', 'pick its airports' in (lambda: (contextlib.redirect_stdout(_o := io.StringIO()).__enter__(), rmp.cmd_check(_CheckFake(dict(_b, reservations=[{'id': 3, 'type': 'flight', 'title': 'DL 1712', 'location': '', 'travelers': [{'user_id': 1}], 'endpoints': []}])), SimpleNamespace(trip='1', fix=False, plan=None)), _o.getvalue())[-1])(), '')

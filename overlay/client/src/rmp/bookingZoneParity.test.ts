@@ -25,6 +25,7 @@ const who = (ids: number[]) => ids.map(user_id => ({ user_id }))
 const places = [
   { id: 151, name: 'RRC shop', ...MQT }, { id: 152, name: 'Client shop (Boise)', ...BOI }, { id: 153, name: 'PDX', ...PDX }, { id: 154, name: 'St Helens', ...STH },
   { id: 155, name: 'Baker City', ...BAK }, { id: 156, name: 'Biggs Junction', ...BIG }, { id: 157, name: 'Best Western', ...STH },
+  { id: 158, name: 'Sawyer (MQT)', ...MQT }, // the departure airport as a venue (P7 R1, Sol 3)
 ]
 const P = (id: number, place_time: string) => ({ ...places.find(p => p.id === id)!, place_time })
 // Days: Thursday the crews leave, Friday the flyers fly MQT → MSP → PDX while the tow crew drives Boise → Baker City →
@@ -82,6 +83,10 @@ const bookings = [
   // P7 (Rental type): pickup at PDX (coordinates), return at a Central-zone branch (its zone): each end its own zone; the text has none.
   { id: 22, type: 'car', day_id: 606, end_day_id: 606, title: 'Hertz · conf. H123', location: '', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-06T18:00', travelers: who(FLY), endpoints: [{ role: 'from', lat: 45.59, lng: -122.6, timezone: null, sequence: 0 }, { role: 'to', timezone: CT, sequence: 1 }] },
 ]
+// P7 R1 (Sol 3): linked to its ORIGIN airport, a flight's unknown arrival stays unknown on every surface.
+bookings.push({ id: 23, type: 'other', day_id: 606, end_day_id: 606, place_id: 158, title: 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) } as typeof bookings[number])
+// P7 R1 (Astra 1): the title's arrival clause with an arrow in the location: each field splits on its own.
+bookings.push({ id: 24, type: 'other', day_id: 606, end_day_id: 606, title: 'DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', location: 'Marquette → Minneapolis', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) } as typeof bookings[number])
 const typedZones = (b: object) => rmpStructuredZones(b as Parameters<typeof rmpStructuredZones>[0], (la, ln) => placeZone({ lat: la, lng: ln }))
 // P6 R2 (Sol 1): a cross-day booking: Friday 10:30 at PDX, returned Monday 13:00 after the flyers' MSP landing: PT → CT.
 const crossDay = { id: 15, type: 'other', day_id: 606, end_day_id: 609, title: 'Equipment handoff', location: '', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-09T13:00', travelers: who(FLY) }
@@ -97,6 +102,7 @@ const expected: Record<number, [string | null, string | null]> = {
   11: [DET, CT], 12: [DET, CT], 13: [CT, null], 14: [MT, MT],
   16: [DET, CT], 17: [ET, null], 18: [CT, null], 19: [CT, ET], 20: [CT, DET],
   21: [DET, CT], 22: [PT, CT],
+  23: [ET, null], 24: [DET, CT],
 }
 
 // ---- the share adapter, with the data its loader gives it (rmpShareLoad), on copies of the payload objects
@@ -106,6 +112,7 @@ const shareData: RmpShareData = {
   bookings: [...bookings, crossDay].map(b => ({ id: b.id, title: b.title, location: b.location, type: b.type, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, place_id: (b as { place_id?: number }).place_id ?? null, fromZone: typedZones(b)[0], toZone: typedZones(b)[1] })),
   travelers: new Map([...travelers, [crossDay.id, FLY]]),
   placeZone: new Map(places.map(p => [p.id, placeZone(p)])),
+  placeName: new Map(places.map(p => [p.id, p.name])),
 }
 function runShare() {
   const assignments = Object.fromEntries(days.map(d => [d.id, d.assignments.map(a => ({ id: a.id, notes: a.notes, place: { ...a.place } }))]))
@@ -131,14 +138,14 @@ describe('one booking-zone rule through the real adapters', () => {
 
   const shared = runShare()
   for (const b of bookings) {
-    it(`${b.title}${(b as { place_id?: number }).place_id ? ' (linked to the Boise shop)' : ''}: share, feed, print, planner tags and cards agree (${expected[b.id].map(z => z ?? '?').join(' → ')})`, () => {
+    it(`${b.title}${(b as { place_id?: number }).place_id ? ' (linked to a venue)' : ''}: share, feed, print, planner tags and cards agree (${expected[b.id].map(z => z ?? '?').join(' → ')})`, () => {
       const day = days.find(d => d.id === b.day_id)!
       const [s, e] = expected[b.id]
       // Share page (rmp/share.ts rmpShareEnrich → rmp_zone_start/end)
       const sr = shared.reservations.find(r => r.id === b.id) as { rmp_zone_start?: string | null; rmp_zone_end?: string | null }
       expect([sr.rmp_zone_start ?? null, sr.rmp_zone_end ?? null], 'share').toEqual([s, e])
       // Feed (rmp/feed.ts rmpBookingFeedZones, with the booking's own place as patch 0022 passes it)
-      const feed = rmpBookingFeedZones(b, { ...feedCtx, ownPlace: (b as { place_id?: number }).place_id ? placeZone(places.find(p => p.id === (b as { place_id?: number }).place_id)) : null })
+      const feed = rmpBookingFeedZones(b, { ...feedCtx, ownPlace: (b as { place_id?: number }).place_id ? placeZone(places.find(p => p.id === (b as { place_id?: number }).place_id)) : null, ownPlaceName: places.find(p => p.id === (b as { place_id?: number }).place_id)?.name ?? null })
       expect([feed.start, feed.end], 'feed').toEqual([s, e])
       // Printed day sheet
       const row = dayRows(day, new Map(places.map(p => [p.id, p])), () => '', bookings).find(r => r.resId === b.id)!

@@ -89,6 +89,8 @@ export interface RmpFeedZoneCtx {
   bookingIds: Map<number, number[]>;
   stopRowsOfDay: (dayId: number) => RmpZoneRow[];
   ownPlace: string | null;
+  /** The booking's own linked place's name: a venue that is the flight's origin is no arrival evidence (P7 R1, Sol 3). */
+  ownPlaceName?: string | null;
   /** A typed Flight/Rental's endpoints when the booking rows don't carry them (the calendar service loads them per trip). */
   endpointsOf?: (reservationId: number) => RmpEndpoint[] | undefined;
   /** The zone at coordinates (tz-lookup), for an endpoint that has coordinates but no zone of its own. */
@@ -96,18 +98,27 @@ export interface RmpFeedZoneCtx {
 }
 type RmpEndpoint = { role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; sequence?: number | null };
 
-/** The booking with a typed Flight/Rental's own endpoint zones (P7: structured fields win over the text). */
-function rmpTypedBooking<B extends RmpDayBooking>(b: B, ctx: RmpFeedZoneCtx): B {
-  const endpoints = (b as B & { endpoints?: RmpEndpoint[] | null }).endpoints ?? ctx.endpointsOf?.(Number(b.id)) ?? [];
-  const [fromZone, toZone] = rmpStructuredZones({ endpoints, metadata: (b as B & { metadata?: unknown }).metadata }, ctx.zoneOf ?? (() => null));
+/** The booking with a typed Flight/Rental's own endpoint zones (P7: structured fields win over the text). Its endpoint
+ *  rows, else the stored departure/arrival zone metadata of a booking saved without them (P7 R1, Astra 2); the metadata is
+ *  read from the full row in `ctx.bookings` when the caller passed a projection. */
+export function rmpTypedBooking<B extends RmpDayBooking>(b: B, ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'>): B {
+  const full = (ctx.bookings.find((x) => Number(x.id) === Number(b.id)) ?? b) as B & { endpoints?: RmpEndpoint[] | null; metadata?: unknown };
+  const endpoints = (b as B & { endpoints?: RmpEndpoint[] | null }).endpoints ?? full.endpoints ?? ctx.endpointsOf?.(Number(b.id)) ?? [];
+  const [fromZone, toZone] = rmpStructuredZones({ endpoints, metadata: (b as B & { metadata?: unknown }).metadata ?? full.metadata }, ctx.zoneOf ?? (() => null));
   return fromZone || toZone ? { ...b, fromZone, toZone } : b;
 }
 
-export function rmpBookingFeedZones(r: RmpDayBooking, ctx: RmpFeedZoneCtx): RmpBookingZones {
+/** Every booking of the plan with its structured zones: the anchors of the note-zone rule read these, so a place-less
+ *  reminder after a typed flight is read where the flight landed its people (P7 R1, Sol 2). */
+export function rmpTypedBookings<B extends RmpDayBooking>(bookings: readonly B[], ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'>): B[] {
+  return bookings.map((b) => rmpTypedBooking(b, ctx));
+}
+
+export function rmpBookingFeedZones(r: RmpDayBooking & { placeName?: string | null }, ctx: RmpFeedZoneCtx): RmpBookingZones {
   const who = ctx.bookingIds.get(Number(r.id)) ?? [];
   const days = ctx.days.filter((d): d is { id: number; date: string } => !!d.date);
   const b = rmpTypedBooking(r, ctx);
-  const all = ctx.bookings.map((x) => rmpTypedBooking(x, ctx));
-  return rmpBookingZonesOnDays({ id: Number(b.id), title: b.title, location: b.location, type: b.type, who, placeZone: ctx.ownPlace, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, fromZone: b.fromZone, toZone: b.toZone },
+  const all = rmpTypedBookings(ctx.bookings, ctx);
+  return rmpBookingZonesOnDays({ id: Number(b.id), title: b.title, location: b.location, type: b.type, who, placeZone: ctx.ownPlace, placeName: r.placeName ?? ctx.ownPlaceName ?? null, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, fromZone: b.fromZone, toZone: b.toZone },
     days, (day) => [...ctx.stopRowsOfDay(Number(day.id)), ...rmpDayBookingAnchors(all, day.date, ctx.bookingIds)]);
 }

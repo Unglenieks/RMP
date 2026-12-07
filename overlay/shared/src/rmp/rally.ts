@@ -369,9 +369,12 @@ function bookingEnds(title: string | null | undefined, location: string | null |
   const fields = [String(title ?? ''), String(location ?? '')]
   const separated = fields.map(split)
   // Without a separator, an arrival clause ("…, arrives MSP 06:25 (CT)") splits ITS field the same way: what follows it is
-  // the arrival's text (P7, Astra 1a). The other field then lends its evidence by the airport it names, as below.
+  // the arrival's text (P7, Astra 1a). Each field is split on its own, by its arrow or by its clause, before the two
+  // departure sides and the two arrival sides are put together: an arrow in the location ("Marquette → Minneapolis") must
+  // not stop the title's clause from being read (P7 R1, Astra 1). A field with neither lends its evidence by the airport
+  // it names, as below.
   const clauses = fields.map(f => { const m = ARRIVAL_CLAUSE.exec(f); return m ? [f.slice(0, m.index), f.slice(m.index)] as [string, string] : null })
-  const splits = separated.some(Boolean) ? separated : flight && clauses.some(Boolean) ? clauses : separated
+  const splits = fields.map((_, k) => separated[k] ?? (flight ? clauses[k] : null))
   if (splits.some(Boolean)) {
     const sideText = (i: 0 | 1) => splits.map(x => x?.[i] ?? '').join(' ')
     let a = endEvidence(sideText(0)), b = endEvidence(sideText(1))
@@ -563,7 +566,31 @@ export function rmpDayAnchors(bookings: readonly RmpDayBooking[], dayDate: strin
 
 /** What rmpBookingZonesAt needs about one booking on one plan day: its clocks as rally minutes on that day (null for a
  *  clock on another day), its travelers, and its own place's zone when it has one (a booking at a venue). */
-export interface RmpBookingClock { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[]; placeZone?: string | null; /** a typed booking's own endpoint zones (rmpStructuredZones): they win over the text */ fromZone?: string | null; toZone?: string | null }
+export interface RmpBookingClock { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[]; placeZone?: string | null; /** the linked place's name: a venue that is the flight's origin is no arrival evidence (rmpLinkedPlaceIsOrigin) */ placeName?: string | null; /** a typed booking's own endpoint zones (rmpStructuredZones): they win over the text */ fromZone?: string | null; toZone?: string | null }
+
+/** RMP (P7 R1, Sol 3): whether a flight-like booking's linked venue is its ORIGIN: the venue names the departure's airport
+ *  code ("Sawyer/MQT" for "DL 4150 MQT 06:00 (ET) → Unlisted Field"), or the departure side names the venue's own word.
+ *  A linked origin says where the flight leaves from; it tells nothing about the arrival, so it must not clear the
+ *  arrival's unknown state or lend it a zone. A linked destination (the Marquette shop for a flight into MQT) still does. */
+export function rmpLinkedPlaceIsOrigin(title: string | null | undefined, location: string | null | undefined, type: string | null | undefined, placeName: string | null | undefined): boolean {
+  const name = String(placeName ?? '').trim()
+  if (!name) return false
+  const e = bookingEnds(title, location, type)
+  if (!e.flight) return false
+  const text = `${title ?? ''} ${location ?? ''}`
+  const m = ARROW_SPLIT.exec(text) ?? WORD_SPLIT.exec(text)
+  const clause = ARRIVAL_CLAUSE.exec(text)
+  const depText = m ? m[1] : clause ? text.slice(0, clause.index) : text
+  const arrText = m ? m[2] : clause ? text.slice(clause.index) : ''
+  const codes = (s: string) => [...s.matchAll(/\b([A-Z]{3})\b/g)].map(x => x[1]).filter(c => c in AIRPORT_ZONE)
+  const depCodes = codes(depText), arrCodes = codes(arrText), nameCodes = codes(name)
+  // The venue names an airport code: the departure's (and not the arrival's) makes it the origin.
+  if (nameCodes.length) return nameCodes.some(c => depCodes.includes(c)) && !nameCodes.some(c => arrCodes.includes(c))
+  // Else a distinctive word of the venue's name ("Marquette", "Sawyer") on the departure side only.
+  const words = name.split(/[^A-Za-z]+/).filter(w => w.length >= 5).map(w => w.toLowerCase())
+  const has = (s: string, w: string) => new RegExp(`\\b${w}`, 'i').test(s)
+  return words.some(w => has(depText, w)) && !words.some(w => has(arrText, w))
+}
 export interface RmpBookingZones { start: string | null; end: string | null; endUnknown: boolean }
 
 /**
@@ -584,10 +611,13 @@ export function rmpBookingZonesAt(b: RmpBookingClock, dayRows: readonly RmpZoneR
   const rows = b.id == null ? [...dayRows] : dayRows.filter(r => r.booking == null || Number(r.booking) !== Number(b.id))
   // A typed Flight or Rental carries each end's zone in its own fields: those win over the text (P7).
   const known = rmpBookingZonesKnown(b.title, b.location, b.type)
-  const endUnknown = b.toZone ? false : rmpBookingEndUnknown(b.title, b.location, b.type, b.placeZone != null)
+  // A linked venue that is the flight's origin speaks for the departure only (P7 R1, Sol 3).
+  const origin = b.placeZone != null && rmpLinkedPlaceIsOrigin(b.title, b.location, b.type, b.placeName)
+  const destZone = origin ? null : b.placeZone
+  const endUnknown = b.toZone ? false : rmpBookingEndUnknown(b.title, b.location, b.type, destZone != null)
   const start = b.fromZone ?? known[0] ?? b.placeZone ?? rmpTravelerZone(b.startMin, b.who, rows, date)
   const end = endUnknown ? null
-    : b.toZone ?? rmpBookingEndWritten(b.title, b.location, b.type) ?? known[1] ?? b.placeZone ?? rmpTravelerZone(b.endMin, b.who, rows, date) ?? start
+    : b.toZone ?? rmpBookingEndWritten(b.title, b.location, b.type) ?? known[1] ?? destZone ?? rmpTravelerZone(b.endMin, b.who, rows, date) ?? start
   return { start, end, endUnknown }
 }
 

@@ -134,6 +134,10 @@ class Api:
                     time.sleep(min(60, 5 * 2 ** attempt))
                     continue
                 raise SystemExit(f'rmp: {method} {path} -> HTTP {e.code}: {msg}')
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+                # The server is not there (tunnel down, wrong RMP_URL): one line, not a traceback (P7 R1, Opus 8).
+                reason = getattr(e, 'reason', None) or e
+                raise SystemExit(f"rmp: can't reach {self.base} ({reason}). Is the server up and RMP_URL right?")
         raise SystemExit(f'rmp: {method} {path} kept hitting the rate limit')
 
 
@@ -841,6 +845,15 @@ def _drive(a: dict, b: dict) -> tuple[float, float] | None:
             if j.get('code') != 'Ok' or not route:
                 raise RoutingError(j.get('code') or 'no routes')
             return route['duration'], route['distance']
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code == 429:
+                # The proxy's per-user allowance (120 questions a minute): wait what it says, once per attempt (P7 R1, Opus 5).
+                try: wait = min(60.0, float(e.headers.get('Retry-After') or 30))
+                except ValueError: wait = 30.0
+                time.sleep(wait)
+            else:
+                time.sleep(1.5 * (attempt + 1))
         except (urllib.error.URLError, TimeoutError, ValueError, RoutingError, OSError) as e:
             last = e
             time.sleep(1.5 * (attempt + 1))
@@ -1249,7 +1262,9 @@ def flight_ends(title: str, location: str) -> tuple[bool, bool]:
     separated = [split(f) for f in fields]
     # An arrival clause splits its own field like a separator (P7, Astra 1a); the other field lends by the code it names.
     clauses = [(lambda m: [f[:m.start()], f[m.start():]] if m else None)(_ARRIVAL_CLAUSE.search(f)) for f in fields]
-    splits = separated if any(separated) else (clauses if any(clauses) else separated)
+    # Each field split on its own (arrow, else arrival clause) before the sides are combined: an arrow in the location
+    # must not stop the title's clause from being read (P7 R1, Astra 1; rally.ts bookingEnds does the same).
+    splits = [separated[k] or clauses[k] for k in range(len(fields))]
     if any(splits):
         side_text = lambda i: ' '.join(x[i] for x in splits if x)
         a, b = _end_evidence(side_text(0)), _end_evidence(side_text(1))
@@ -1314,6 +1329,26 @@ def endpoint_ends(r: dict) -> tuple[bool | None, bool | None]:
     dep = True if known(frm) or meta.get('departure_timezone') else None
     arr = True if known(to) or meta.get('arrival_timezone') else None
     return dep, arr
+
+
+def linked_place_is_origin(title: str, location: str, place_name: str | None) -> bool:
+    """The app's rmpLinkedPlaceIsOrigin (P7 R1, Sol 3): the linked venue names the departure's airport code (and not the
+    arrival's), or a distinctive word of its name is on the departure side only. Such a venue says nothing about the arrival."""
+    name = (place_name or '').strip()
+    if not name:
+        return False
+    text = f"{title or ''} {location or ''}"
+    m = ARROW_SPLIT.search(text) or WORD_SPLIT.search(text)
+    c = _ARRIVAL_CLAUSE.search(text)
+    dep = m.group(1) if m else (text[:c.start()] if c else text)
+    arr = m.group(2) if m else (text[c.start():] if c else '')
+    codes = lambda t: [x for x in re.findall(r'\b([A-Z]{3})\b', t) if x in AIRPORT_ZONE]
+    dep_c, arr_c, name_c = codes(dep), codes(arr), codes(name)
+    if name_c:
+        return any(x in dep_c for x in name_c) and not any(x in arr_c for x in name_c)
+    words = [w.lower() for w in re.split(r'[^A-Za-z]+', name) if len(w) >= 5]
+    has = lambda t, w: re.search(rf'\b{w}', t, re.I) is not None
+    return any(has(dep, w) for w in words) and not any(has(arr, w) for w in words)
 
 
 def is_transport_text(match: re.Pattern, text: str) -> bool:
@@ -2626,10 +2661,16 @@ def cmd_check(api: Api, args) -> None:
         e_dep, e_arr = endpoint_ends(r)
         dep, arr = (e_dep if e_dep is not None else dep), (e_arr if e_arr is not None else arr)
         if r.get('place_id') is not None:
-            dep = arr = True
+            # A linked venue is a zone basis for both ends, unless it is the flight's origin: then for the departure only
+            # (P7 R1, Sol 3; the app's rmpLinkedPlaceIsOrigin).
+            _pn = next((p.get('name') for p in b.get('places', []) if p.get('id') == r.get('place_id')), None)
+            dep = True
+            if not linked_place_is_origin(r.get('title') or '', r.get('location') or '', _pn):
+                arr = True
         missing = [n for n, ok in (('departure', dep), ('arrival', arr)) if not ok]
         if missing:
-            print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its {' or '.join(missing)}: write them, e.g. 'MQT (Eastern) → MSP (Central)'")
+            advice = "pick its airports (or pickup and return places) in the booking form" if typed else "write them, e.g. 'MQT (Eastern) → MSP (Central)', or make it a Flight booking"
+            print(f"  ⚠ zones: '{(r.get('title') or '')[:50]}' names no zone or airport for its {' or '.join(missing)}: {advice}")
     # A stage line left on a separate imported venue at a stage's pin (the field-test-4 workaround): the map uses it only
     # while it is the one line at that pin; say how to move it onto the stage (P5 R5, Opus M-2).
     _pl = [p for p in b.get('places', []) if p.get('lat') is not None and p.get('lng') is not None]
