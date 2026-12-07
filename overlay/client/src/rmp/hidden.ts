@@ -10,7 +10,6 @@ const HIDDEN = new Set<string>([
   'help',                 // ? button, help panel, user-menu Help link, /help pages (guides show TREK and hidden features)
   'optimize',             // route Optimize would scramble a timed rally schedule
   'transit',              // public transit planning (Transitous)
-  'transports',           // "add transport" entry points in the day plan (Transports tab is hidden; data/API stay)
   'settings:integrations',// mail-in address, photo providers, AI keys
   'settings:language',    // English only (gate G3)
   'settings:currency',    // USD only
@@ -37,6 +36,11 @@ const HIDDEN = new Set<string>([
   // Note icon picker: holiday icons not offered (notes that already use one still show it).
   'note-icon:Heart', 'note-icon:Camera', 'note-icon:Umbrella', 'note-icon:Music', 'note-icon:Landmark', 'note-icon:Gift',
 ])
+
+/** RMP (P7, Daniel): Flight and Rental car are the booking types a crew needs; TREK's other transport types stay off the
+ *  picker (trains, buses, ferries, cable cars) so the form stays small. Existing bookings of any type keep working. */
+export const RMP_TRANSPORT_TYPES: readonly string[] = ['flight', 'car']
+export const rmpTransportTypeShown = (type: string): boolean => RMP_TRANSPORT_TYPES.includes(type)
 
 export function rmpHidden(id: string): boolean {
   return HIDDEN.has(id)

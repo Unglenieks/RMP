@@ -5,7 +5,7 @@
 // the upstream calendar service, so the patch stays a hook (P5 R1, Opus F10).
 import type { EntityManager } from '@mikro-orm/core';
 import { rmpBriefShared, rmpTripPeople } from './people';
-import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpOnDay, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
+import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpOnDay, rmpStructuredZones, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
 
 type Conn = { execute: (sql: string, params?: unknown[], method?: 'all' | 'get' | 'run') => Promise<unknown> };
@@ -89,11 +89,25 @@ export interface RmpFeedZoneCtx {
   bookingIds: Map<number, number[]>;
   stopRowsOfDay: (dayId: number) => RmpZoneRow[];
   ownPlace: string | null;
+  /** A typed Flight/Rental's endpoints when the booking rows don't carry them (the calendar service loads them per trip). */
+  endpointsOf?: (reservationId: number) => RmpEndpoint[] | undefined;
+  /** The zone at coordinates (tz-lookup), for an endpoint that has coordinates but no zone of its own. */
+  zoneOf?: (lat: number, lng: number) => string | null;
+}
+type RmpEndpoint = { role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; sequence?: number | null };
+
+/** The booking with a typed Flight/Rental's own endpoint zones (P7: structured fields win over the text). */
+function rmpTypedBooking<B extends RmpDayBooking>(b: B, ctx: RmpFeedZoneCtx): B {
+  const endpoints = (b as B & { endpoints?: RmpEndpoint[] | null }).endpoints ?? ctx.endpointsOf?.(Number(b.id)) ?? [];
+  const [fromZone, toZone] = rmpStructuredZones({ endpoints, metadata: (b as B & { metadata?: unknown }).metadata }, ctx.zoneOf ?? (() => null));
+  return fromZone || toZone ? { ...b, fromZone, toZone } : b;
 }
 
 export function rmpBookingFeedZones(r: RmpDayBooking, ctx: RmpFeedZoneCtx): RmpBookingZones {
   const who = ctx.bookingIds.get(Number(r.id)) ?? [];
   const days = ctx.days.filter((d): d is { id: number; date: string } => !!d.date);
-  return rmpBookingZonesOnDays({ id: Number(r.id), title: r.title, location: r.location, type: r.type, who, placeZone: ctx.ownPlace, reservation_time: r.reservation_time, reservation_end_time: r.reservation_end_time },
-    days, (day) => [...ctx.stopRowsOfDay(Number(day.id)), ...rmpDayBookingAnchors(ctx.bookings, day.date, ctx.bookingIds)]);
+  const b = rmpTypedBooking(r, ctx);
+  const all = ctx.bookings.map((x) => rmpTypedBooking(x, ctx));
+  return rmpBookingZonesOnDays({ id: Number(b.id), title: b.title, location: b.location, type: b.type, who, placeZone: ctx.ownPlace, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, fromZone: b.fromZone, toZone: b.toZone },
+    days, (day) => [...ctx.stopRowsOfDay(Number(day.id)), ...rmpDayBookingAnchors(all, day.date, ctx.bookingIds)]);
 }

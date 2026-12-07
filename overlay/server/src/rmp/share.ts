@@ -4,6 +4,7 @@
 // `rmpShareEnrich` is pure: it takes loaded data and marks the payload objects, so the parity test runs the real adapter.
 import type { EntityManager } from '@mikro-orm/core';
 import tzlookup from 'tz-lookup';
+import { rmpStructuredZones } from '@trek/shared';
 import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from './people';
 import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRouteGroups, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
@@ -66,6 +67,7 @@ export function rmpShareStayTitles<A extends { id: number }>(accommodations: A[]
  *  with its travelers and its own place's zone. */
 export interface RmpShareData {
   who: Map<number, number[]>;
+  /** Every booking, with a typed Flight/Rental's own endpoint zones (fromZone/toZone) for anchors and clocks. */
   bookings: (RmpDayBooking & { place_id?: number | null })[];
   travelers: Map<number, number[]>;
   placeZone: Map<number, string | null>;
@@ -78,6 +80,11 @@ export async function rmpShareLoad(em: EntityManager, tripId: number, assignment
   }
   // Every booking of the plan, whether or not the link shows bookings: hiding them must not change a row's zone (P5 R3, Sol).
   const bookings = await rows<RmpDayBooking & { place_id: number | null }>(em, 'select id, title, location, type, reservation_time, reservation_end_time, place_id from reservations where trip_id = ?', [tripId]);
+  // A typed Flight or Rental's endpoints (P7): each end's own zone, by its airport's zone or its coordinates.
+  const eps = await rows<{ reservation_id: number; role: string | null; timezone: string | null; lat: number | null; lng: number | null; sequence: number | null }>(em, 'select e.reservation_id, e.role, e.timezone, e.lat, e.lng, e.sequence from reservation_endpoints e join reservations r on r.id = e.reservation_id where r.trip_id = ?', [tripId]);
+  const byRes = new Map<number, typeof eps>();
+  for (const e of eps) byRes.set(Number(e.reservation_id), [...(byRes.get(Number(e.reservation_id)) ?? []), e]);
+  for (const b of bookings) { const [fromZone, toZone] = rmpStructuredZones({ endpoints: byRes.get(Number(b.id)) ?? [] }, resolveTimeZone); if (fromZone || toZone) { b.fromZone = fromZone; b.toZone = toZone; } }
   const travelers = new Map<number, number[]>();
   for (const r of await rows<{ reservation_id: number; user_id: number }>(em, 'select rt.reservation_id, rt.user_id from reservation_travelers rt join reservations r on r.id = rt.reservation_id where r.trip_id = ?', [tripId])) travelers.set(Number(r.reservation_id), [...(travelers.get(Number(r.reservation_id)) ?? []), Number(r.user_id)]);
   // The booking's own linked place, as the feed and the printout read it (P6 R1, Sol 1: a Boise-linked booking was Mountain
@@ -143,7 +150,8 @@ export function rmpShareEnrich(input: RmpShareInput): void {
     for (const r of input.reservations) {
       const s = rmpOnDay(r.reservation_time, date), e = rmpOnDay(r.reservation_end_time, date);
       if (s == null && e == null) continue;
-      const zz = rmpBookingZonesAt({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: s, endMin: e, who: whoOf(Number(r.id)), placeZone: r.place_id != null ? data.placeZone.get(Number(r.place_id)) ?? null : null }, all, date);
+      const typed = data.bookings.find((b) => Number(b.id) === Number(r.id));
+      const zz = rmpBookingZonesAt({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: s, endMin: e, who: whoOf(Number(r.id)), placeZone: r.place_id != null ? data.placeZone.get(Number(r.place_id)) ?? null : null, fromZone: typed?.fromZone, toZone: typed?.toZone }, all, date);
       if (s != null) r.rmp_zone_start = zz.start;
       if (e != null && !zz.endUnknown) r.rmp_zone_end = zz.end; // no guessed arrival
     }
