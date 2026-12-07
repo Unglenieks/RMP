@@ -103,6 +103,12 @@ describe('printed time cells on the fall-back night', () => {
     const r = { time: '01:30', end: '01:15', zone: 'America/Chicago', what: 'Watch 01:30 (CDT) to 01:15 (CST)' }
     expect(rmpTimeCell(r, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1 CDT–0115 CST')
   })
+  it('a range that ends after midnight marks its end clock +1, as its start (P6 R3, Fable F5)', () => {
+    const cell = (r: Parameters<typeof rmpTimeCell>[0]) => rmpTimeCell(r, '2026-11-07', false, 'America/Chicago').map(p => p.text).join('')
+    expect(cell({ time: '23:30', end: '01:15', endNextDay: true, zone: 'America/Chicago', what: 'Night service' })).toBe('2330–0115 +1')
+    expect(cell({ time: '02:45', end: '03:15', zone: 'America/Chicago', what: 'Wake and leave' })).toBe('0245 +1–0315') // said once
+    expect(cell({ time: '08:00', end: '09:00', zone: 'America/Chicago', what: 'Breakfast' })).toBe('0800–0900')
+  })
   it('an untagged range across the change tags each end as the feed reads it (Opus R9-1)', () => {
     const cell = (time: string, end: string) => rmpTimeCell({ time, end, zone: 'America/Chicago', what: 'Watch' }, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')
     expect(cell('01:50', '01:10')).toBe('0150 +1 CDT–0110 CST')

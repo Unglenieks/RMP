@@ -89,7 +89,7 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..f6315eb 100644
+index 128e30d..78babdb 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,7 +95,10 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
@@ -100,7 +100,7 @@ index 128e30d..f6315eb 100644
 +import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpStageRows, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
 +import { rmpNoteTimeLine } from '../../rmp/noteTime' // RMP
 +import { rmpTowSeg, useRmpLegSlack, useRmpMorningSlack, useRmpTowing } from '../../rmp/tow'
-+import { rmpLegTo } from '../../rmp/routeGroups' // RMP
++import { rmpAddLeg, rmpLegTo, rmpPlaceholderLegs, rmpRouterUnreachable } from '../../rmp/routeGroups' // RMP
  import { rmpInitials, rmpPersonName, useRmpPeople } from '../../rmp/people' // RMP
  
  export interface DayPlanSidebarProps {
@@ -162,20 +162,24 @@ index 128e30d..f6315eb 100644
        const hotelByDay: Record<number, { top?: { seg: RouteSegment; name: string; targetId?: number }; bottom?: { seg: RouteSegment; name: string; targetId?: number } }> = {}
  
        // One cached OSRM/plugin call per leg, through the road trip's vias (#2580); shares RouteCalculator's cache.
-@@ -740,8 +755,10 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -740,8 +755,14 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          days.find(d => d.id === dayId)?.default_transport_mode || routeProfile
  
        const viaLookup = dayViaLookup(assignments, roadtripViasByDay)
 -      const legBetween = (a: LegEnd, b: LegEnd, dayId: number, mode: string) =>
 -        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)
 +      const rmpRows = rmpStageRows(Object.values(assignments || {}).flat()) // RMP: each row's venue and stage pass (SS1, SS2)
++      const rmpOrder = new Map(Object.values(assignments || {}).flat().map((a, i) => [a.id, i])) // RMP: the rows' order, for a row's legs
++      const rmpRouterDown = { current: false } // RMP: set when a leg failed to reach the router (P6 R3, Opus N11)
 +      // RMP: into a stage to its track's start, out of it from the finish; the chip stays under the same row.
-+      const legBetween = (a0: LegEnd, b0: LegEnd, dayId: number, mode: string) => { const [a, b] = rmpStageLeg(a0, b0, places, p => { const q = p as unknown as { isPlace?: boolean; id?: number }; return q.isPlace && q.id != null ? rmpRows.get(q.id) : null }); return (
-+        routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)) }
++      const legBetween = async (a0: LegEnd, b0: LegEnd, dayId: number, mode: string) => { const [a, b] = rmpStageLeg(a0, b0, places, p => { const q = p as unknown as { isPlace?: boolean; id?: number }; return q.isPlace && q.id != null ? rmpRows.get(q.id) : null })
++        const seg = await routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)
++        if (!seg && !controller.signal.aborted) rmpRouterDown.current = rmpRouterDown.current || await rmpRouterUnreachable() // RMP: no leg: was the router reachable at all?
++        return seg }
  
        // Collect every leg of every day first, then fetch them a few at a time.
        // Each result is stored under its own key, so nothing here depends on the
-@@ -753,6 +770,8 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -753,6 +774,8 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          const dfMode = dayDefaultMode(dayId)
          const dayLegs: Record<number, RouteSegment> = {}
          legsByDay[dayId] = dayLegs
@@ -184,18 +188,20 @@ index 128e30d..f6315eb 100644
          for (const run of runs) {
            // One routing call per LEG, each with its own resolved mode, so a day can
            // mix walking/driving/plugin legs. RouteCalculator's cache is keyed per
-@@ -766,7 +785,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -766,7 +789,11 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
              const mode = resolveLegMode(from, to, dfMode)
              tasks.push(async () => {
                const seg = await legBetween(from, to, dayId, mode)
 -              if (seg) dayLegs[from.id] = seg
 +              if (seg) dayLegs[from.id] ??= seg
-+              // RMP: a row two groups share keeps each group's leg, keyed by where it goes (P6 R2, Opus M1).
-+              if (seg) (rmpDayLegs[from.id] ??= []).push({ seg, toId: to.isPlace ? to.id : undefined })
++              // RMP: a row two groups share keeps each group's leg, keyed by where it goes (P6 R2, Opus M1); a leg several
++              // groups share is kept once, and the row's legs stay in the day's order (P6 R3, Opus N10).
++              if (seg) rmpAddLeg(rmpDayLegs, from.id, { seg, toId: to.isPlace ? to.id : undefined }, rmpOrder)
++              else rmpAddLeg(rmpDayLegs, from.id, { seg: rmpPlaceholderLegs([from, to], rmpRouterDown.current ? 'unreachable' : 'unrouted', mode)[0] as unknown as RouteSegment, toId: to.isPlace ? to.id : undefined }, rmpOrder) // RMP: the desktop says so too (P6 R3, Opus N11)
              })
            }
          }
-@@ -805,6 +826,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -805,6 +832,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          if (!hotelByDay[dayId].top && !hotelByDay[dayId].bottom) delete hotelByDay[dayId]
        }
        setRouteLegs(legsByDay)
@@ -203,7 +209,7 @@ index 128e30d..f6315eb 100644
        setHotelLegs(hotelByDay)
      })()
      // routeDayIds is memoized from the same inputs as routeDayKey below, so keying the
-@@ -1130,6 +1152,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -1130,6 +1158,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
      expandedDays,
      setExpandedDays,
      routeLegs,
@@ -211,7 +217,7 @@ index 128e30d..f6315eb 100644
      hotelLegs,
      draggingId,
      setDraggingId,
-@@ -1186,6 +1209,7 @@ const NARROW_PLAN_PX = 320
+@@ -1186,6 +1215,7 @@ const NARROW_PLAN_PX = 320
  const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarProps) {
    const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
    const rmpSlack = useRmpLegSlack() // RMP: a drive that doesn't fit before the next row (field test 4, F1)
@@ -219,7 +225,7 @@ index 128e30d..f6315eb 100644
    const S = useDayPlanSidebar(props)
    const {
      tripId,
-@@ -1301,6 +1325,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1301,6 +1331,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
      expandedDays,
      setExpandedDays,
      routeLegs,
@@ -227,7 +233,7 @@ index 128e30d..f6315eb 100644
      hotelLegs,
      draggingId,
      setDraggingId,
-@@ -1427,7 +1452,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1427,7 +1458,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
    // incoming mode at the top and the last stop's outgoing mode at the bottom. One no
    // stop owns, a booking's arrival to the hotel, can only have transit planned.
    const hotelLegRow = (dayId: number, leg: { seg: RouteSegment; name: string; targetId?: number }, placement: 'top' | 'bottom') => {
@@ -236,7 +242,7 @@ index 128e30d..f6315eb 100644
      const targetId = leg.targetId
      const planTransit = targetId == null ? transitLegPlanner(dayId, leg.seg) : undefined
      const open = targetId != null
-@@ -1962,6 +1987,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1962,6 +1993,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                              {canEditDays && !dragDisabled && <div className="dp-grip flex flex-none cursor-grab items-center text-content-faint opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-40">
                                <GripVertical size={13} strokeWidth={1.8} />
                              </div>}
@@ -249,7 +255,7 @@ index 128e30d..f6315eb 100644
                              <Tooltip label={isLocked ? t('planner.clickToUnlock') : t('planner.keepPosition')} placement="right">
                                <button
                                  type="button"
-@@ -1982,6 +2013,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1982,6 +2019,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  )}
                                </button>
                              </Tooltip>
@@ -257,7 +263,7 @@ index 128e30d..f6315eb 100644
                              <div style={{ flex: 1, minWidth: 0 }}>
                                <div className="flex min-w-0 items-center gap-1.5">
                                  {!dayRowTour && cat && (() => {
-@@ -2005,7 +2037,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2005,7 +2043,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                    </Tooltip>
                                  )}
                                </div>
@@ -266,7 +272,7 @@ index 128e30d..f6315eb 100644
                                {/* TIME-02: the tour's end runs past the start of the day's next timed item. */}
                                {dayRowTour && <TourOverrunLine overrun={dayItemOverrun(merged, idx, day.id, tourOfPlace)} />}
                                {assignment.notes && (
-@@ -2132,15 +2164,21 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2132,15 +2170,21 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                              </div>
                            </div>
                            {daySchedule.byAssignment[day.id]?.[assignment.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
@@ -283,7 +289,7 @@ index 128e30d..f6315eb 100644
 +                              into each group (P6 R2, Opus M1); the first keeps TREK's mode menu. */}
 +                          {(rmpRouteLegs[day.id]?.[assignment.id] ?? (routeLegs[day.id]?.[assignment.id] ? [{ seg: routeLegs[day.id]![assignment.id] }] : [])).map((rmpLeg, rmpK, rmpAll) => {
 +                            const rmpToId = rmpLeg.toId ?? merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat)?.data.id
-+                            const rmpSeg = rmpTowSeg(rmpLegTo(rmpLeg.seg, rmpAll.length > 1 ? (assignments[String(day.id)] || []).find(a => a.id === rmpLeg.toId)?.place?.name : null), rmpTow.has(assignment.id), rmpSlack.get(`${assignment.id}>${rmpToId}`) ?? (rmpAll.length > 1 ? undefined : rmpSlack.get(assignment.id)), { from: assignment.id, to: rmpToId })
++                            const rmpSeg = rmpTowSeg(rmpLegTo(rmpLeg.seg, rmpAll.length > 1 ? (assignments[String(day.id)] || []).find(a => a.id === rmpLeg.toId)?.place?.name : null), rmpTow.has(assignment.id), rmpSlack.get(`${assignment.id}>${rmpToId}`) ?? (rmpAll.length > 1 ? undefined : rmpSlack.get(assignment.id)), { from: assignment.id, to: rmpToId }) // slack by edge (P6 R3, Neon 1)
 +                            return rmpK === 0 && canEditDays ? (
 +                              <Tooltip key={rmpK} label={t('dayplan.transportMode.change')} placement="top">
 +                                <div role="button" tabIndex={0}  onClick={e => openLegModeMenu(e, assignment.id, day.id, rmpLeg.seg)} onKeyDown={e => openLegMenuByKey(e, m => openLegModeMenu(m, assignment.id, day.id, rmpLeg.seg))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
@@ -297,7 +303,7 @@ index 128e30d..f6315eb 100644
                            </React.Fragment>
                          )
                        }
-@@ -2289,8 +2327,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2289,8 +2333,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  // What the time pill actually says: a day in the middle of a
                                  // span has no time of its own, and an empty pill is noise.
                                  const timeText = [
@@ -308,7 +314,7 @@ index 128e30d..f6315eb 100644
                                  ].filter(Boolean).join(' ')
                                  // The zone a leg's time is read in. Written out it took the width
                                  // the route needs, so it is a globe that names it on hover.
-@@ -2365,7 +2403,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2365,7 +2409,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                            {daySchedule.byReservation[day.id]?.[res.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
                            {routeLegs[day.id]?.[res.id] && (() => {
                              const nextPlaceId = merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
@@ -316,11 +322,11 @@ index 128e30d..f6315eb 100644
 +                            // RMP: the through-leg under a booking with no location is the leg from the row before it:
 +                            // towing, slack and "another group" as on that row's own chip (Panel FT3 R10, Opus R10-2).
 +                            const rmpFrom = merged.slice(0, idx).reverse().find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
-+                            const connector = <RouteConnector seg={rmpFrom != null ? rmpTowSeg(routeLegs[day.id]![res.id], rmpTow.has(rmpFrom), rmpSlack.get(rmpFrom), { from: rmpFrom, to: nextPlaceId }) : routeLegs[day.id]![res.id]} profile={routeProfile} />
++                            const connector = <RouteConnector seg={rmpFrom != null ? rmpTowSeg(routeLegs[day.id]![res.id], rmpTow.has(rmpFrom), rmpSlack.get(`${rmpFrom}>${nextPlaceId}`) ?? rmpSlack.get(rmpFrom), { from: rmpFrom, to: nextPlaceId }) : routeLegs[day.id]![res.id]} profile={routeProfile} /> // RMP: slack by edge (P6 R3, Neon 1)
                              return canEditDays && nextPlaceId != null ? (
                                <Tooltip label={t('dayplan.transportMode.change')} placement="top">
                                  <div role="button" tabIndex={0}  onClick={e => openIncomingLegModeMenu(e, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id])} onKeyDown={e => openLegMenuByKey(e, m => openIncomingLegModeMenu(m, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
-@@ -2476,7 +2517,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2476,7 +2523,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  {/* A link in a note goes to its own tab, and remarkBreaks
                                      keeps a single newline a line break — people write notes
                                      as lines, not as Markdown paragraphs. */}
@@ -403,7 +409,7 @@ index 6273a54..b1762a1 100644
    const titleExtra = rest.join('\n').trim()
  
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
-index 7895963..da39ebc 100644
+index 7895963..aa2654f 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimeline.tsx
 @@ -30,7 +30,7 @@ import { openRouteTarget } from './openRouteTarget'
@@ -462,7 +468,7 @@ index 7895963..da39ebc 100644
                  <ConnRow
                    key={row.key}
 -                  seg={rmpTowSeg(row.seg, row.assignmentId != null && rmpTow.has(row.assignmentId))}
-+                  seg={rmpTowSeg(row.seg, row.assignmentId != null && rmpTow.has(row.assignmentId), row.assignmentId != null ? rmpSlack.get(row.assignmentId) : undefined, { from: row.assignmentId, to: row.toAssignmentId })}
++                  seg={rmpTowSeg(row.seg, row.assignmentId != null && rmpTow.has(row.assignmentId), row.assignmentId != null ? (rmpSlack.get(`${row.assignmentId}>${row.toAssignmentId}`) ?? rmpSlack.get(row.assignmentId)) : undefined, { from: row.assignmentId, to: row.toAssignmentId }) /* RMP: slack by edge (P6 R3, Neon 1) */}
                    onTap={legTap(row.seg, row.assignmentId != null ? owned(row.assignmentId, false) : owned(row.incomingAssignmentId, true))}
                  />
                )

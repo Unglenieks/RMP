@@ -38,39 +38,45 @@ export function rmpRangeTags(r: CellRow, date: string): [string, string] | null 
 }
 
 /** The time cell of a print row on a day (`fallBack`: the night the clocks go back, or a day naming both tags). */
+/** " +1" after an end clock on the night after the plan day, as the start clock carries it and the share page writes it
+ *  ("0320 +1–0350 +1"; P6 R3, Fable F5). */
+// A range whose end falls after midnight carries +1 on its end clock when its start doesn't already say so (P6 R3, Fable F5):
+// "2330–0115 +1"; a wake row "0245 +1–0315" says it once.
+const endPlusOne = (r: CellRow): string => ((r.endNextDay ?? isNextDay(r.end)) && !(r.nextDay ?? isNextDay(r.time)) ? ' +1' : '')
+
 export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZone: string | null): CellPart[] {
   if (!r.time) return []
   const parts: CellPart[] = [{ text: hhmm(r.time) + ((r.nextDay ?? isNextDay(r.time)) ? ' +1' : '') }]
   // The row's time is none of the clocks its text writes: no zone can be trusted; the description says what to fix (P6 R1, Sol 2).
   if (r.conflict) {
-    if (r.end) parts.push({ text: `–${hhmm(r.end)}` })
+    if (r.end) parts.push({ text: `–${hhmm(r.end)}${endPlusOne(r)}` })
     return [...parts, { text: ' ⚠', tz: true }]
   }
   // People in two zones on one row: both, so the crew sees the clock is ambiguous (P5 R1, Sol).
   if (r.mixedZones && r.mixedZones.length > 1) {
-    if (r.end) parts.push({ text: `–${hhmm(r.end)}` })
+    if (r.end) parts.push({ text: `–${hhmm(r.end)}${endPlusOne(r)}` })
     return [...parts, { text: ` ${[...new Set(r.mixedZones.map(z => zoneShort(z, date)))].join('/')}`, tz: true }]
   }
   // A flight whose arrival zone isn't known: its start's zone, then "?" (P5 R3, Opus R3-1).
   if (r.endUnknown) {
     if (r.resEnd) return [...parts, { text: ' ?', tz: true }]
-    return [...parts, ...(r.zone ? [{ text: ` ${zoneShort(r.zone, date)}`, tz: true }] : []), ...(r.end ? [{ text: `–${hhmm(r.end)}` }, { text: ' ?', tz: true }] : [])]
+    return [...parts, ...(r.zone ? [{ text: ` ${zoneShort(r.zone, date)}`, tz: true }] : []), ...(r.end ? [{ text: `–${hhmm(r.end)}${endPlusOne(r)}` }, { text: ' ?', tz: true }] : [])]
   }
   // A booking between zones (a flight MQT → MSP): each clock in its own zone, "0600 ET–0625 CT".
   if (r.end && r.zone && r.endZone && r.endZone !== r.zone) {
-    return [...parts, { text: ` ${zoneShort(r.zone, date)}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${zoneShort(r.endZone, date)}`, tz: true }]
+    return [...parts, { text: ` ${zoneShort(r.zone, date)}`, tz: true }, { text: `–${hhmm(r.end)}${endPlusOne(r)}` }, { text: ` ${zoneShort(r.endZone, date)}`, tz: true }]
   }
   const w = writtenTags(r)
   if (fallBack && r.end && w.length > 1 && w[0] !== w[1]) {
-    return [...parts, { text: ` ${w[0]}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${w[w.length - 1]}`, tz: true }]
+    return [...parts, { text: ` ${w[0]}`, tz: true }, { text: `–${hhmm(r.end)}${endPlusOne(r)}` }, { text: ` ${w[w.length - 1]}`, tz: true }]
   }
   // A range on that night whose start or end is in the repeated hour: each clock with its own occurrence, the end as
   // the feed ends it (rmpRowEndUtc): "0150 +1 CDT–0110 CST", "0130 +1 CDT–0215 CST" (Panel FT3 R9, Opus R9-1).
   if (fallBack && r.end && r.zone) {
     const ends = rmpRangeTags(r, date)
-    if (ends) return [...parts, { text: ` ${ends[0]}`, tz: true }, { text: `–${hhmm(r.end)}` }, { text: ` ${ends[1]}`, tz: true }]
+    if (ends) return [...parts, { text: ` ${ends[0]}`, tz: true }, { text: `–${hhmm(r.end)}${endPlusOne(r)}` }, { text: ` ${ends[1]}`, tz: true }]
   }
-  if (r.end) parts.push({ text: `–${hhmm(r.end)}` })
+  if (r.end) parts.push({ text: `–${hhmm(r.end)}${endPlusOne(r)}` })
   const tag = fallBack ? (w[0] || resolvedTag(r, date)) : ''
   if (tag) parts.push({ text: ` ${tag}`, tz: true })
   else if (r.zone && (!eventZone || zoneShort(r.zone, date) !== zoneShort(eventZone, date))) parts.push({ text: ` ${zoneShort(r.zone, date)}`, tz: true })

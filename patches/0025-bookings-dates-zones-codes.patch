@@ -86,13 +86,13 @@ index 10239e1..3be6474 100644
  
      it('RESV-SVC-004: auto-creates the accommodation for a hotel with create_accommodation', async () => {
 diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
-index 87e0811..23292c3 100644
+index 87e0811..a88925d 100644
 --- a/client/src/components/Planner/ReservationModal.tsx
 +++ b/client/src/components/Planner/ReservationModal.tsx
 @@ -1,4 +1,6 @@
  import { useEffect, useRef, useMemo, useId } from 'react'
 +import { rmpCrewMembers } from '../../rmp/notePeople' // RMP
-+import { rmpBookingZoneHint } from '../../rmp/bookingClock' // RMP
++import { rmpBookingZoneHint, rmpOwnPlaceZone } from '../../rmp/bookingClock' // RMP
  import { useParams } from 'react-router'
  import { useTripStore } from '../../store/tripStore'
  import { useTripAddonEnabled } from '../../store/tripAddonsStore'
@@ -118,7 +118,7 @@ index 87e0811..23292c3 100644
            <EditorField label={t('reservations.locationAddress')}>
              <AddressInput value={form.location} onChange={v => set('location', v)}
                placeholder={t('reservations.locationPlaceholder')} className={INPUT} />
-+            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type)}</div>}
++            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type, rmpOwnPlaceZone({ place_id: form.place_id ? Number(form.place_id) : null }))}</div>}
            </EditorField>
          </div>
        )}
@@ -132,7 +132,7 @@ index 87e0811..23292c3 100644
        </div>
  
 diff --git a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
-index 93576f0..910a713 100644
+index 93576f0..33b86fe 100644
 --- a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 @@ -10,6 +10,8 @@ import CustomTimePicker from '../../../../components/shared/CustomTimePicker'
@@ -140,7 +140,7 @@ index 93576f0..910a713 100644
  import MBookingFilesCosts from './MBookingFilesCosts'
  import { expenseRequestAfterSave, travelerIdsOf, filesNeedConnection } from '../../../../components/Planner/bookingFormModel'
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
-+import { rmpBookingZoneHint } from '../../../../rmp/bookingClock' // RMP
++import { rmpBookingZoneHint, rmpOwnPlaceZone } from '../../../../rmp/bookingClock' // RMP
  import { useBookingFollowUp } from '../../../../components/Planner/useBookingFollowUp'
  import { useBookingExpenseIntent } from '../../../../components/Planner/useBookingExpenseIntent'
  import {
@@ -175,7 +175,7 @@ index 93576f0..910a713 100644
                placeholder={t('reservations.locationPlaceholder')}
                className={FIELD_CLS}
              />
-+            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type)}</div>}
++            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type, rmpOwnPlaceZone({ place_id: form.place_id ? Number(form.place_id) : null }))}</div>}
            </>
          )}
  
@@ -429,7 +429,7 @@ index cc66b64..f23750e 100644
                )}
                {status && (
 diff --git a/client/src/components/shared/Toast.tsx b/client/src/components/shared/Toast.tsx
-index 0fede71..1ed3661 100644
+index 0fede71..3e308fd 100644
 --- a/client/src/components/shared/Toast.tsx
 +++ b/client/src/components/shared/Toast.tsx
 @@ -4,7 +4,7 @@ import { useToastQueue, type ToastType } from './useToastQueue'
@@ -441,21 +441,31 @@ index 0fede71..1ed3661 100644
    }
  }
  
-@@ -80,6 +80,13 @@ export function ToastContainer() {
+@@ -50,6 +50,9 @@ export function ToastContainer() {
+         .dark .nomad-toast span { color: rgba(255, 255, 255, 0.9) !important; }
+         .nomad-toast-close { color: rgba(0, 0, 0, 0.4); }
+         .dark .nomad-toast-close { color: rgba(255, 255, 255, 0.4); }
++        /* RMP: the action button ("Undo") in each theme's own colours (P6 R3, Neon 3) */
++        .nomad-toast-action { background: rgba(0, 0, 0, 0.08); color: rgba(0, 0, 0, 0.85); }
++        .dark .nomad-toast-action { background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.95); }
+       `}</style>
+       <div style={{
+         position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
+@@ -80,6 +83,13 @@ export function ToastContainer() {
              }}>
                {toast.message}
              </span>
 +            {/* RMP: an action on the toast ("Undo"), pressed once; it closes the toast (P6 R2, Sol 6). */}
 +            {toast.action && (
 +              <button type="button" onClick={() => { toast.action!.onClick(); removeToast(toast.id) }} className="nomad-toast-action"
-+                style={{ background: 'rgba(255,255,255,0.14)', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.95)', borderRadius: 8, padding: '4px 10px', fontWeight: 600, fontSize: 'calc(12px * var(--fs-scale-body, 1))', fontFamily: 'var(--font-system)', flexShrink: 0 }}>
++                style={{ border: 'none', cursor: 'pointer', borderRadius: 8, padding: '4px 10px', fontWeight: 600, fontSize: 'calc(12px * var(--fs-scale-body, 1))', fontFamily: 'var(--font-system)', flexShrink: 0 }}>
 +                {toast.action.label}
 +              </button>
 +            )}
              <button type="button"
                onClick={() => removeToast(toast.id)}
                className="nomad-toast-close"
-@@ -105,13 +112,13 @@ export function ToastContainer() {
+@@ -105,13 +115,13 @@ export function ToastContainer() {
  // dependencies, and a fresh object per render re-ran those effects on every keystroke.
  export const useToast = () =>
    useMemo(() => {
@@ -497,3 +507,18 @@ index 410f6fc..83194cd 100644
        toastHaptic(type);
  
        if (duration > 0) {
+diff --git a/client/src/components/Planner/bookings/useBookingActions.tsx b/client/src/components/Planner/bookings/useBookingActions.tsx
+index 84d20a0..e72ff7d 100644
+--- a/client/src/components/Planner/bookings/useBookingActions.tsx
++++ b/client/src/components/Planner/bookings/useBookingActions.tsx
+@@ -25,8 +25,9 @@ export function useBookingActions(tripId: number, onDelete: (id: number) => unkn
+   const toggleStatus = (r: Reservation) => {
+     // RMP: a one-tap change says what it did; a confirmed booking flipped to pending went unnoticed (field test 2, F3).
+     const next = r.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')
++    // RMP: with an Undo that puts it back, as on the phone (P6 R3, Sol 6).
+     toggleReservationStatus(tripId, r.id)
+-      .then(() => toast.success(`${r.title || 'Booking'}: ${next}. Tap the dot again to undo.`))
++      .then(() => toast.success(`${r.title || 'Booking'}: ${next}.`, 6000, { label: 'Undo', onClick: () => { void toggleReservationStatus(tripId, r.id) } }))
+       .catch(() => toast.error(t('reservations.toast.updateError')))
+   }
+ 

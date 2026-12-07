@@ -2,7 +2,7 @@
 // phone (planTimelineModel through rmpGroupLegPairs) as on the desktop, adjacent on the list or not.
 import { describe, expect, it } from 'vitest'
 import { buildPlanRows } from '../mobile/screens/trip/plan/planTimelineModel'
-import { rmpGroupLegPairs, rmpLegTo } from './routeGroups'
+import { rmpAddLeg, rmpGroupLegPairs, rmpLegTo } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import type { RouteSegment } from '../types'
 
@@ -50,5 +50,16 @@ describe('legs per group', () => {
     const conns = rows.filter(r => r.kind === 'conn') as { seg: RouteSegment; toAssignmentId?: number }[]
     expect(conns.map(c => [c.toAssignmentId, c.seg.durationText, c.seg.noteText])).toEqual([[81, '2 min', '→ McCormick Park'], [82, '46 min', '→ TC3 · SS3']])
     expect(rmpLegTo({ noteText: 'towing' }, 'TC3').noteText).toBe('→ TC3 · towing')
+  })
+
+  it('the desktop keeps one chip per destination under a shared row, in list order, however many groups route the edge (P6 R3, Opus N10)', () => {
+    const SVC: [number, number] = [45.86, -122.82], TC3: [number, number] = [45.9, -123.1], PARK: [number, number] = [45.861, -122.821]
+    const legs: Record<number, { seg: RouteSegment; toId?: number }[]> = {}
+    const order = new Map([[80, 0], [81, 1], [82, 2]])
+    rmpAddLeg(legs, 80, { seg: seg(SVC, TC3, '46 min'), toId: 82 }, order)
+    rmpAddLeg(legs, 80, { seg: seg(SVC, PARK, '2 min'), toId: 81 }, order)
+    rmpAddLeg(legs, 80, { seg: seg(SVC, TC3, '46 min'), toId: 82 }, order) // a third group routed the same edge
+    rmpAddLeg(legs, 80, { seg: seg(SVC, TC3, '46 min') }) // and a placeholder with no id for the same destination
+    expect(legs[80].map(l => [l.toId, l.seg.durationText])).toEqual([[81, '2 min'], [82, '46 min']])
   })
 })

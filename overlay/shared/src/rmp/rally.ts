@@ -46,7 +46,8 @@ export function rallyClock(time: string | null | undefined): number | null {
  */
 // An abbreviation counts only in brackets or right after a clock ("(CT)", "08:30 CT"): bare "MT tires",
 // BC's "PST" sales tax or "ET Motorsport" are not zones. The names ("Central time") count anywhere.
-const abbr = (codes: string) => new RegExp(`\\((?:${codes})\\)|\\d{1,2}:\\d{2}\\s*(?:${codes})\\b`)
+// In brackets alone or last after a comma ("(ET)", "(ABE, ET)"; P7, Sol 1d), or right after a clock.
+const abbr = (codes: string) => new RegExp(`\\((?:[^()]*,\\s*)?(?:${codes})\\)|\\d{1,2}:\\d{2}\\s*(?:${codes})\\b`)
 // A zone name counts in brackets, alone or last after a comma ("(Central)", "(MSP, Central)"; field test 5, B2), never as
 // a bare word ("Central Park").
 const ZONE_TAGS: [RegExp, RegExp, string][] = [
@@ -317,21 +318,47 @@ export function rmpOccurrenceTag(date: string, hhmm: string, zone: string | null
   try { return new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'short' }).formatToParts(new Date(at)).find(x => x.type === 'timeZoneName')?.value || '' } catch { return '' }
 }
 
-// ---- A booking's two ends (P5 R2–R5, P6 R1–R2: Sol, Astra, Opus, Neon) ----
+// ---- A booking's two ends (P5 R2–R5, P6 R1–R3, P7: Sol, Astra, Opus, Neon) ----
 // ONE reading of a booking's text, shared by rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesKnown,
-// rmpBookingEndUnknown and rmpBookingEndWritten, so no two of them can drift:
+// rmpBookingEndUnknown and rmpBookingEndWritten, so no two of them can drift. Each end of a flight resolves its zone
+// ONLY from its own evidence (P7, Astra 1, Sol 1):
 // - Ends are split at an explicit arrow ("→", "->") first; a flight-like booking also splits at the word "to", in any
-//   case ("MQT to MSP", "MQT TO MSP"), when it has no arrow (P6 R2, Astra 1: "flight to Minneapolis · MQT → MSP (CT)" must
-//   split at the arrow, so MQT is the departure). Airport codes stay uppercase. "Tow to main time control" is no split.
-// - Each end's zone basis is a zone written for it, else a known airport named for it. A flight whose arrival has no basis
-//   has an unknown arrival whatever the separator, or none ("DL 3911 MSP 13:10 (CT), arrival ABE 15:30": no timed end,
-//   "?" everywhere, `check` warns; P6 R2, Sol 2); without a separator two zones, two known airports, or a zone and an
-//   airport in different zones are the two ends in text order; a zone and an airport of the same zone describe one end.
+//   case, when it has no arrow. Airport codes stay uppercase. "Tow to main time control" is no split.
+// - A field that does not split lends its evidence to the end whose airport it names ("Lehigh Valley International
+//   Airport (ABE, ET)" in Location is the arrival's when the title's arrival side says ABE).
+// - Without a separator an arrival clause ("…, arrives MSP 06:25 (CT)", "lands", "arr.") starts the arrival's text; a
+//   zone written there is the arrival's only. Else the second DISTINCT airport starts the arrival's text; a repeated
+//   origin code ("MSP Terminal 1" in Location) is still the departure. A zone and an airport in the same zone describe
+//   one end; two IANA names in one zone (America/Detroit, America/New_York) are one zone, not two ends.
+// - A flight whose arrival has no basis (no zone written for it, no known airport named for it, and no linked place) has
+//   an unknown arrival: no timed end, "?" everywhere, `check` warns.
 // - A non-flight's one written zone covers both ends ("Depot (Pacific)"; its lone zone survives a title arrow).
-// - The booking's own linked place is a basis too; rmpBookingZonesAt passes it (rmpBookingEndUnknown's `hasPlace`).
 interface RmpBookingEnds { flight: boolean; sides: [string | null, string | null] | null; start: string | null; end: string | null; endBasis: boolean }
 const ARROW_SPLIT = /^(.*?)(?:→|->)(.*)$/s
 const WORD_SPLIT = /^(.*?)\b[Tt][Oo]\b(.*)$/s
+const ARRIVAL_CLAUSE = /\b(arr(?:ives?|ival|iving|\.)?|lands?|landing)\b/i
+
+/** Whether two zones keep the same clock all year (America/Detroit and America/New_York are both Eastern). */
+export function rmpSameZone(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false
+  if (a === b) return true
+  return rmpZoneOffsetMin(a, '2026-01-15') === rmpZoneOffsetMin(b, '2026-01-15') && rmpZoneOffsetMin(a, '2026-07-15') === rmpZoneOffsetMin(b, '2026-07-15')
+}
+
+/** The evidence a text gives for an end: the first zone written in it, else the first known airport named in it. */
+function endEvidence(text: string): string | null {
+  return zonesAt(text)[0]?.[1] ?? airportsAt(text)[0]?.[1] ?? null
+}
+
+/** The bracket group a position sits in ("(ABE, ET)"), else the clause up to the next comma or separator. */
+function clauseAround(text: string, pos: number): [number, number] {
+  const open = text.lastIndexOf('(', pos), close = text.indexOf(')', pos)
+  if (open >= 0 && close > pos && !text.slice(open, pos).includes(')')) return [open, close + 1]
+  const start = Math.max(text.lastIndexOf(',', pos), text.lastIndexOf('·', pos), text.lastIndexOf(';', pos), -1) + 1
+  const ends = [text.indexOf(',', pos), text.indexOf('·', pos), text.indexOf(';', pos)].filter(i => i > pos)
+  return [start, ends.length ? Math.min(...ends) : text.length]
+}
+
 function bookingEnds(title: string | null | undefined, location: string | null | undefined, type?: string | null): RmpBookingEnds {
   const flight = rmpIsFlightLike({ type: type ?? 'other', title, location })
   const split = (s: string | null | undefined): [string, string] | null => {
@@ -339,38 +366,71 @@ function bookingEnds(title: string | null | undefined, location: string | null |
     const m = ARROW_SPLIT.exec(str) ?? (flight ? WORD_SPLIT.exec(str) : null)
     return m ? [m[1], m[2]] : null
   }
-  const tt = split(title), ll = split(location)
-  if (tt || ll) {
-    const side = (i: 0 | 1): string | null => {
-      for (const s of [tt?.[i], ll?.[i]]) { if (s) { const z = zonesFromText(s)[0]; if (z) return z } }
-      for (const s of [tt?.[i], ll?.[i]]) { if (s) { const z = rmpAirportZones(s)[0]; if (z) return z } }
-      return null
+  const fields = [String(title ?? ''), String(location ?? '')]
+  const separated = fields.map(split)
+  // Without a separator, an arrival clause ("…, arrives MSP 06:25 (CT)") splits ITS field the same way: what follows it is
+  // the arrival's text (P7, Astra 1a). The other field then lends its evidence by the airport it names, as below.
+  const clauses = fields.map(f => { const m = ARRIVAL_CLAUSE.exec(f); return m ? [f.slice(0, m.index), f.slice(m.index)] as [string, string] : null })
+  const splits = separated.some(Boolean) ? separated : flight && clauses.some(Boolean) ? clauses : separated
+  if (splits.some(Boolean)) {
+    const sideText = (i: 0 | 1) => splits.map(x => x?.[i] ?? '').join(' ')
+    let a = endEvidence(sideText(0)), b = endEvidence(sideText(1))
+    if (flight) {
+      // A field without a separator lends its evidence to the end whose code it names: "Lehigh Valley International Airport
+      // (ABE, ET)" in Location is the arrival's zone when the title's arrival side says ABE; "MSP Terminal 1" repeats the
+      // departure's airport and gives the arrival nothing (P7, Sol 1c–d).
+      fields.forEach((f, k) => {
+        if (splits[k]) return
+        for (const m of f.matchAll(/\b([A-Z]{3})\b/g)) {
+          const side = ([0, 1] as const).find(i => new RegExp(`\\b${m[1]}\\b`).test(sideText(i)))
+          if (side == null) continue
+          const [c0, c1] = clauseAround(f, m.index ?? 0)
+          const tag = zonesAt(f.slice(c0, c1))[0]?.[1] ?? null
+          const z = tag ?? AIRPORT_ZONE[m[1]] ?? null
+          if (!z) continue
+          if (side === 0) a = tag ?? a ?? z
+          else b = tag ?? b ?? z
+        }
+      })
+      return { flight, sides: separated.some(Boolean) ? [a, b] : null, start: a, end: b, endBasis: b != null }
     }
-    let a = side(0), b = side(1)
-    if (a == null && b == null && !flight) {
+    if (a == null && b == null) {
       // A lone zone written in the field without an arrow covers both ends of a local booking (P5 R5, Astra 2).
-      const lone = zonesFromText(`${tt ? '' : title ?? ''} ${ll ? '' : location ?? ''}`)
+      const lone = zonesFromText(fields.filter((_, k) => !splits[k]).join(' '))
       if (lone.length) { a = lone[0]; b = lone[lone.length - 1] }
     }
-    if (flight) return { flight, sides: [a, b], start: a, end: b, endBasis: b != null }
     // Anything else takes the other end's zone, as the form says.
     return { flight, sides: [a, b], start: a ?? b, end: b ?? a, endBasis: a != null || b != null }
   }
-  const text = `${title ?? ''} ${location ?? ''}`
-  const t = zonesFromText(title ?? ''), l = zonesFromText(location ?? '')
-  // A complete pair wins (two in the title, else two in the location), then a single zone (Panel FT3 R10, Sol).
-  const written = t.length > 1 ? t : l.length > 1 ? l : t.length ? t : l
-  const airports = airportsAt(text)
-  if (written.length > 1) return { flight, sides: null, start: written[0], end: written[written.length - 1], endBasis: true }
-  if (airports.length > 1) return { flight, sides: null, start: written[0] ?? airports[0][1], end: airports[airports.length - 1][1], endBasis: true }
-  const z = written[0] ?? airports[0]?.[1] ?? null
-  if (!flight) return { flight, sides: null, start: z, end: z, endBasis: z != null }
-  if (written.length === 1 && airports.length === 1 && written[0] !== airports[0][1]) {
-    // A zone and an airport in different zones, no separator: the two ends in the order they are written.
-    const zonePos = zonesAt(text)[0][0], airportPos = airports[0][0]
-    return zonePos < airportPos ? { flight, sides: null, start: written[0], end: airports[0][1], endBasis: true } : { flight, sides: null, start: airports[0][1], end: written[0], endBasis: true }
+  const text = fields.join(' ')
+  if (!flight) {
+    const t = zonesFromText(fields[0]), l = zonesFromText(fields[1])
+    // A complete pair wins (two in the title, else two in the location), then a single zone (Panel FT3 R10, Sol).
+    const written = t.length > 1 ? t : l.length > 1 ? l : t.length ? t : l
+    const airports = airportsAt(text)
+    if (written.length > 1) return { flight, sides: null, start: written[0], end: written[written.length - 1], endBasis: true }
+    if (airports.length > 1) return { flight, sides: null, start: written[0] ?? airports[0][1], end: airports[airports.length - 1][1], endBasis: true }
+    const z = written[0] ?? airports[0]?.[1] ?? null
+    return { flight, sides: null, start: z, end: z, endBasis: z != null }
   }
-  return { flight, sides: null, start: z, end: null, endBasis: false }
+  // A flight with no separator and no arrival clause: the second DISTINCT airport starts the arrival's text; a repeated
+  // origin code is still the departure (P7, Sol 1c).
+  const codes = [...text.matchAll(/\b([A-Z]{3})\b/g)].filter(m => rmpAirportKnown(m[1]))
+  const distinct = codes.filter((m, i) => codes.findIndex(x => x[1] === m[1]) === i)
+  if (distinct.length > 1) {
+    const cut = distinct[1].index ?? 0
+    const a = endEvidence(text.slice(0, cut)), b = endEvidence(text.slice(cut))
+    if (a != null || b != null) return { flight, sides: null, start: a, end: b, endBasis: b != null }
+  }
+  // No clause and one airport at most: two zones written are the two ends; a zone and an airport in different zones
+  // are the two ends in text order; the same zone twice (a code and its tag, two names of one zone) is one end.
+  const zones = zonesAt(text).filter((z, i, all) => i === 0 || !rmpSameZone(all[0][1], z[1]) || !all.slice(0, i).some(x => rmpSameZone(x[1], z[1])))
+  const airport = distinct[0] ? [distinct[0].index ?? 0, AIRPORT_ZONE[distinct[0][1]]] as [number, string] : null
+  const tokens = [...zones, ...(airport ? [airport] : [])].sort((x, y) => x[0] - y[0])
+  const ends: string[] = []
+  for (const [, z] of tokens) if (!ends.some(e => rmpSameZone(e, z))) ends.push(z)
+  if (ends.length >= 2) return { flight, sides: null, start: ends[0], end: ends[1], endBasis: true }
+  return { flight, sides: null, start: ends[0] ?? null, end: null, endBasis: false }
 }
 
 /** The zones a booking writes, start first ("MQT → MSP (CT)": Detroit, Chicago; "Depot (Pacific)": Los_Angeles once). A
@@ -455,14 +515,16 @@ export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entri
  *  start zone at its start, its arrival in its end zone at its end, when the booking names them (written or airport).
  *  "Lunch at MSP between flights" is then read where the flyers landed, not where they last had a venue (P5 R2, Opus
  *  N2). `startMin`/`endMin` are rally minutes on the plan day (null when the end is on another day). */
-export function rmpBookingAnchors(b: { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[] }): RmpZoneRow[] {
+export function rmpBookingAnchors(b: { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[]; fromZone?: string | null; toZone?: string | null }): RmpZoneRow[] {
   // An end the booking doesn't name (an unknown airport) anchors nobody: its zone would only be a guess (P5 R3, Sol).
-  // The ends as every surface shows them (rmpBookingZonesKnown), so an anchor never says what the booking's own row doesn't.
-  const [zs, ze] = rmpBookingZonesKnown(b.title, b.location, b.type)
+  // The ends as every surface shows them (rmpBookingZonesKnown, a typed booking's own endpoint zones first), so an anchor
+  // never says what the booking's own row doesn't.
+  const known = rmpBookingZonesKnown(b.title, b.location, b.type)
+  const zs = b.fromZone ?? known[0], ze = b.toZone ?? known[1]
   const out: RmpZoneRow[] = []
   const id = b.id ?? null
   if (b.startMin != null && zs) out.push({ minutes: b.startMin, text: '', placeZone: zs, hasPlace: true, who: b.who, booking: id })
-  if (b.endMin != null && ze && !rmpBookingEndUnknown(b.title, b.location, b.type)) out.push({ minutes: b.endMin, text: '', placeZone: ze, hasPlace: true, who: b.who, booking: id })
+  if (b.endMin != null && ze && (b.toZone || !rmpBookingEndUnknown(b.title, b.location, b.type))) out.push({ minutes: b.endMin, text: '', placeZone: ze, hasPlace: true, who: b.who, booking: id })
   return out
 }
 
@@ -477,17 +539,31 @@ export function rmpOnDay(iso: unknown, dayDate: string | null | undefined): numb
 }
 
 /** A booking as the surfaces hold it: id, text, type, its two clocks and who it is for. */
-export interface RmpDayBooking { id: number; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null }
+export interface RmpDayBooking { id: number; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; /** a typed Flight/Rental's own endpoint zones (rmpStructuredZones), which win over its text */ fromZone?: string | null; toZone?: string | null }
+
+/** RMP (P7, Flight and Rental types): the zones a typed transport booking carries in its own fields: each endpoint's zone
+ *  (its airport's, or its coordinates' through `zoneOf`), else the metadata's departure/arrival zone. [from, to]; null where
+ *  it has none. Structured fields win over anything written in the title or location. */
+export function rmpStructuredZones(r: { endpoints?: { role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; sequence?: number | null }[] | null; metadata?: unknown } | null | undefined, zoneOf: (lat: number, lng: number) => string | null): [string | null, string | null] {
+  if (!r) return [null, null]
+  const eps = [...(r.endpoints ?? [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  const zoneOfEp = (e: typeof eps[number] | undefined): string | null => e ? (e.timezone || (e.lat != null && e.lng != null ? zoneOf(Number(e.lat), Number(e.lng)) : null)) : null
+  const from = eps.find(e => e.role === 'from') ?? (eps.length > 1 ? eps[0] : undefined), to = eps.find(e => e.role === 'to') ?? (eps.length > 1 ? eps[eps.length - 1] : undefined)
+  let meta: Record<string, unknown> = {}
+  try { meta = typeof r.metadata === 'string' ? JSON.parse(r.metadata) : (r.metadata as Record<string, unknown>) ?? {} } catch { meta = {} }
+  const metaZone = (k: string) => (typeof meta[k] === 'string' && meta[k] ? String(meta[k]) : null)
+  return [zoneOfEp(from) ?? metaZone('departure_timezone'), zoneOfEp(to) ?? metaZone('arrival_timezone')]
+}
 
 /** RMP: a plan day's bookings' known ends as places their travelers are at (rmpBookingAnchors), by the bookings' own dates.
  *  `whoOf` gives a booking's traveler ids. The feed, the share page and the printout all anchor a day with this. */
 export function rmpDayAnchors(bookings: readonly RmpDayBooking[], dayDate: string | null | undefined, whoOf: (id: number) => number[]): RmpZoneRow[] {
-  return bookings.flatMap(r => rmpBookingAnchors({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: rmpOnDay(r.reservation_time, dayDate), endMin: rmpOnDay(r.reservation_end_time, dayDate), who: whoOf(Number(r.id)) }))
+  return bookings.flatMap(r => rmpBookingAnchors({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: rmpOnDay(r.reservation_time, dayDate), endMin: rmpOnDay(r.reservation_end_time, dayDate), who: whoOf(Number(r.id)), fromZone: r.fromZone, toZone: r.toZone }))
 }
 
 /** What rmpBookingZonesAt needs about one booking on one plan day: its clocks as rally minutes on that day (null for a
  *  clock on another day), its travelers, and its own place's zone when it has one (a booking at a venue). */
-export interface RmpBookingClock { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[]; placeZone?: string | null }
+export interface RmpBookingClock { id?: number | null; title?: string | null; location?: string | null; type?: string | null; startMin: number | null; endMin: number | null; who: number[]; placeZone?: string | null; /** a typed booking's own endpoint zones (rmpStructuredZones): they win over the text */ fromZone?: string | null; toZone?: string | null }
 export interface RmpBookingZones { start: string | null; end: string | null; endUnknown: boolean }
 
 /**
@@ -506,11 +582,12 @@ export interface RmpBookingZones { start: string | null; end: string | null; end
  */
 export function rmpBookingZonesAt(b: RmpBookingClock, dayRows: readonly RmpZoneRow[], date?: string | null): RmpBookingZones {
   const rows = b.id == null ? [...dayRows] : dayRows.filter(r => r.booking == null || Number(r.booking) !== Number(b.id))
+  // A typed Flight or Rental carries each end's zone in its own fields: those win over the text (P7).
   const known = rmpBookingZonesKnown(b.title, b.location, b.type)
-  const endUnknown = rmpBookingEndUnknown(b.title, b.location, b.type, b.placeZone != null)
-  const start = known[0] ?? b.placeZone ?? rmpTravelerZone(b.startMin, b.who, rows, date)
+  const endUnknown = b.toZone ? false : rmpBookingEndUnknown(b.title, b.location, b.type, b.placeZone != null)
+  const start = b.fromZone ?? known[0] ?? b.placeZone ?? rmpTravelerZone(b.startMin, b.who, rows, date)
   const end = endUnknown ? null
-    : rmpBookingEndWritten(b.title, b.location, b.type) ?? known[1] ?? b.placeZone ?? rmpTravelerZone(b.endMin, b.who, rows, date) ?? start
+    : b.toZone ?? rmpBookingEndWritten(b.title, b.location, b.type) ?? known[1] ?? b.placeZone ?? rmpTravelerZone(b.endMin, b.who, rows, date) ?? start
   return { start, end, endUnknown }
 }
 
@@ -605,7 +682,9 @@ export function rmpFlightBreaks<R extends { id: number; minutes: number | null; 
       const a = path[i - 1].r, b = path[i].r
       if (a.minutes == null || b.minutes == null) continue
       const legWho = a.who.length && b.who.length ? a.who.filter(u => b.who.includes(u)) : (a.who.length ? a.who : b.who)
-      if (flights.some(f => f.at >= a.minutes! && f.at <= b.minutes! && (!f.who.length || !legWho.length || f.who.some(u => legWho.includes(u))))) {
+      // A flight with nobody on it breaks only a leg with nobody on it: a booking saved before its people are picked must not
+      // cut another group's tow 1,700 miles away (P6 R3, Fable F1). `check` names such a flight.
+      if (flights.some(f => f.at >= a.minutes! && f.at <= b.minutes! && (f.who.length ? (!legWho.length || f.who.some(u => legWho.includes(u))) : !legWho.length))) {
         if (!out.some(e => e[0] === a.id && e[1] === b.id)) out.push([a.id, b.id])
       }
     }

@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 
@@ -174,7 +174,8 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     // The booking's own linked place's zone: the plan's venue by place_id (the reservations payload carries no coordinates;
     // P6 R2, Fable F1), else coordinates when an API gives them.
     const own = placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : (r.place ?? (r.place_id != null ? placeById.get(Number(r.place_id)) : undefined)))
-    const zz = rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: whoIds, placeZone: own,
+    const [fromZone, toZone] = rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln })) // a typed Flight/Rental's own ends (P7)
+    const zz = rmpBookingZonesAt({ id: r.id, title: r.title, location: r.location, type: r.type, who: whoIds, placeZone: own, fromZone, toZone,
       startMin: startHere ? rmpOnDay(st, day.date) : null, endMin: endHere || (startHere && oneDay) ? rmpOnDay(en, day.date) : null }, dayRows, day.date)
     const base = {
       where: String(r.location || r.place_name || ''), who: names(r.travelers), whoIds,
@@ -216,9 +217,10 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // The day's venue rows and the bookings' known ends as places their travelers are at (shared rmpDayAnchors, by the
   // bookings' own dates), the inputs the feed and the share page give the same rule (P5 R2, Opus N2; P5 R5, Opus R5-1).
   const whoOf = new Map<number, number[]>(bookings.map(r => [Number(r.id), travelerIds(r)]))
+  const typedBookings = bookings.map(r => { const [fromZone, toZone] = rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln })); return { ...r, fromZone, toZone } }) as RmpDayBooking[]
   const bookingDayRows: RmpZoneRow[] = [
     ...placeRows.filter(r => r.time != null).map(r => ({ minutes: rallyKey(r.time), text: r.zoneText ?? '', placeZone: r.geoZone ?? null, hasPlace: true, who: r.whoIds })),
-    ...rmpDayAnchors(bookings as RmpDayBooking[], day.date, id => whoOf.get(id) ?? []),
+    ...rmpDayAnchors(typedBookings, day.date, id => whoOf.get(id) ?? []),
   ]
   const rows: Row[] = [
     ...bookingRows(day, bookings, names, bookingDayRows, placeById),
@@ -243,7 +245,7 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // A booking row's zones are already decided above (rmpBookingZonesAt); its text takes no part here (P5 R5, Opus R5-1: the
   // arrival's "(ET)" in the title was read as the departure's zone).
   const zoneRows = rows.map(r => ({ minutes: r.time == null ? null : rallyKey(r.time), text: r.booking ? '' : (r.zoneText ?? r.what), placeZone: r.geoZone ?? null, hasPlace: !!r.where && !r.booking, who: r.whoIds }))
-  const anchors = rmpDayAnchors(bookings as RmpDayBooking[], day.date, id => whoOf.get(id) ?? [])
+  const anchors = rmpDayAnchors(typedBookings, day.date, id => whoOf.get(id) ?? [])
   const zones = rmpRowZones([...zoneRows, ...anchors], day.date).slice(0, zoneRows.length)
   // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
   rmpRowMixedZones(zoneRows, day.date).forEach((m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends

@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingEndUnknown, rmpBookingZonesKnown, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpOneInstantZone, rmpClockConflict, rmpBoundZones, rmpFlightBreaks, rmpIsFlightLike, rmpBookingZonesOnDays, rmpPlanDayOf, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingEndUnknown, rmpBookingZonesKnown, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpOneInstantZone, rmpClockConflict, rmpBoundZones, rmpFlightBreaks, rmpIsFlightLike, rmpBookingZonesOnDays, rmpPlanDayOf, rmpSameZone, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -261,6 +261,23 @@ assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone 
   assert.equal(rmpBookingEndUnknown('DL 2387 08:15 (CT)', '', 'other', true), false)
   assert.deepEqual(rmpBookingZonesAt({ id: 1, type: 'other', title: 'DL 2387 08:15 (CT)', location: '', who: [], startMin: 8 * 60 + 15, endMin: 10 * 60, placeZone: 'America/Los_Angeles' }, [], '2026-11-06'), { start: CT, end: 'America/Los_Angeles', endUnknown: false })
   assert.equal(rmpIsFlightLike({ type: 'other', title: 'FR 3080 to the stage' }), false, 'a Forest Road is not a flight (P6 R2, Fable F2)'); assert.equal(rmpIsFlightLike({ type: 'other', title: 'UA 5 to PDX' }), true)
+}
+
+// P7 (Astra 1, Sol 1): each end of a flight resolves its zone only from its own evidence.
+{
+  const DET = 'America/Detroit'
+  const K = (t: string, l = '') => rmpBookingZonesKnown(t, l, 'other'), U = (t: string, l = '') => rmpBookingEndUnknown(t, l, 'other')
+  assert.deepEqual(K('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)'), [DET, CT], '(a) a lone zone after the arrival clause is the arrival\'s')
+  assert.deepEqual(K('DL 4150 MQT 06:00 lands MSP 06:25 (CT)'), [DET, CT]); assert.deepEqual(K('DL 4150 MQT 06:00, arr. MSP 06:25 (CT)'), [DET, CT])
+  assert.deepEqual(K('DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25'), [ET, null], '(b) Detroit and New York are one zone: the arrival has no basis'); assert.equal(U('DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25'), true)
+  assert.deepEqual(K('DL 4150 MQT 06:00 America/New_York'), [DET, null], '(b) two IANA names of one zone are one end')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'MSP Terminal 1'), [CT, null], '(c) a repeated origin in the location gives the arrival nothing'); assert.equal(U('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'MSP Terminal 1'), true)
+  assert.deepEqual(K('DL 1712 PDX 05:55 (PT) → MSP 11:25 (CT)', 'MSP Terminal 1'), ['America/Los_Angeles', CT], '(c) the arrival code repeated in the location stays the arrival')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Lehigh Valley International Airport (ABE, ET)'), [CT, ET], '(d) an arrival zone written in the location is honoured when the title splits')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'Lehigh Valley International Airport (ABE, ET)'), [CT, ET], '(d) with an arrival clause too')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Minneapolis–St Paul (MSP, Central)'), [CT, null], 'a location naming the departure airport lends the departure only')
+  assert.deepEqual(rmpBookingZonesAt({ id: 1, type: 'other', title: 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', location: '', who: [], startMin: 13 * 60 + 10, endMin: 15 * 60 + 30, placeZone: DET }, [], '2026-11-09'), { start: CT, end: DET, endUnknown: false }, '(e) a linked venue is the arrival\'s basis')
+  assert.ok(rmpSameZone('America/Detroit', 'America/New_York') && rmpSameZone('America/Toronto', 'America/New_York') && !rmpSameZone('America/Chicago', 'America/New_York') && !rmpSameZone('America/Phoenix', 'America/Denver'))
 }
 
 // P6 R2 (Sol 1): each clock of a cross-day booking on its own day (rmpBookingZonesOnDays, the feed's and the cards' rule).

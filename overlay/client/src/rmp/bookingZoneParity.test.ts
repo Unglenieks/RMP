@@ -6,7 +6,7 @@
 // (rmpBookingCardTags reading the plan from the store). They must give the same zone for every clock, a Boise-linked
 // booking included, and the hint must say what they do.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRowZones, type RmpZoneRow } from '@trek/shared'
+import { rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRowZones, rmpStructuredZones, type RmpZoneRow } from '@trek/shared'
 import { rmpBookingFeedZones } from '../../../server/src/rmp/feed'
 import { rmpShareEnrich, type RmpShareData } from '../../../server/src/rmp/share'
 import { useTripStore } from '../store/tripStore'
@@ -67,7 +67,22 @@ const bookings = [
   { id: 13, type: 'other', day_id: 609, end_day_id: 609, title: 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', location: '', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
   // P6 R2 (Fable F1): a booking at the Boise shop for the two flyers, who are in Marquette that day: the venue's zone.
   { id: 14, type: 'other', day_id: 605, end_day_id: 605, place_id: 152, title: 'Call the Boise shop', location: '', reservation_time: '2026-11-05T15:00', reservation_end_time: '2026-11-05T15:30', travelers: who(FLY) },
+  // P7 (Astra 1a): a lone zone after the arrival clause belongs to the arrival only.
+  { id: 16, type: 'other', day_id: 606, end_day_id: 606, title: 'DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) },
+  // P7 (Astra 1b): MQT (America/Detroit) and "(ET)" (America/New_York) are one zone, not two ends: the arrival is unknown.
+  { id: 17, type: 'other', day_id: 606, end_day_id: 606, title: 'DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) },
+  // P7 (Sol 1c): a repeated origin airport in the location gives the arrival nothing.
+  { id: 18, type: 'other', day_id: 609, end_day_id: 609, title: 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', location: 'MSP Terminal 1', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
+  // P7 (Sol 1d): an explicit arrival zone in the location is honoured when the title splits.
+  { id: 19, type: 'other', day_id: 609, end_day_id: 609, title: 'DL 3911 MSP 13:10 (CT) → ABE 15:30', location: 'Lehigh Valley International Airport (ABE, ET)', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
+  // P7 (Sol 2, Neon 2): an arrival with no text basis but a linked venue (the Marquette shop): the venue's zone everywhere.
+  { id: 20, type: 'other', day_id: 609, end_day_id: 609, place_id: 151, title: 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', location: '', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) },
+  // P7 (Flight type): the structured ends win over a title that says nothing: MQT's zone from its endpoint, MSP's from its coordinates.
+  { id: 21, type: 'flight', day_id: 606, end_day_id: 606, title: 'DL 4150', location: 'MSP Terminal 1', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY), endpoints: [{ role: 'from', code: 'MQT', timezone: DET, sequence: 0 }, { role: 'to', code: 'MSP', lat: 44.88, lng: -93.22, timezone: null, sequence: 1 }] },
+  // P7 (Rental type): pickup at PDX (coordinates), return at a Central-zone branch (its zone): each end its own zone; the text has none.
+  { id: 22, type: 'car', day_id: 606, end_day_id: 606, title: 'Hertz · conf. H123', location: '', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-06T18:00', travelers: who(FLY), endpoints: [{ role: 'from', lat: 45.59, lng: -122.6, timezone: null, sequence: 0 }, { role: 'to', timezone: CT, sequence: 1 }] },
 ]
+const typedZones = (b: object) => rmpStructuredZones(b as Parameters<typeof rmpStructuredZones>[0], (la, ln) => placeZone({ lat: la, lng: ln }))
 // P6 R2 (Sol 1): a cross-day booking: Friday 10:30 at PDX, returned Monday 13:00 after the flyers' MSP landing: PT → CT.
 const crossDay = { id: 15, type: 'other', day_id: 606, end_day_id: 609, title: 'Equipment handoff', location: '', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-09T13:00', travelers: who(FLY) }
 const travelers = new Map(bookings.map(b => [b.id, b.travelers.map(t => t.user_id)]))
@@ -80,12 +95,15 @@ const expected: Record<number, [string | null, string | null]> = {
   7: [CT, ET],
   10: [CT, null],
   11: [DET, CT], 12: [DET, CT], 13: [CT, null], 14: [MT, MT],
+  16: [DET, CT], 17: [ET, null], 18: [CT, null], 19: [CT, ET], 20: [CT, DET],
+  21: [DET, CT], 22: [PT, CT],
 }
 
 // ---- the share adapter, with the data its loader gives it (rmpShareLoad), on copies of the payload objects
 const shareData: RmpShareData = {
   who: new Map(days.flatMap(d => d.assignments.map(a => [a.id, a.participants.map(p => p.user_id)] as [number, number[]]))),
-  bookings: [...bookings, crossDay].map(b => ({ id: b.id, title: b.title, location: b.location, type: b.type, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, place_id: (b as { place_id?: number }).place_id ?? null })),
+  // The loader's rows, a typed booking's endpoint zones included (rmpShareLoad reads reservation_endpoints the same way).
+  bookings: [...bookings, crossDay].map(b => ({ id: b.id, title: b.title, location: b.location, type: b.type, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, place_id: (b as { place_id?: number }).place_id ?? null, fromZone: typedZones(b)[0], toZone: typedZones(b)[1] })),
   travelers: new Map([...travelers, [crossDay.id, FLY]]),
   placeZone: new Map(places.map(p => [p.id, placeZone(p)])),
 }
@@ -99,6 +117,7 @@ function runShare() {
 
 const feedCtx = {
   days, bookings: [...bookings, crossDay], bookingIds: new Map([...travelers, [crossDay.id, FLY]]), ownPlace: null as string | null,
+  zoneOf: (la: number, ln: number) => placeZone({ lat: la, lng: ln }), // the calendar service passes tz-lookup the same way
   stopRowsOfDay: (dayId: number) => (days.find(d => d.id === dayId)?.assignments ?? []).map(a => ({ minutes: Number(a.place.place_time.slice(0, 2)) * 60 + Number(a.place.place_time.slice(3)), text: '', placeZone: placeZone(a.place), hasPlace: true, who: a.participants.map(p => p.user_id) })),
 }
 const short = (z: string | null, date: string) => (z ? new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date(`${date}T12:00:00Z`)).find(x => x.type === 'timeZoneName')!.value.replace(/^([A-Z])[SD]T$/, '$1T') : '?')
@@ -150,6 +169,23 @@ describe('one booking-zone rule through the real adapters', () => {
     expect(rmpRowZones([...rows, ...rmpDayAnchors(bookings, '2026-11-06', whoOf)], '2026-11-06').slice(0, 2)).toEqual([DET, MT])
   })
 
+  it('signed out, the card shows the server\'s resolved arrival for a linked flight, never "?" (P6 R3, Sol 2, Neon 2)', () => {
+    const b = bookings.find(x => x.id === 20)!
+    const sr = shared.reservations.find(r => r.id === 20) as { rmp_zone_start?: string | null; rmp_zone_end?: string | null }
+    expect([sr.rmp_zone_start, sr.rmp_zone_end]).toEqual([CT, DET])
+    useTripStore.setState({ days: [], assignments: {}, reservations: [], places: [] } as never)
+    expect(rmpBookingCardTags({ ...b, rmp_zone_start: sr.rmp_zone_start, rmp_zone_end: sr.rmp_zone_end })).toEqual(['CT', 'ET'])
+    // The share page's day tags take the server's end too.
+    const m = getMergedItems({ dayAssignments: [], dayNotes: [], dayTransports: [{ ...b, rmp_zone_start: sr.rmp_zone_start, rmp_zone_end: sr.rmp_zone_end }], dayId: 609 })
+    useTripStore.setState({ days: days.map(d => ({ id: d.id, date: d.date })) } as never)
+    const m2 = getMergedItems({ dayAssignments: [], dayNotes: [], dayTransports: [{ ...b, rmp_zone_start: sr.rmp_zone_start, rmp_zone_end: sr.rmp_zone_end }], dayId: 609 })
+    expect(m2.find(i => i.type === 'transport')!.rmpTag).toEqual({ start: 'CT', end: 'ET' })
+    expect(m.length).toBe(1)
+    // The editor hint, given the linked venue's zone, says where the arrival is read.
+    expect(rmpBookingZoneHint(b.title, b.location, b.reservation_time, 'other', DET)).toBe('Calendar: starts in CT, ends at the linked venue (ET).')
+    expect(rmpBookingZoneHint('DL 3911 MSP 13:10 (CT) → ABE 15:30', '', b.reservation_time, 'other', DET)).toBe('Calendar: starts in CT, ends at the linked venue (ET).')
+  })
+
   it('the editor hint says what the surfaces do, by the booking type (Neon 1, Astra 3)', () => {
     expect(rmpBookingZoneHint('DL 9999 MQT (ET) → Mystery', '', '2026-11-06T07:00', 'other')).toMatch(/"\?".*leaves it out/)
     expect(rmpBookingZoneHint('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', '2026-11-09T13:10', 'other')).toMatch(/reads it where its travelers are; the end is ET/)
@@ -176,9 +212,12 @@ describe('one booking-zone rule through the real adapters', () => {
     expect(fri.find(a => a.id === 65)!.rmp_break_from).toBeUndefined()
     const rows = days[1].assignments.map(a => ({ id: a.id, minutes: Number(a.place.place_time.slice(0, 2)) * 60 + Number(a.place.place_time.slice(3)), who: a.participants.map(p => p.user_id) }))
     expect(rmpFlightBreaks(rows, bookings, '2026-11-06', whoOf)).toEqual([[61, 63]])
-    // A tow between three-letter places is no flight (Astra 2); a flight for nobody in particular breaks every path.
+    // A tow between three-letter places is no flight (Astra 2); a flight with nobody on it breaks only a leg with nobody on
+    // it (P6 R3, Fable F1: a booking saved before its people are picked must not cut the tow crew's line).
     expect(rmpFlightBreaks(rows, [{ id: 99, type: 'other', title: 'Tow RRC → MTC', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => [])).toEqual([])
-    expect(rmpFlightBreaks(rows, [{ id: 98, type: 'other', title: 'DL 1 MQT → MSP', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => []).sort()).toEqual([[61, 63], [62, 64]])
+    expect(rmpFlightBreaks(rows, [{ id: 98, type: 'other', title: 'DL 1 MQT → MSP', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => [])).toEqual([])
+    const nobody = [{ id: 81, minutes: 5 * 60, who: [] as number[] }, { id: 82, minutes: 10 * 60, who: [] as number[] }]
+    expect(rmpFlightBreaks(nobody, [{ id: 98, type: 'other', title: 'DL 1 MQT → MSP', reservation_time: '2026-11-06T06:00' }], '2026-11-06', () => [])).toEqual([[81, 82]])
   })
 
   it('a driver meeting the flyers at PDX keeps the road in: the break is the flyers\' leg, through the real share adapter (P6 R2, Astra 2, Sol 3)', () => {
