@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index f04a6b5..12e0679 100644
+index f04a6b5..96a4afc 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
 @@ -1,4 +1,5 @@
@@ -56,15 +56,16 @@ index f04a6b5..12e0679 100644
          : null;
      }
  
-@@ -899,6 +910,11 @@ export class ReservationsService {
+@@ -899,6 +910,12 @@ export class ReservationsService {
      nextEndDayId = await this.resolvedOrNull('days', nextEndDayId);
      const nextPlaceId = await this.resolvedOrNull('places', place_id !== undefined ? (place_id || null) : (current.place_id ?? null));
      const nextAssignmentId = await this.resolvedOrNull('day_assignments', assignment_id !== undefined ? (assignment_id || null) : (current.assignment_id ?? null));
 +    // RMP: a form save of a stand-alone dated booking files it by its own date and clock (rally night included), as create
 +    // does, not by a day the form posted (P7 R2, Fable 2 / Sol 5: a Monday 03:15 return saved under Monday, a 05:15 one
-+    // under Sunday). One linked to a plan row keeps that row's day; a day-only move (no time sent) is left as it was.
-+    if (resolvedType !== 'hotel' && !nextAssignmentId && reservation_time !== undefined && rmpHasDate(nextReservationTime)) nextDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationTime as string));
-+    if (resolvedType !== 'hotel' && !nextAssignmentId && reservation_end_time !== undefined && rmpHasDate(nextReservationEndTime)) nextEndDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationEndTime as string));
++    // under Sunday). One linked to a plan row keeps that row's day; a day-only move (no time sent) is left as it was, and an
++    // explicit null still clears.
++    if (resolvedType !== 'hotel' && !nextAssignmentId && day_id !== null && reservation_time !== undefined && rmpHasDate(nextReservationTime)) nextDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationTime as string));
++    if (resolvedType !== 'hotel' && !nextAssignmentId && end_day_id !== null && reservation_end_time !== undefined && rmpHasDate(nextReservationEndTime)) nextEndDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationEndTime as string));
  
      // RS41. The `PlacesRepository.updatePlace`/PL11 precedent: the four
      // legacy `COALESCE(?, col)` keep-if-null columns (`title`/`status`/

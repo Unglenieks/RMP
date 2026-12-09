@@ -1845,3 +1845,18 @@ index 6805a01..3868edf 100644
      await submit()
      await waitFor(() => expect(second.advanceImportReview).toHaveBeenCalledTimes(1))
      expect(save).toHaveBeenCalledTimes(2)
+diff --git a/server/tests/unit/nest/calendar.service.test.ts b/server/tests/unit/nest/calendar.service.test.ts
+index 4d13e88..fc19c92 100644
+--- a/server/tests/unit/nest/calendar.service.test.ts
++++ b/server/tests/unit/nest/calendar.service.test.ts
+@@ -325,7 +325,9 @@ describe('exportICS', () => {
+     const { ics } = await svc.exportICS(trip.id);
+ 
+     expect(ics).toContain('DTSTART;TZID=Europe/Berlin:20250602T080000');
+-    expect(ics).toContain('DTEND;TZID=Europe/Berlin:20250602T143000');
++    // RMP (P7 R2, Astra 2 / Sol 1): the arrival is read by the shared booking-zone rule, so an arrival endpoint that has a
++    // zone but no clock gives the end its own zone (Wien), not the departure's.
++    expect(ics).toContain('DTEND;TZID=Europe/Vienna:20250602T143000');
+   });
+ 
+   it('TRIP-SVC-024e: a lone timed endpoint without reservation_end_time stays a DTSTART', async () => {
