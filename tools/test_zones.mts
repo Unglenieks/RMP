@@ -307,6 +307,10 @@ assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone 
   assert.deepEqual(rmpBookingZonesKnown('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'Marquette → Minneapolis', 'other'), [DET, CT], 'paired fields: a clause in the title with an arrow in the location keeps both ends')
   assert.equal(rmpLinkedPlaceIsOrigin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', '', 'other', 'Sawyer/MQT'), true, 'the departure airport as a venue is the origin')
   assert.equal(rmpLinkedPlaceIsOrigin('DL 3911 MSP 13:10 (CT) → MQT 15:30', '', 'other', 'RRC shop (MQT)'), false, 'the destination venue is not the origin')
+  // P7 R2 (Sol 3): each field on its own, as tools/rmp.py linked_place_is_origin (test_fill.py has the same three rows).
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'Sawyer International Airport (MQT)', 'other', 'Sawyer International Airport (MQT)'), true, 'the origin repeated in Location')
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 3911 MSP 13:10 (CT) → Unlisted Field 15:30', 'RRC shop, Marquette', 'other', 'RRC shop'), false, 'a genuine linked destination')
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 3911 MSP 13:10 (CT) → MQT 15:30', 'Sawyer (MQT)', 'other', 'Sawyer (MQT)'), false, 'an arrival code in an unsplit Location')
   const at = rmpBookingZonesAt({ title: 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', location: '', type: 'other', startMin: 360, endMin: 385, who: [], placeZone: DET, placeName: 'Sawyer/MQT' }, [], '2026-11-06')
   assert.deepEqual(at, { start: ET, end: null, endUnknown: true }, 'a flight linked to its origin keeps an unknown arrival')
 }

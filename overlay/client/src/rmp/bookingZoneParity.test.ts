@@ -87,6 +87,12 @@ const bookings = [
 bookings.push({ id: 23, type: 'other', day_id: 606, end_day_id: 606, place_id: 158, title: 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) } as typeof bookings[number])
 // P7 R1 (Astra 1): the title's arrival clause with an arrow in the location: each field splits on its own.
 bookings.push({ id: 24, type: 'other', day_id: 606, end_day_id: 606, title: 'DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', location: 'Marquette → Minneapolis', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) } as typeof bookings[number])
+// P7 R2 (Sol 3): the linked origin repeated in Location still gives the unknown arrival nothing; a genuine linked destination
+// (positive control) still gives it the venue's zone; a Flight saved with its zones in metadata only (Astra 2).
+bookings.push({ id: 25, type: 'other', day_id: 606, end_day_id: 606, place_id: 158, title: 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', location: 'Sawyer International Airport (MQT)', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY) } as typeof bookings[number])
+bookings.push({ id: 26, type: 'other', day_id: 609, end_day_id: 609, place_id: 151, title: 'DL 3911 MSP 13:10 (CT) → Unlisted Field 15:30', location: 'RRC shop, Marquette', reservation_time: '2026-11-09T13:10', reservation_end_time: '2026-11-09T15:30', travelers: who(FLY) } as typeof bookings[number])
+bookings.push({ id: 27, type: 'flight', day_id: 606, end_day_id: 606, title: 'Outbound', location: '', reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', travelers: who(FLY), endpoints: [],
+  metadata: JSON.stringify({ departure_airport: 'MQT', departure_timezone: DET, arrival_airport: 'MSP', arrival_timezone: CT }) } as typeof bookings[number])
 const typedZones = (b: object) => rmpStructuredZones(b as Parameters<typeof rmpStructuredZones>[0], (la, ln) => placeZone({ lat: la, lng: ln }))
 // P6 R2 (Sol 1): a cross-day booking: Friday 10:30 at PDX, returned Monday 13:00 after the flyers' MSP landing: PT → CT.
 const crossDay = { id: 15, type: 'other', day_id: 606, end_day_id: 609, title: 'Equipment handoff', location: '', reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-09T13:00', travelers: who(FLY) }
@@ -103,6 +109,7 @@ const expected: Record<number, [string | null, string | null]> = {
   16: [DET, CT], 17: [ET, null], 18: [CT, null], 19: [CT, ET], 20: [CT, DET],
   21: [DET, CT], 22: [PT, CT],
   23: [ET, null], 24: [DET, CT],
+  25: [ET, null], 26: [CT, DET], 27: [DET, CT],
 }
 
 // ---- the share adapter, with the data its loader gives it (rmpShareLoad), on copies of the payload objects

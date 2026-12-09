@@ -558,6 +558,11 @@ class _Put:
     def call(self, m, p, b=None, **_): self.puts.append(b)
 _p = _Put(); rmp.refile_bookings(_p, 1, [bad[5], bad[6]])
 check('refile clears both links', all(x['day_id'] is None and x.get('end_day_id', 'x') is None for x in _p.puts), _p.puts)
+# P7 R2 (Opus 5, Sol 5): check names the end that is filed wrong, with its own date.
+_bw = {'days': [{'id': 1, 'date': '2026-11-06'}, {'id': 3, 'date': '2026-11-08'}, {'id': 4, 'date': '2026-11-09'}],
+       'reservations': [{'id': 12, 'type': 'car', 'title': 'Hertz', 'reservation_time': '2026-11-06T10:30', 'reservation_end_time': '2026-11-09T03:15', 'day_id': 1, 'end_day_id': 4}]}
+_wl = rmp.wrong_day_line(rmp.misfiled_bookings(_bw)[0], _bw)
+check('WRONG DAY names the misfiled return, not the pickup date', 'ends 2026-11-09 03:15 (rally day 2026-11-08) but is filed under 2026-11-09' in _wl and 'starts' not in _wl, _wl)
 
 # Arriving 02:10 CST on the fall-back night after 30 min + 10 buffer is leaving 01:30, flagged (Panel FT3 R3, Sol).
 _x, _y = stop('00:50', lodge, 'Late service', who=(2,)), stop('02:10', shop, 'Arrive', who=(2,))
@@ -1373,6 +1378,10 @@ check('Crew 3 gets no Friday ⚙ bed from the walk-around row (CHECK instead)', 
 check('no CHECK for crew up early from home (Boise tow crew on Thursday)', not any(c.startswith('2026-11-05') for c in res['check']), res['check'])
 check('a Friday bed for Crew 3 (room from Saturday) is reported', any(c.startswith('2026-11-06') and 'no stay booked that night' in c and 'no ⚙ bed written' in c for c in res['check']), (res['check'], err[-600:]))
 check('the report is printed as CHECK', 'CHECK: 2026-11-06' in err, err[-600:])
+# P7 R2 (Sol 6): the Friday meal that assumes Crew 3 is there carries the same diagnostic on the row, people unchanged.
+_fri_meals = [r for r in auto_people(b, _fri['id']) if any(r[1].startswith(m) for m in ('Breakfast', 'Lunch', 'Dinner')) and 10 in r[2]]
+check('a Friday meal naming Crew 3 says no stay is booked that night', _fri_meals and all('no stay booked that night' in r[1] for r in _fri_meals), auto_people(b, _fri['id']))
+check('the flag is not part of the row\'s identity for dismissal', rmp.memory_line('2026-11-06', '18:30', AUTO + ' Dinner' + rmp.PRESENCE_FLAG.format(name='Crew 3'), [10]) == rmp.memory_line('2026-11-06', '18:30', AUTO + ' Dinner', [10]), '')
 # P5 R5 (Fable F2): check repeats the last fill's CHECK lines, under the stored report, until the next fill.
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
@@ -1525,6 +1534,10 @@ check('flight_ends: the same title with an empty location is unchanged', rmp.fli
 check('linked_place_is_origin: the departure airport\'s venue', rmp.linked_place_is_origin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', '', 'Sawyer/MQT') is True, '')
 check('linked_place_is_origin: a Marquette venue for a flight out of Marquette', rmp.linked_place_is_origin('DL 4150 Marquette 06:00 (ET), arrives Unlisted Field 06:25', '', 'Marquette Sawyer International') is True, '')
 check('linked_place_is_origin: the destination\'s venue is not the origin', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', '', 'RRC shop (MQT)') is False and rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → MQT 15:30', '', 'RRC shop (MQT)') is False, '')
+# P7 R2 (Sol 3): each field on its own: the origin repeated in Location is still the origin; a genuine destination is not.
+check('linked_place_is_origin: the origin repeated in Location', rmp.linked_place_is_origin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'Sawyer International Airport (MQT)', 'Sawyer International Airport (MQT)') is True, '')
+check('linked_place_is_origin: a genuine linked destination', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → Unlisted Field 15:30', 'RRC shop, Marquette', 'RRC shop') is False, '')
+check('linked_place_is_origin: an arrival code in an unsplit Location', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → MQT 15:30', 'Sawyer (MQT)', 'Sawyer (MQT)') is False, '')
 _b14 = dict(_b, places=[{'id': 9, 'name': 'Sawyer/MQT', 'lat': 46.35, 'lng': -87.4}, {'id': 10, 'name': 'RRC shop (MQT)', 'lat': 46.55, 'lng': -87.4}],
             reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'location': '', 'travelers': [], 'place_id': 9},
                           {'id': 2, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'location': '', 'travelers': [], 'place_id': 10}])

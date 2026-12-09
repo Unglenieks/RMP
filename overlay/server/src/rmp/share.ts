@@ -4,7 +4,7 @@
 // `rmpShareEnrich` is pure: it takes loaded data and marks the payload objects, so the parity test runs the real adapter.
 import type { EntityManager } from '@mikro-orm/core';
 import tzlookup from 'tz-lookup';
-import { rmpStructuredZones } from '@trek/shared';
+import { rmpBookingCodes, rmpStructuredZones } from '@trek/shared';
 import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from './people';
 import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRouteGroups, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
@@ -50,7 +50,8 @@ export async function rmpShareFeedToken(em: EntityManager, tripId: number): Prom
  *  turns the brief on knowing it carries phone numbers and codes. */
 export async function rmpShareBookingBrief<R extends { id: number }>(em: EntityManager, tripId: number, reservations: R[], byRes: Map<number, string[]>): Promise<(R & { rmp_people: string[]; rmp_code: string | null })[]> {
   const codes = new Map<number, string>();
-  for (const r of await rows<{ id: number; confirmation_number: string | null }>(em, 'select id, confirmation_number from reservations where trip_id = ?', [tripId])) if (r.confirmation_number) codes.set(Number(r.id), String(r.confirmation_number));
+  // Each leg's own code too (P7 R2, Neon 3: a multi-leg flight's segment code was missing from the brief).
+  for (const r of await rows<{ id: number; confirmation_number: string | null; metadata: unknown }>(em, 'select id, confirmation_number, metadata from reservations where trip_id = ?', [tripId])) { const c = rmpBookingCodes(r.confirmation_number, r.metadata); if (c) codes.set(Number(r.id), c); }
   return reservations.map((r) => ({ ...r, rmp_people: byRes.get(Number(r.id)) ?? [], rmp_code: codes.get(Number(r.id)) ?? null }));
 }
 

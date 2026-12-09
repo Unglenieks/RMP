@@ -1337,12 +1337,32 @@ def linked_place_is_origin(title: str, location: str, place_name: str | None) ->
     name = (place_name or '').strip()
     if not name:
         return False
-    text = f"{title or ''} {location or ''}"
-    m = ARROW_SPLIT.search(text) or WORD_SPLIT.search(text)
-    c = _ARRIVAL_CLAUSE.search(text)
-    dep = m.group(1) if m else (text[:c.start()] if c else text)
-    arr = m.group(2) if m else (text[c.start():] if c else '')
     codes = lambda t: [x for x in re.findall(r'\b([A-Z]{3})\b', t) if x in AIRPORT_ZONE]
+    # Each field on its own (P7 R2, Sol 3): a field with an arrow, "to" or an arrival clause gives its two sides; a field
+    # with none belongs to the side whose airport it names (the departure's when it repeats the origin), else to neither.
+    fields = [title or '', location or '']
+
+    def split(f: str):
+        m = ARROW_SPLIT.search(f) or WORD_SPLIT.search(f)
+        if m:
+            return (m.group(1), m.group(2))
+        c = _ARRIVAL_CLAUSE.search(f)
+        return (f[:c.start()], f[c.start():]) if c else None
+    splits = [split(f) for f in fields]
+    if not any(splits):
+        dep, arr = ' '.join(fields), ''
+    else:
+        dep = ' '.join(x[0] if x else '' for x in splits)
+        arr = ' '.join(x[1] if x else '' for x in splits)
+        for f, x in zip(fields, splits):
+            if x:
+                continue
+            fc = codes(f)
+            on_dep, on_arr = any(c in codes(dep) for c in fc), any(c in codes(arr) for c in fc)
+            if on_dep and not on_arr:
+                dep += ' ' + f
+            elif on_arr and not on_dep:
+                arr += ' ' + f
     dep_c, arr_c, name_c = codes(dep), codes(arr), codes(name)
     if name_c:
         return any(x in dep_c for x in name_c) and not any(x in arr_c for x in name_c)
@@ -1388,8 +1408,15 @@ def clock_conflict(text: str, date: str | None, minutes: int | None) -> str | No
     return f"timed {norm // 60:02d}:{norm % 60:02d}, written {' / '.join(f'{int(h):02d}:{m} {z}' for h, m, z in pairs)}"
 
 
+# P7 R2 (Sol 6): a ⚙ meal for someone with no stay that night, though a row that day names them, says so on the row.
+PRESENCE_FLAG = ' ⚠ {name}: no stay booked that night, check the row that names them'
+_PRESENCE_FLAG_RE = re.compile(r' ⚠ [^⚠]*: no stay booked that night, check the row that names them$')
+
+
 def memory_line(date: str | None, t: str, text: str, ids) -> str:
     bare = text[len(AUTO) + 1:] if text.startswith(AUTO) else text
+    # The presence flag is not part of the row's identity: a meal the chief deleted stays dismissed, flagged or not.
+    bare = _PRESENCE_FLAG_RE.sub('', bare)
     # Stripped as memory_lines strips what it reads: a row for nobody ended in "| " and never matched (Panel FT3 R10, Opus R10-3).
     return f"{date} {t} {bare} | {','.join(str(i) for i in sorted(ids))}".strip()
 
@@ -1455,6 +1482,7 @@ def cmd_fill(api: Api, args) -> None:
     failures: list[str] = []
     tight: list[str] = []  # legs the plan doesn't leave time to drive
     checks: list[str] = []  # things fill did as the rows say, which the chief should look at
+    presence: dict = {}  # day id → {person id: name} with no stay that night though a row that day names them (Sol 6)
     # A plan written in L and km (a Canadian event) gets its drive rows in km (Panel FT3 R1, Opus R1-4).
     _notes = unwrap(api.call('GET', f'/trips/{tid}/collab/notes', ok404=True) or {}, 'notes') or []
     _txt = lambda rx: next((str(n.get('content') or '') for n in _notes if re.match(rx, str(n.get('title') or ''), re.I)), '')
@@ -2291,6 +2319,7 @@ def cmd_fill(api: Api, args) -> None:
                 checks.append(f"{d.get('date')} ⚙ {text} for {who_}: no stay booked that night, though they have a room on "
                               f"other nights; {'the row ' + ' and '.join(named_[:3]) + ' names' if named_ else 'a row that day names'} them; no ⚙ bed written for them. If they arrive later, take them off that row and run fill again")
                 flagged.add(person)
+                presence.setdefault(d['id'], {})[person] = who_
             if flagged:
                 people_ = (people_ or set(team)) - flagged
                 explicit = True
@@ -2403,6 +2432,22 @@ def cmd_fill(api: Api, args) -> None:
                 items[k] = (max(w, gen[0] - 15) % 1440, text)
             elif breakfast and text.startswith(breakfast) and rally(t) > gen[0] - 15:
                 items[k] = (max(w, gen[0] - 30) % 1440, breakfast)  # before leaving, not "on the road"
+    # The meal assumptions that rest on such a person being there carry the same diagnostic on the row itself (P7 R2,
+    # Sol 6: the Friday dinner for someone whose first booked night is Saturday read as settled), with their people and
+    # time as they were; the chief resolves the row that names them.
+    meal_prefixes = tuple(m['text'] for m in rules['meals'])
+    for did, flagged_ in presence.items():
+        items = plan.get(did, [])
+        for k, (t, text) in enumerate(items):
+            mp = gen_people(did, t, text)
+            hit = sorted(str(flagged_[p]) for p in flagged_ if p in mp or not mp)
+            if not text.startswith(meal_prefixes) or not hit:
+                continue
+            new = text + PRESENCE_FLAG.format(name=' and '.join(hit))
+            items[k] = (t, new)
+            for key_ in [(did, text, hhmm(t)), (did, text)]:
+                if key_ in who_of:
+                    who_of[key_[:1] + (new,) + key_[2:]] = who_of[key_]
     if failures and not args.allow_partial:
         sys.exit('rmp fill: routing failed for ' + '; '.join(failures) +
                  '\nNothing was changed (the existing ⚙ rows stay). Retry later, or pass --allow-partial.')
@@ -2541,6 +2586,7 @@ def misfiled_bookings(b: dict) -> list[dict]:
                 want = rally_day_of(et, id_of)
                 if want is not None and r.get('end_day_id') != want or want is None and r.get('end_day_id') is not None:
                     r['_rally_day'], r['_rally_end_day'], r['_clear_end'] = r.get('day_id'), want, want is None
+                    r['_bad_start'], r['_bad_end'] = False, True
                     out.append(r)
             continue
         r['_rally_day'] = rally_day_of(rt, id_of)
@@ -2554,6 +2600,7 @@ def misfiled_bookings(b: dict) -> list[dict]:
         end_off = r['_rally_end_day'] is not None and r.get('end_day_id') != r['_rally_end_day']
         if r['_rally_day'] is None:
             if r.get('day_id') is not None or r['_clear_end'] or end_off:
+                r['_bad_start'], r['_bad_end'] = r.get('day_id') is not None, bool(r['_clear_end'] or end_off)
                 out.append(r)
             continue
         start_bad = r.get('day_id') is not None and r['day_id'] != r['_rally_day'] and date_of.get(r['day_id']) is not None
@@ -2563,8 +2610,23 @@ def misfiled_bookings(b: dict) -> list[dict]:
         # Each dated end on its own, a missing link to an in-trip end included (Panel FT3 R4, Sol).
         end_bad = end_off
         if start_bad or end_bad or r['_clear_end']:
+            r['_bad_start'], r['_bad_end'] = bool(start_bad), bool(end_bad or r['_clear_end'])
             out.append(r)
     return out
+
+
+def wrong_day_line(r: dict, b: dict) -> str:
+    """`check`'s WRONG DAY line for a misfiled booking, naming the end that is filed wrong and where it belongs (P7 R2,
+    Opus 5 / Sol 5: a misfiled return was reported with the pickup's date)."""
+    date_of = {d['id']: d.get('date') for d in b.get('days', [])}
+    filed = lambda i: date_of.get(i) or 'no day'
+    belongs = lambda i: f"rally day {date_of.get(i)}" if i is not None else 'no day of the plan'
+    parts = []
+    if r.get('_bad_start', True):
+        parts.append(f"starts {str(r.get('reservation_time') or '')[:16].replace('T', ' ')} ({belongs(r.get('_rally_day'))}) but is filed under {filed(r.get('day_id'))}")
+    if r.get('_bad_end'):
+        parts.append(f"{'and ' if parts else ''}ends {str(r.get('reservation_end_time') or '')[:16].replace('T', ' ')} ({belongs(r.get('_rally_end_day'))}) but is filed under {filed(r.get('end_day_id'))}")
+    return f"WRONG DAY: booking #{r['id']} {r.get('title')!r} " + ' '.join(parts) + ' (rmp check --fix)'
 
 
 def rally_day_of(rt: str, id_of: dict) -> int | None:
@@ -2727,7 +2789,7 @@ def cmd_check(api: Api, args) -> None:
     mem_title = fill_memory_title()
     mem = memory_note(unwrap(api.call('GET', f"/trips/{t['id']}/collab/notes", ok404=True) or {}, 'notes') or [], mem_title)
     if mem:
-        on_plan = {(d.get('date'), (x.get('time') or '')[:5], re.sub('^' + AUTO + ' ', '', str(x.get('text') or '')).strip().lower())
+        on_plan = {(d.get('date'), (x.get('time') or '')[:5], _PRESENCE_FLAG_RE.sub('', re.sub('^' + AUTO + ' ', '', str(x.get('text') or ''))).strip().lower())
                    for d in b['days'] for x in d.get('notes_items', [])}
         gone = [ln for ln in memory_lines(mem.get('content'))
                 if (lambda dt, tm, tx: (dt, tm, tx.lower()))(*memory_parts(ln)) not in on_plan]
@@ -2757,8 +2819,7 @@ def cmd_check(api: Api, args) -> None:
         print(f"  PEOPLE TAG: {str(n.get('text'))[:60]!r} names {', '.join(unknown)}: not a person on the plan"
               f" (pass --plan with the event's plan JSON for its groups, or pick the people in the row's editor)")
     for r in bad:
-        print(f"  WRONG DAY: booking #{r['id']} {r.get('title')!r} is dated {str(r['reservation_time'])[:10]}"
-              f" but filed under another day (rmp check --fix)")
+        print(f"  {wrong_day_line(r, b)}")
 
 
 # ── shift ───────────────────────────────────────────────────────────────────────

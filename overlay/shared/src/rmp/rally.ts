@@ -558,6 +558,22 @@ export function rmpStructuredZones(r: { endpoints?: { role?: string | null; time
   return [zoneOfEp(from) ?? metaZone('departure_timezone'), zoneOfEp(to) ?? metaZone('arrival_timezone')]
 }
 
+/** RMP (P7 R2, Neon 2): the zones of ONE leg of a multi-leg flight, [departure, arrival]: the leg's own two endpoints when
+ *  the booking has one per airport, else the zones of the airport codes the leg names, else (for the first departure and
+ *  the last arrival only) the booking's outer zones. A leg never takes the booking's outer pair: MQT → MSP is ET → CT, not
+ *  ET → PT for a booking that ends at PDX. The day plan, phone, share page and feed read a leg's zones through this. */
+export function rmpLegZones(r: Parameters<typeof rmpStructuredZones>[0], leg: { index: number; total: number; from?: string | null; to?: string | null }, zoneOf: (lat: number, lng: number) => string | null): [string | null, string | null] {
+  const eps = [...(r?.endpoints ?? [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  const zoneOfEp = (e: typeof eps[number] | undefined): string | null => e ? (e.timezone || (e.lat != null && e.lng != null ? zoneOf(Number(e.lat), Number(e.lng)) : null)) : null
+  const code = (c: string | null | undefined): string | null => { const k = String(c ?? '').trim().toUpperCase(); return /^[A-Z]{3}$/.test(k) ? AIRPORT_ZONE[k] ?? null : null }
+  const aligned = eps.length === leg.total + 1
+  const [outerFrom, outerTo] = rmpStructuredZones(r, zoneOf)
+  return [
+    (aligned ? zoneOfEp(eps[leg.index]) : null) ?? code(leg.from) ?? (leg.index === 0 ? outerFrom : null),
+    (aligned ? zoneOfEp(eps[leg.index + 1]) : null) ?? code(leg.to) ?? (leg.index === leg.total - 1 ? outerTo : null),
+  ]
+}
+
 /** RMP: a plan day's bookings' known ends as places their travelers are at (rmpBookingAnchors), by the bookings' own dates.
  *  `whoOf` gives a booking's traveler ids. The feed, the share page and the printout all anchor a day with this. */
 export function rmpDayAnchors(bookings: readonly RmpDayBooking[], dayDate: string | null | undefined, whoOf: (id: number) => number[]): RmpZoneRow[] {
@@ -577,12 +593,26 @@ export function rmpLinkedPlaceIsOrigin(title: string | null | undefined, locatio
   if (!name) return false
   const e = bookingEnds(title, location, type)
   if (!e.flight) return false
-  const text = `${title ?? ''} ${location ?? ''}`
-  const m = ARROW_SPLIT.exec(text) ?? WORD_SPLIT.exec(text)
-  const clause = ARRIVAL_CLAUSE.exec(text)
-  const depText = m ? m[1] : clause ? text.slice(0, clause.index) : text
-  const arrText = m ? m[2] : clause ? text.slice(clause.index) : ''
   const codes = (s: string) => [...s.matchAll(/\b([A-Z]{3})\b/g)].map(x => x[1]).filter(c => c in AIRPORT_ZONE)
+  // Each field on its own (P7 R2, Sol 3), as bookingEnds reads them: a field with an arrow, "to" or an arrival clause gives
+  // its two sides; a field with none ("Sawyer International Airport (MQT)" in Location) belongs to the side whose airport
+  // it names, the departure's when it repeats the origin, and to neither when it names neither. Joining the two fields
+  // first put the repeated origin on the arrival side, and the linked origin then vouched for the arrival.
+  const fields = [String(title ?? ''), String(location ?? '')]
+  const splits = fields.map((f): [string, string] | null => {
+    const m = ARROW_SPLIT.exec(f) ?? WORD_SPLIT.exec(f)
+    if (m) return [m[1], m[2]]
+    const c = ARRIVAL_CLAUSE.exec(f)
+    return c ? [f.slice(0, c.index), f.slice(c.index)] : null
+  })
+  let depText = splits.map(x => x?.[0] ?? '').join(' '), arrText = splits.map(x => x?.[1] ?? '').join(' ')
+  if (!splits.some(Boolean)) { depText = fields.join(' '); arrText = '' }
+  else fields.forEach((f, k) => {
+    if (splits[k]) return
+    const fc = codes(f), onDep = fc.some(c => codes(depText).includes(c)), onArr = fc.some(c => codes(arrText).includes(c))
+    if (onDep && !onArr) depText += ` ${f}`
+    else if (onArr && !onDep) arrText += ` ${f}`
+  })
   const depCodes = codes(depText), arrCodes = codes(arrText), nameCodes = codes(name)
   // The venue names an airport code: the departure's (and not the arrival's) makes it the origin.
   if (nameCodes.length) return nameCodes.some(c => depCodes.includes(c)) && !nameCodes.some(c => arrCodes.includes(c))
@@ -777,3 +807,15 @@ export function rmpAirportPair(text: string): boolean {
   return false
 }
 
+
+/** RMP (P7 R2, Neon 3): every booking code a booking carries: its own, then each leg's of a multi-leg flight
+ *  (metadata.legs[i].confirmation_number), once each, joined by " · ". Null when it has none. The printout and the share
+ *  page's Crew brief show this; a segment code (FL2R2A on the second leg) was blank on both. */
+export function rmpBookingCodes(code: string | null | undefined, metadata: unknown): string | null {
+  let meta: Record<string, unknown> = {}
+  try { meta = typeof metadata === 'string' ? JSON.parse(metadata || '{}') : ((metadata as Record<string, unknown>) ?? {}) } catch { meta = {} }
+  const legs = Array.isArray(meta?.legs) ? (meta.legs as { confirmation_number?: unknown }[]) : []
+  const all = [code, ...legs.map(l => l?.confirmation_number)].map(c => (typeof c === 'string' ? c.trim() : '')).filter(Boolean)
+  const unique = all.filter((c, i) => all.indexOf(c) === i)
+  return unique.length ? unique.join(' · ') : null
+}
