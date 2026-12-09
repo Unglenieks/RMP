@@ -24,7 +24,7 @@ up)
   docker run -d --name "$name" --restart no -p "127.0.0.1:$port:3000" \
     -e NODE_ENV=production -e TZ=America/Detroit -e COOKIE_SECURE=false -e DEFAULT_LANGUAGE=en \
     -e APP_URL="http://127.0.0.1:$port" -e ALLOWED_ORIGINS="http://127.0.0.1:$port" \
-    -e TREK_PLUGINS_ENABLED=false -e TREK_API_DOCS_ENABLED=false -e TREK_SERVICES=off \
+    -e TREK_PLUGINS_ENABLED=false -e TREK_API_DOCS_ENABLED=false -e TREK_SERVICES=off -e FLIGHT_LIVE_ENABLED=false \
     -e ENCRYPTION_KEY="$(openssl rand -hex 32)" -e ADMIN_EMAIL=rmp-agent@fieldtest.local \
     -e ADMIN_PASSWORD="$(cat "$d/admin-pw")" \
     -v "$name-data:/app/data" -v "$name-up:/app/uploads" "$img" >/dev/null
@@ -52,7 +52,7 @@ clone)
   docker run -d --name "$name" --restart no -p "127.0.0.1:$port:3000" \
     -e NODE_ENV=production -e TZ=America/Detroit -e COOKIE_SECURE=false -e DEFAULT_LANGUAGE=en \
     -e APP_URL="http://127.0.0.1:$port" -e ALLOWED_ORIGINS="http://127.0.0.1:$port" \
-    -e TREK_PLUGINS_ENABLED=false -e TREK_API_DOCS_ENABLED=false -e TREK_SERVICES=off \
+    -e TREK_PLUGINS_ENABLED=false -e TREK_API_DOCS_ENABLED=false -e TREK_SERVICES=off -e FLIGHT_LIVE_ENABLED=false \
     -e ENCRYPTION_KEY="$key" -v "$name-data:/app/data" -v "$name-up:/app/uploads" "$img" >/dev/null
   for _ in $(seq 90); do curl -sf "http://127.0.0.1:$port/api/health/ready" >/dev/null && break; sleep 2; done
   curl -sf "http://127.0.0.1:$port/api/health/ready" >/dev/null || { docker logs --tail 30 "$name"; exit 1; }
