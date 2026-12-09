@@ -123,13 +123,23 @@ describe('a question over the location limit', () => {
     // The fixture encoder of this file and the translator agree (precision 6).
     expect(encodePolyline([[-122.6, 45.59], [-122.82, 45.86]], 6)).toBe(encode([[45.59, -122.6], [45.86, -122.82]]));
   });
+  // P8 R1 (Sol 6): a 200 "Ok" whose route is not a route is the router failing: unavailable, never a zero-mile drive.
+  it('an Ok answer with an empty route, missing legs or no line is RouterUnavailable', () => {
+    const q = parseOsrmQuestion('driving', '-122.6,45.59;-122.82,45.86', { overview: 'full', geometries: 'geojson' })!;
+    const line = { type: 'LineString', coordinates: [[-122.6, 45.59], [-122.82, 45.86]] };
+    for (const routes of [[{}], [{ distance: 1, duration: 1, legs: [], geometry: line }], [{ distance: 1, duration: 1, legs: [{ distance: 'x', duration: 1 }], geometry: line }], [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }] }]]) {
+      expect(fromValhallaRoute({ code: 'Ok', routes }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    }
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }] }, q)).toMatchObject({ code: 'Ok' });
+    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'NoRoute' });
+  });
   it('an OSRM "polyline" answer is precision 5, re-encoded from Valhalla\'s precision 6', () => {
     const pts: [number, number][] = [[-122.6, 45.59], [-122.82, 45.86]];
     const q = parseOsrmQuestion('driving', '-122.6,45.59;-122.82,45.86', { overview: 'full', geometries: 'polyline' })!;
-    const out = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(pts, 6), legs: [] }] }, q) as { routes: { geometry: string }[] };
+    const out = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(pts, 6), legs: [{ distance: 1, duration: 1 }] }] }, q) as { routes: { geometry: string }[] };
     expect(decodePolyline(out.routes[0].geometry, 5)).toEqual(pts);
     const q6 = { ...q, geometries: 'polyline6' as const };
-    expect((fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(pts, 6), legs: [] }] }, q6) as { routes: { geometry: string }[] }).routes[0].geometry).toBe(encodePolyline(pts, 6));
+    expect((fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(pts, 6), legs: [{ distance: 1, duration: 1 }] }] }, q6) as { routes: { geometry: string }[] }).routes[0].geometry).toBe(encodePolyline(pts, 6));
   });
 });
 

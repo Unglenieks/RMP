@@ -103,6 +103,21 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
   if (a.code && a.code !== 'Ok') return { code: String(a.code), message: String(a.message ?? '') };
   if (!a.code && !Array.isArray(a.routes)) return { code: 'RouterUnavailable', message: 'The router answered without a code or routes' };
   if (!routes.length) return { code: 'NoRoute', message: 'No route found between the points' };
+  // A 200 "Ok" whose route is not a route (an empty object, legs missing or not numbers, no line when one was asked for) is
+  // the router failing, not a zero-mile drive: unavailable, so the proxy neither answers nor caches it (P8 R1, Sol 6).
+  const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const usable = (r: Record<string, unknown>) => {
+    const legs = Array.isArray(r.legs) ? (r.legs as Record<string, unknown>[]) : null;
+    if (!legs || legs.length !== q.points.length - 1) return false;
+    if (!legs.every((l) => l && finite(l.duration) && finite(l.distance))) return false;
+    if (!finite(r.duration) || !finite(r.distance)) return false;
+    if (q.overview !== 'false') {
+      const g = r.geometry as { coordinates?: unknown[] } | string | undefined;
+      if (typeof g === 'string' ? !g : !Array.isArray(g?.coordinates) || g!.coordinates!.length < 2) return false;
+    }
+    return true;
+  };
+  if (!routes.every(usable)) return { code: 'RouterUnavailable', message: 'The router answered Ok without a usable route' };
   // Valhalla encodes at precision 6; OSRM's default "polyline" is precision 5, so that one is re-encoded (P7 R2, Opus 6).
   const toGeometry = (g: unknown): unknown => {
     if (typeof g !== 'string') return g;
