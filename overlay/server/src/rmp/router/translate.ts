@@ -52,6 +52,12 @@ export function toValhallaRoute(q: OsrmQuestion): Record<string, unknown> {
 
 /** Google/Valhalla polyline (precision 6) → [lng, lat] pairs, as GeoJSON orders them. */
 export function decodePolyline6(encoded: string): [number, number][] {
+  return decodePolyline(encoded, 6);
+}
+
+/** An encoded polyline at `precision` decimal places (5: OSRM's "polyline", 6: "polyline6") → [lng, lat] pairs. */
+export function decodePolyline(encoded: string, precision: 5 | 6): [number, number][] {
+  const factor = 10 ** precision;
   const out: [number, number][] = [];
   let index = 0, lat = 0, lng = 0;
   while (index < encoded.length) {
@@ -61,10 +67,30 @@ export function decodePolyline6(encoded: string): [number, number][] {
       const delta = result & 1 ? ~(result >> 1) : result >> 1;
       if (which === 'lat') lat += delta; else lng += delta;
     }
-    out.push([lng / 1e6, lat / 1e6]);
+    out.push([lng / factor, lat / factor]);
   }
   return out;
 }
+
+/** [lng, lat] pairs → an encoded polyline at `precision` decimal places (the Google algorithm OSRM and Valhalla use). */
+export function encodePolyline(coords: readonly [number, number][], precision: 5 | 6): string {
+  const factor = 10 ** precision;
+  let out = '', pLat = 0, pLng = 0;
+  const put = (v: number) => {
+    let x = v < 0 ? ~(v << 1) : v << 1;
+    while (x >= 0x20) { out += String.fromCharCode((0x20 | (x & 0x1f)) + 63); x >>= 5; }
+    out += String.fromCharCode(x + 63);
+  };
+  for (const [lng, lat] of coords) {
+    const la = Math.round(lat * factor), ln = Math.round(lng * factor);
+    put(la - pLat); put(ln - pLng);
+    pLat = la; pLng = ln;
+  }
+  return out;
+}
+
+/** The precision of the encoded geometry a question asks for. */
+const precisionOf = (q: OsrmQuestion): 5 | 6 => (q.geometries === 'polyline6' ? 6 : 5);
 
 /** Valhalla's OSRM-format answer made into exactly what the planner reads: `code`, `routes[].geometry` as a GeoJSON
  *  LineString when asked for, `routes[].legs[].{distance,duration}` in metres and seconds, and `waypoints[].location`. */
@@ -77,10 +103,11 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
   if (a.code && a.code !== 'Ok') return { code: String(a.code), message: String(a.message ?? '') };
   if (!a.code && !Array.isArray(a.routes)) return { code: 'RouterUnavailable', message: 'The router answered without a code or routes' };
   if (!routes.length) return { code: 'NoRoute', message: 'No route found between the points' };
+  // Valhalla encodes at precision 6; OSRM's default "polyline" is precision 5, so that one is re-encoded (P7 R2, Opus 6).
   const toGeometry = (g: unknown): unknown => {
-    if (q.geometries !== 'geojson') return g;
-    if (typeof g === 'string') return { type: 'LineString', coordinates: decodePolyline6(g) };
-    return g;
+    if (typeof g !== 'string') return g;
+    if (q.geometries === 'geojson') return { type: 'LineString', coordinates: decodePolyline6(g) };
+    return q.geometries === 'polyline' ? encodePolyline(decodePolyline6(g), 5) : g;
   };
   const outRoutes = routes.map((r) => ({
     distance: Number(r.distance ?? 0),
@@ -141,13 +168,16 @@ export function stitchAnswers(parts: Record<string, unknown>[], q: OsrmQuestion)
   if (bad) return bad;
   const routes = parts.map((p) => ((p.routes as Record<string, unknown>[])?.[0] ?? {}) as Record<string, unknown>);
   const legs = routes.flatMap((r) => (Array.isArray(r.legs) ? (r.legs as unknown[]) : []));
-  const coords: unknown[] = [];
-  let geometryEncoded: string | null = null;
+  // Each chunk's line as coordinates: an encoded one is decoded at the precision asked for (each chunk's deltas start from
+  // zero, so encoded strings cannot be joined as text; P7 R2, Astra 3 / Opus 6 / Neon 5). The junction point is the previous
+  // chunk's last and this chunk's first, so it is kept once; an encoded answer is encoded again once, at that precision.
+  const coords: [number, number][] = [];
+  let encoded = false;
   routes.forEach((r, i) => {
-    const g = r.geometry as { type?: string; coordinates?: unknown[] } | string | undefined;
-    if (typeof g === 'string') { geometryEncoded = (geometryEncoded ?? '') + g; return; }
-    const c = g?.coordinates ?? [];
-    coords.push(...(i === 0 ? c : c.slice(1))); // the junction point is the previous chunk's last and this chunk's first
+    const g = r.geometry as { type?: string; coordinates?: [number, number][] } | string | undefined;
+    const c = typeof g === 'string' ? decodePolyline(g, precisionOf(q)) : g?.coordinates ?? [];
+    if (typeof g === 'string') encoded = true;
+    coords.push(...(i === 0 ? c : c.slice(1)));
   });
   const waypoints = parts.flatMap((p, i) => { const w = Array.isArray(p.waypoints) ? (p.waypoints as unknown[]) : []; return i === 0 ? w : w.slice(1); });
   const sum = (k: string) => routes.reduce((t, r) => t + Number(r[k] ?? 0), 0);
@@ -155,7 +185,7 @@ export function stitchAnswers(parts: Record<string, unknown>[], q: OsrmQuestion)
     code: 'Ok',
     routes: [{
       distance: sum('distance'), duration: sum('duration'), weight: sum('weight'), weight_name: String(routes[0].weight_name ?? 'duration'),
-      geometry: geometryEncoded != null && q.geometries !== 'geojson' ? geometryEncoded : { type: 'LineString', coordinates: coords },
+      geometry: encoded && q.geometries !== 'geojson' ? encodePolyline(coords, precisionOf(q)) : { type: 'LineString', coordinates: coords },
       legs,
     }],
     waypoints,

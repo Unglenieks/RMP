@@ -1,6 +1,6 @@
 // RMP (P7): the routing proxy's translation, with fixture Valhalla answers and no live router.
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LOCATIONS, chunkQuestion, decodePolyline6, fromValhallaError, fromValhallaRoute, parseOsrmQuestion, stitchAnswers, toValhallaRoute } from '../../../src/rmp/router/translate';
+import { CHUNK_LOCATIONS, chunkQuestion, decodePolyline, decodePolyline6, encodePolyline, fromValhallaError, fromValhallaRoute, parseOsrmQuestion, stitchAnswers, toValhallaRoute } from '../../../src/rmp/router/translate';
 import { RMP_ROUTER_ENV, RMP_ROUTER_FETCH, RmpRouterService } from '../../../src/rmp/router/rmp-router.service';
 import { RateLimitService } from '../../../src/nest/common/rate-limit.service';
 import { RmpRouterModule } from '../../../src/rmp/router/rmp-router.module';
@@ -108,6 +108,28 @@ describe('a question over the location limit', () => {
     const out = stitchAnswers([part([[0, 0], [1, 1]]), part([[1, 1], [2, 2]])], big) as { routes: { geometry: { coordinates: number[][] }; legs: unknown[] }[]; waypoints: unknown[] };
     expect(out.routes[0].geometry.coordinates).toEqual([[0, 0], [1, 1], [2, 2]]);
     expect(out.routes[0].legs).toHaveLength(2); expect(out.waypoints).toHaveLength(3);
+  });
+  // P7 R2 (Astra 3, Opus 6, Neon 5): an encoded line's deltas start again in each chunk, so the chunks are decoded, joined at
+  // the junction once and encoded again once, at the precision the caller asked for.
+  it('stitchAnswers joins encoded chunks by their points, at the precision asked for', () => {
+    const a: [number, number][] = [[-122.6, 45.59], [-122.7, 45.7]], b: [number, number][] = [[-122.7, 45.7], [-122.82, 45.86]];
+    for (const [geometries, precision] of [['polyline6', 6], ['polyline', 5]] as const) {
+      const q = { ...big, geometries };
+      const part = (c: [number, number][]) => ({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(c, precision), legs: [{ distance: 1, duration: 1 }] }], waypoints: c.map((x) => ({ location: x })) });
+      const out = stitchAnswers([part(a), part(b)], q) as { routes: { geometry: string }[] };
+      expect(typeof out.routes[0].geometry).toBe('string');
+      expect(decodePolyline(out.routes[0].geometry, precision)).toEqual([a[0], a[1], b[1]]);
+    }
+    // The fixture encoder of this file and the translator agree (precision 6).
+    expect(encodePolyline([[-122.6, 45.59], [-122.82, 45.86]], 6)).toBe(encode([[45.59, -122.6], [45.86, -122.82]]));
+  });
+  it('an OSRM "polyline" answer is precision 5, re-encoded from Valhalla\'s precision 6', () => {
+    const pts: [number, number][] = [[-122.6, 45.59], [-122.82, 45.86]];
+    const q = parseOsrmQuestion('driving', '-122.6,45.59;-122.82,45.86', { overview: 'full', geometries: 'polyline' })!;
+    const out = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(pts, 6), legs: [] }] }, q) as { routes: { geometry: string }[] };
+    expect(decodePolyline(out.routes[0].geometry, 5)).toEqual(pts);
+    const q6 = { ...q, geometries: 'polyline6' as const };
+    expect((fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: encodePolyline(pts, 6), legs: [] }] }, q6) as { routes: { geometry: string }[] }).routes[0].geometry).toBe(encodePolyline(pts, 6));
   });
 });
 
