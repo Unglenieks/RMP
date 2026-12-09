@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, rmpBookingCodes, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 import { rmpTransportEnds, rmpTransportWhere } from './transportText' // RMP: a typed booking's ends on paper (P7 R1)
@@ -305,4 +305,32 @@ export function fmtDuration(seconds?: number | null): string {
   if (seconds == null) return ''
   const m = Math.round(seconds / 60)
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`
+}
+
+/** RMP (P7 R2): one booking's line in the printed bookings appendix, apart from its dates. `resolved` is what the day
+ *  sheets read for it (bookingZoneById); a booking on no sheet (unfiled, or filed outside the plan's days) reads what it
+ *  writes, its typed ends, else its own linked place, by the same rule, the linked place's NAME included: a linked origin
+ *  is no evidence for the arrival, which prints "?" (Sol 4). A zone goes beside each clock, a time-only clock of an unfiled
+ *  booking included (Neon 3: "06:00" printed bare), read on `fallbackDate` (the plan's first day) when it has no date. The
+ *  title carries a typed flight's airline and number as the day sheet does (Opus 3), and the code cell every code the
+ *  booking carries, its legs' too (Neon 3). */
+export function appendixBooking(r: Any, resolved: { start?: string; end?: string; endUnknown?: boolean } | undefined, placeById: Map<number, Any>, fallbackDate: string | null): { title: string; fromTag: string; toTag: string; conf: string | null } {
+  const zoneOf = (la: number, ln: number) => placeZone({ lat: la, lng: ln })
+  const own = r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : r.place_id != null ? placeById.get(Number(r.place_id)) : undefined
+  const res = resolved ?? (() => {
+    const [fromZone, toZone] = rmpStructuredZones(r, zoneOf)
+    const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], fromZone, toZone, placeZone: placeZone(own), placeName: r.place_name ?? (r.place_id != null ? placeById.get(Number(r.place_id))?.name ?? null : null) }, [])
+    return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown }
+  })()
+  const clocked = (when: unknown) => /(?:^|T)\d{2}:\d{2}/.test(String(when ?? ''))
+  const dateOf = (when: unknown) => /^\d{4}-\d{2}-\d{2}/.test(String(when ?? '')) ? String(when).slice(0, 10) : fallbackDate ?? new Date().toISOString().slice(0, 10)
+  const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, dateOf(when))}` : '')
+  const ends = rmpTransportEnds(r)
+  const title = String(r.title || r.accommodation_name || '') + (ends.number && !String(r.title || '').includes(ends.number) ? ` · ${ends.number}` : '')
+  return {
+    title,
+    fromTag: zAt(res.start, r.reservation_time),
+    toTag: res.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(res.end, r.reservation_end_time),
+    conf: rmpBookingCodes(r.confirmation_number, r.metadata),
+  }
 }

@@ -1,5 +1,5 @@
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..c757e45 100644
+index 33d6b74..b323d75 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,5 @@
@@ -17,6 +17,17 @@ index 33d6b74..c757e45 100644
  }
  
  /** Reads a booking's time on one day, as getDisplayTimeForDay does. */
+@@ -201,8 +204,8 @@ export function expandFlightLegsForDay(
+     const depOrder = getDayOrder(dep)
+     const arrOrder = getDayOrder(arr ?? dep)
+     if (!(thisOrder >= depOrder && thisOrder <= arrOrder)) return
+-    const depDate = dateOf(dep)
+-    const arrDate = dateOf(arr ?? dep)
++    const depDate = leg.dep_date ?? dateOf(dep) // RMP: the leg's civil date beside its rally-day filing (P7 R2, Sol 2)
++    const arrDate = leg.arr_date ?? dateOf(arr ?? dep)
+     out.push({
+       ...r,
+       day_id: dep,
 @@ -390,13 +393,8 @@ export function chronoKeyOf(
    dayId: number,
    getDisplayTime: DisplayTimeOf
@@ -89,7 +100,7 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..3485376 100644
+index 128e30d..283b16b 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,7 +95,10 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
@@ -112,7 +123,19 @@ index 128e30d..3485376 100644
    // Hotel bookend legs keyed by day id. Desktop keys only the selected day; mobile
    // keys every day whose Route toggle is on, so each shows its own bookends (#1374).
    const [hotelLegs, setHotelLegs] = useState<Record<number, { top?: { seg: RouteSegment; name: string; targetId?: number }; bottom?: { seg: RouteSegment; name: string; targetId?: number } }>>({})
-@@ -602,7 +606,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -402,9 +406,8 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+     if (phase === 'single') return null
+     if (r.type === 'flight') return t(`reservations.span.${phase === 'start' ? 'departure' : phase === 'end' ? 'arrival' : 'inTransit'}`)
+     if (r.type === 'car') return t(`reservations.span.${phase === 'start' ? 'pickup' : phase === 'end' ? 'return' : 'active'}`)
+-    // Parking reuses span.pickup for its end day on purpose: you drop the car off and
+-    // later pick it up again, so the rental car's wording fits without a second key.
+-    if (r.type === 'parking') return t(`reservations.span.${phase === 'start' ? 'dropOff' : phase === 'end' ? 'pickup' : 'ongoing'}`)
++    // RMP: a parking space (a service bay, a trailer lot) reads From … Until, not a rental's Pickup (P7 R2, Sol 7 / Neon 4).
++    if (r.type === 'parking') return t(`reservations.span.${phase === 'start' ? 'dropOff' : phase === 'end' ? 'until' : 'ongoing'}`)
+     return t(`reservations.span.${phase === 'start' ? 'start' : phase === 'end' ? 'end' : 'ongoing'}`)
+   }
+ 
+@@ -602,7 +605,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
        // arrival with the second's departure into a phantom airport→airport leg — the
        // flight, not a drive — and surface it as a bogus connector distance (#1394).
        let curHasPlace = false
@@ -123,7 +146,7 @@ index 128e30d..3485376 100644
          if (it.type === 'place' && it.data.route_excluded) continue
          const tour = it.type === 'place' ? projected.get(it.data.id) : undefined
          if (tour?.kind === 'tour') {
-@@ -625,7 +631,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -625,7 +630,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
            // Mirror of the guard below: the open run may hold nothing but a far-away
            // arrival endpoint, which is no more drivable in this direction (#2133).
            const prev = cur[cur.length - 1]
@@ -132,7 +155,7 @@ index 128e30d..3485376 100644
              if (cur.length >= 2 && curHasPlace) runs.push(cur)
              cur = []
              curHasPlace = false
-@@ -648,6 +654,11 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -648,6 +653,11 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
              cur = []
              curHasPlace = false
              if (to) cur.push({ id: r.id, lat: to.lat, lng: to.lng, isPlace: false })
@@ -144,7 +167,7 @@ index 128e30d..3485376 100644
            } else if (cur.length > 0 && !(r.type === 'car' && getSpanPhase(r, dayId) === 'middle') && !hidesOnMiddleDay(r, dayId)) {
              // No location: ignore for routing, but attribute the through-leg to the
              // booking so its distance/duration shows under it (purely cosmetic).
-@@ -659,6 +670,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -659,6 +669,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          }
        }
        if (cur.length >= 2 && curHasPlace) runs.push(cur)
@@ -154,7 +177,7 @@ index 128e30d..3485376 100644
  
        // Hotel bookend legs: the drive from the day's accommodation to the first located
        // waypoint of the day (morning) and from the last one back to it (evening). Only when
-@@ -729,6 +743,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -729,6 +742,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
      legsAbortRef.current = controller
      void (async () => {
        const legsByDay: Record<number, Record<number, RouteSegment>> = {}
@@ -162,7 +185,7 @@ index 128e30d..3485376 100644
        const hotelByDay: Record<number, { top?: { seg: RouteSegment; name: string; targetId?: number }; bottom?: { seg: RouteSegment; name: string; targetId?: number } }> = {}
  
        // One cached OSRM/plugin call per leg, through the road trip's vias (#2580); shares RouteCalculator's cache.
-@@ -740,8 +755,14 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -740,8 +754,14 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          days.find(d => d.id === dayId)?.default_transport_mode || routeProfile
  
        const viaLookup = dayViaLookup(assignments, roadtripViasByDay)
@@ -179,7 +202,7 @@ index 128e30d..3485376 100644
  
        // Collect every leg of every day first, then fetch them a few at a time.
        // Each result is stored under its own key, so nothing here depends on the
-@@ -753,6 +774,8 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -753,6 +773,8 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          const dfMode = dayDefaultMode(dayId)
          const dayLegs: Record<number, RouteSegment> = {}
          legsByDay[dayId] = dayLegs
@@ -188,7 +211,7 @@ index 128e30d..3485376 100644
          for (const run of runs) {
            // One routing call per LEG, each with its own resolved mode, so a day can
            // mix walking/driving/plugin legs. RouteCalculator's cache is keyed per
-@@ -765,8 +788,12 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -765,8 +787,12 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
              if ((!from.isPlace || !to.isPlace) && from.lat === to.lat && from.lng === to.lng) continue
              const mode = resolveLegMode(from, to, dfMode)
              tasks.push(async () => {
@@ -203,7 +226,7 @@ index 128e30d..3485376 100644
              })
            }
          }
-@@ -794,6 +821,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -794,6 +820,9 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
        const runTasks = async () => {
          while (nextTask < tasks.length && !controller.signal.aborted) await tasks[nextTask++]()
        }
@@ -213,7 +236,7 @@ index 128e30d..3485376 100644
        await Promise.all(Array.from({ length: Math.min(6, tasks.length) }, runTasks))
  
        if (controller.signal.aborted) return
-@@ -805,6 +835,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -805,6 +834,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
          if (!hotelByDay[dayId].top && !hotelByDay[dayId].bottom) delete hotelByDay[dayId]
        }
        setRouteLegs(legsByDay)
@@ -221,7 +244,7 @@ index 128e30d..3485376 100644
        setHotelLegs(hotelByDay)
      })()
      // routeDayIds is memoized from the same inputs as routeDayKey below, so keying the
-@@ -1130,6 +1161,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+@@ -1130,6 +1160,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
      expandedDays,
      setExpandedDays,
      routeLegs,
@@ -229,7 +252,7 @@ index 128e30d..3485376 100644
      hotelLegs,
      draggingId,
      setDraggingId,
-@@ -1186,6 +1218,7 @@ const NARROW_PLAN_PX = 320
+@@ -1186,6 +1217,7 @@ const NARROW_PLAN_PX = 320
  const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarProps) {
    const rmpTow = useRmpTowing() // RMP: towing on the drive chips (rmp/tow.ts)
    const rmpSlack = useRmpLegSlack() // RMP: a drive that doesn't fit before the next row (field test 4, F1)
@@ -237,7 +260,7 @@ index 128e30d..3485376 100644
    const S = useDayPlanSidebar(props)
    const {
      tripId,
-@@ -1301,6 +1334,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1301,6 +1333,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
      expandedDays,
      setExpandedDays,
      routeLegs,
@@ -245,7 +268,7 @@ index 128e30d..3485376 100644
      hotelLegs,
      draggingId,
      setDraggingId,
-@@ -1427,7 +1461,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1427,7 +1460,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
    // incoming mode at the top and the last stop's outgoing mode at the bottom. One no
    // stop owns, a booking's arrival to the hotel, can only have transit planned.
    const hotelLegRow = (dayId: number, leg: { seg: RouteSegment; name: string; targetId?: number }, placement: 'top' | 'bottom') => {
@@ -254,7 +277,7 @@ index 128e30d..3485376 100644
      const targetId = leg.targetId
      const planTransit = targetId == null ? transitLegPlanner(dayId, leg.seg) : undefined
      const open = targetId != null
-@@ -1962,6 +1996,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1962,6 +1995,12 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                              {canEditDays && !dragDisabled && <div className="dp-grip flex flex-none cursor-grab items-center text-content-faint opacity-0 transition-opacity group-hover:opacity-100 [@media(hover:none)]:opacity-40">
                                <GripVertical size={13} strokeWidth={1.8} />
                              </div>}
@@ -267,7 +290,7 @@ index 128e30d..3485376 100644
                              <Tooltip label={isLocked ? t('planner.clickToUnlock') : t('planner.keepPosition')} placement="right">
                                <button
                                  type="button"
-@@ -1982,6 +2022,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -1982,6 +2021,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  )}
                                </button>
                              </Tooltip>
@@ -275,7 +298,7 @@ index 128e30d..3485376 100644
                              <div style={{ flex: 1, minWidth: 0 }}>
                                <div className="flex min-w-0 items-center gap-1.5">
                                  {!dayRowTour && cat && (() => {
-@@ -2005,7 +2046,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2005,7 +2045,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                    </Tooltip>
                                  )}
                                </div>
@@ -284,7 +307,7 @@ index 128e30d..3485376 100644
                                {/* TIME-02: the tour's end runs past the start of the day's next timed item. */}
                                {dayRowTour && <TourOverrunLine overrun={dayItemOverrun(merged, idx, day.id, tourOfPlace)} />}
                                {assignment.notes && (
-@@ -2132,15 +2173,21 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2132,15 +2172,21 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                              </div>
                            </div>
                            {daySchedule.byAssignment[day.id]?.[assignment.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
@@ -315,7 +338,7 @@ index 128e30d..3485376 100644
                            </React.Fragment>
                          )
                        }
-@@ -2289,8 +2336,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2289,8 +2335,8 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  // What the time pill actually says: a day in the middle of a
                                  // span has no time of its own, and an empty pill is noise.
                                  const timeText = [
@@ -326,7 +349,7 @@ index 128e30d..3485376 100644
                                  ].filter(Boolean).join(' ')
                                  // The zone a leg's time is read in. Written out it took the width
                                  // the route needs, so it is a globe that names it on hover.
-@@ -2365,7 +2412,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2365,7 +2411,10 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                            {daySchedule.byReservation[day.id]?.[res.id]?.map(si => <PluginDayScheduleRow key={`${si.pluginId}:${si.id}`} item={si} />)}
                            {routeLegs[day.id]?.[res.id] && (() => {
                              const nextPlaceId = merged.slice(idx + 1).find(i => i.type === 'place' && i.data.place?.lat && i.data.place?.lng)?.data.id
@@ -338,7 +361,7 @@ index 128e30d..3485376 100644
                              return canEditDays && nextPlaceId != null ? (
                                <Tooltip label={t('dayplan.transportMode.change')} placement="top">
                                  <div role="button" tabIndex={0}  onClick={e => openIncomingLegModeMenu(e, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id])} onKeyDown={e => openLegMenuByKey(e, m => openIncomingLegModeMenu(m, Number(nextPlaceId), day.id, routeLegs[day.id]![res.id]))} style={{ cursor: 'pointer' }} aria-label={t('dayplan.transportMode.change')}>
-@@ -2476,7 +2526,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
+@@ -2476,7 +2525,7 @@ const DayPlanSidebar = React.memo(function DayPlanSidebar(props: DayPlanSidebarP
                                  {/* A link in a note goes to its own tab, and remarkBreaks
                                      keeps a single newline a line break — people write notes
                                      as lines, not as Markdown paragraphs. */}

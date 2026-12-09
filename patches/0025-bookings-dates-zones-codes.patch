@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index f04a6b5..62a973f 100644
+index f04a6b5..12e0679 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
 @@ -1,4 +1,5 @@
@@ -56,6 +56,18 @@ index f04a6b5..62a973f 100644
          : null;
      }
  
+@@ -899,6 +910,11 @@ export class ReservationsService {
+     nextEndDayId = await this.resolvedOrNull('days', nextEndDayId);
+     const nextPlaceId = await this.resolvedOrNull('places', place_id !== undefined ? (place_id || null) : (current.place_id ?? null));
+     const nextAssignmentId = await this.resolvedOrNull('day_assignments', assignment_id !== undefined ? (assignment_id || null) : (current.assignment_id ?? null));
++    // RMP: a form save of a stand-alone dated booking files it by its own date and clock (rally night included), as create
++    // does, not by a day the form posted (P7 R2, Fable 2 / Sol 5: a Monday 03:15 return saved under Monday, a 05:15 one
++    // under Sunday). One linked to a plan row keeps that row's day; a day-only move (no time sent) is left as it was.
++    if (resolvedType !== 'hotel' && !nextAssignmentId && reservation_time !== undefined && rmpHasDate(nextReservationTime)) nextDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationTime as string));
++    if (resolvedType !== 'hotel' && !nextAssignmentId && reservation_end_time !== undefined && rmpHasDate(nextReservationEndTime)) nextEndDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationEndTime as string));
+ 
+     // RS41. The `PlacesRepository.updatePlace`/PL11 precedent: the four
+     // legacy `COALESCE(?, col)` keep-if-null columns (`title`/`status`/
 diff --git a/server/tests/unit/nest/reservations.service.test.ts b/server/tests/unit/nest/reservations.service.test.ts
 index 10239e1..3be6474 100644
 --- a/server/tests/unit/nest/reservations.service.test.ts
@@ -170,7 +182,7 @@ index 87e0811..a26b9ee 100644
        </div>
  
 diff --git a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
-index 93576f0..364193c 100644
+index 93576f0..627d167 100644
 --- a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 @@ -10,6 +10,8 @@ import CustomTimePicker from '../../../../components/shared/CustomTimePicker'
@@ -182,30 +194,16 @@ index 93576f0..364193c 100644
  import { useBookingFollowUp } from '../../../../components/Planner/useBookingFollowUp'
  import { useBookingExpenseIntent } from '../../../../components/Planner/useBookingExpenseIntent'
  import {
-@@ -21,6 +23,9 @@ import { buildAssignmentOptions } from '../../../../components/Planner/assignmen
+@@ -21,6 +23,8 @@ import { buildAssignmentOptions } from '../../../../components/Planner/assignmen
  import type { BookingExpenseRequest } from '../../../../components/Planner/BookingCostsSection.types'
  import type { TripPlanner } from '../MTripShell'
  import { stayPlaces } from '../../../../utils/stayPlaces'
 +import { TRANSPORT_TYPE_OPTIONS } from '../../../../components/Planner/transportEndpoints' // RMP (P7 R1)
 +import { rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP (P7 R1)
-+import { rmpSetTransportType } from '../../../../rmp/transportIntent' // RMP (P7 R1)
  
  export interface MReservationSheetProps {
    planner: TripPlanner
-@@ -73,6 +78,12 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
-     tripId, original: editingReservation, travelerIds, pendingFiles, setPendingFiles,
-     upload: canUploadFiles ? fd => planner.tripActions.addFile(tripId, fd) : undefined, t,
-   })
-+  // RMP (P7 R1): Flight or Rental car picked here: the transport sheet takes over on the same day.
-+  const rmpOpenTransport = (type: string) => {
-+    setShowReservationModal(false); setEditingReservation(null)
-+    planner.setEditingTransport(null); planner.setTransitPrefill(null); planner.setTransportModalAutomated(false)
-+    planner.setTransportModalDayId(selectedDayId ?? null); rmpSetTransportType(type); planner.setShowTransportModal(true)
-+  }
-   const assignmentOptions = useMemo(
-     () => buildAssignmentOptions(days, assignments, t, locale),
-     [days, assignments, t, locale],
-@@ -144,7 +155,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -144,7 +148,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
  
    // Restrict non-hotel booking dates to the trip's span (#1662); hotels already
    // constrain to trip days via their day dropdowns.
@@ -214,7 +212,7 @@ index 93576f0..364193c 100644
    const tripMaxDate = dateBounds.max
  
    const handleClose = () => {
-@@ -196,11 +207,11 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -196,11 +200,11 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
          {/* BOOKING TYPE */}
          <Eyebrow className="mb-[6px] mt-2 uppercase">{t('reservations.bookingType')}</Eyebrow>
          <div className="flex flex-wrap gap-[6px]">
@@ -224,11 +222,11 @@ index 93576f0..364193c 100644
                key={value}
                type="button"
 -              onClick={() => set('type', value)}
-+              onClick={() => (rmpTransportTypeShown(value) ? rmpOpenTransport(value) : set('type', value))}
++              onClick={() => (rmpTransportTypeShown(value) ? planner.rmpOpenTransportOfType(value) : set('type', value))}
                aria-pressed={form.type === value}
                className={`flex items-center gap-[5px] rounded-full px-[11px] py-[6px] text-[0.71875rem] font-semibold ${
                  form.type === value
-@@ -233,7 +244,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -233,7 +237,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
                  <SheetDateField
                    value={startDate}
                    onChange={setStartDate}
@@ -237,7 +235,7 @@ index 93576f0..364193c 100644
                    max={tripMaxDate}
                  />
                </div>
-@@ -248,7 +259,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -248,7 +252,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
              <div className="mt-2 flex gap-2">
                <div className="min-w-0 flex-[1.2]">
                  <Eyebrow className="mb-[5px] uppercase">{t('reservations.endDate')}</Eyebrow>
@@ -246,7 +244,7 @@ index 93576f0..364193c 100644
                </div>
                <div className="min-w-0 flex-1">
                  <Eyebrow className="mb-[5px] uppercase">{t('reservations.endTime')}</Eyebrow>
-@@ -286,6 +297,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -286,6 +290,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
                placeholder={t('reservations.locationPlaceholder')}
                className={FIELD_CLS}
              />
@@ -254,7 +252,7 @@ index 93576f0..364193c 100644
            </>
          )}
  
-@@ -380,7 +392,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -380,7 +385,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
          <MBookingNotes t={t} value={form.notes} onChange={value => set('notes', value)} />
  
          {/* TRAVELERS */}
@@ -320,9 +318,24 @@ index cc170bd..25925f3 100644
  
    const hasEndpoints = !!from && !!to
 diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
-index 3b065b8..9189a88 100644
+index 3b065b8..ac3f313 100644
 --- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
 +++ b/client/src/pages/sharedTrip/SharedBookingsView.tsx
+@@ -1,4 +1,4 @@
+-import { Ticket, Train } from 'lucide-react'
++import { Plane, Ticket } from 'lucide-react' // RMP: Flights & rentals, not trains (P7 R2, Fable 4)
+ import type { Day, Reservation } from '../../types'
+ import { fs } from '../../components/shared/DialogShell'
+ import { SoftPill } from '../../components/Planner/planParts'
+@@ -34,7 +34,7 @@ export function SharedBookingsView({ reservations, days, tripCurrency }: SharedB
+     <div className="flex flex-col gap-8">
+       {transports.length > 0 && (
+         <section>
+-          <SectionTitle icon={<Train size={16} strokeWidth={2} />} title={t('trip.tabs.transports')}><CountPill>{transports.length}</CountPill></SectionTitle>
++          <SectionTitle icon={<Plane size={16} strokeWidth={2} />} title={t('trip.tabs.transports')}><CountPill>{transports.length}</CountPill></SectionTitle>
+           <CardGrid list={transports} days={days} tripCurrency={tripCurrency} />
+         </section>
+       )}
 @@ -79,6 +79,9 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
          {((r as { rmp_people?: string[] }).rmp_people?.length ?? 0) > 0 && (
            <div className="text-content-muted" style={fs(12, 'body')}>{(r as { rmp_people?: string[] }).rmp_people!.join(', ')}</div>
@@ -375,19 +388,29 @@ index b1b57fe..243cf70 100644
        planner.toast.error(t('reservations.toast.updateError'))
      }
 diff --git a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
-index 79e3c6e..1f96623 100644
+index 79e3c6e..b89df36 100644
 --- a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
 +++ b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
-@@ -16,6 +16,8 @@ import { orderedEndpoints, seatCells } from '../../../../utils/flightLegs'
+@@ -9,13 +9,17 @@ import { CardActions, CardDeleteSheet, CardFiles, CardNotes, CardTitleButton, Ca
+ import { CardGrid, Field, ReservationPluginSlots, SectionHeader, StatusDot, TabScroller, TravelerAvatars, TravelerFilterRow } from './tabChrome'
+ import { STATUS_COLOR, type MTabScreenProps } from './tabModel'
+ import { cardWhen, parseTransportMeta, timeRange } from './transportsModel'
+-import { BOOKING_TYPE_COLOR, hotelStayTimes } from '../../../../components/Planner/bookings/bookingsModel'
++import { BOOKING_TYPE_COLOR, TRANSPORT_TYPE_COLOR, hotelStayTimes } from '../../../../components/Planner/bookings/bookingsModel'
+ import { listSections, useReservationListFilter } from '../../../../components/Planner/bookings/useReservationListFilter'
+ import { useReservationCard } from '../../../../components/Planner/bookings/useReservationCard'
+ import { orderedEndpoints, seatCells } from '../../../../utils/flightLegs'
  import { filesFor } from '../../../../utils/reservationFiles'
  import { getNavigationTargets, openNavigationTarget } from '../../../../components/Planner/placeNavigation'
  import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
 +import { rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP (P7 R1)
++import { rmpIsTransportBooking } from '../../../../rmp/transportIntent' // RMP (P7 R2)
++import { rmpTransportWhere } from '../../../../rmp/transportText' // RMP (P7 R2)
  
  /**
   * Tab 2 — Buchungen. Real `planner.reservations` filtered to the non-transport
-@@ -27,7 +29,7 @@ import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
+@@ -27,7 +31,7 @@ import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
   */
  export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
    const { t, reservations, days } = planner
@@ -396,7 +419,7 @@ index 79e3c6e..1f96623 100644
    const {
      travelerFilter, groups, showTravelerFilter, toggleTravelerFilter, clearTravelerFilter, collapsed, toggleSection: toggle,
    } = useReservationListFilter(allBookings, days, planner.tripMembers.length)
-@@ -39,7 +41,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
+@@ -39,7 +43,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
      <TabScroller wide="full">
        {showTravelerFilter && (
          <TravelerFilterRow
@@ -405,6 +428,31 @@ index 79e3c6e..1f96623 100644
            active={travelerFilter}
            onToggle={toggleTravelerFilter}
            onClear={clearTravelerFilter}
+@@ -95,7 +99,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+ 
+   const meta = parseTransportMeta(res)
+   const TypeIcon = RES_ICONS[res.type as keyof typeof RES_ICONS] || RES_ICONS.other
+-  const typeColor = BOOKING_TYPE_COLOR[res.type] || '#6b7280'
++  const typeColor = BOOKING_TYPE_COLOR[res.type] || TRANSPORT_TYPE_COLOR[res.type] || '#6b7280' // RMP: a Flight or Rental car in its own colour (P7 R2, Neon 1)
+   const confirmed = res.status === 'confirmed'
+   const dotColor = confirmed ? STATUS_COLOR.confirmed : STATUS_COLOR.pending
+   const tint = confirmed ? 'rgba(47,163,122,.10)' : 'rgba(232,161,58,.12)'
+@@ -136,6 +140,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+ 
+   const openEdit = () => {
+     if (!canEdit) return
++    if (rmpIsTransportBooking(res)) { planner.rmpEditTransport(res); return } // RMP: a Flight or Rental car is edited in its own form (P7 R2, Neon 1 / Fable 1)
+     planner.setEditingReservation(res)
+     planner.setShowReservationModal(true)
+   }
+@@ -179,6 +184,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+           </button>
+ 
+           <CardLocation location={res.location} />
++          {rmpIsTransportBooking(res) && rmpTransportWhere(res) && <div dir="auto" data-rmp-route className="mt-2 truncate text-[0.71875rem] font-semibold text-m-ink">{rmpTransportWhere(res)}</div> /* RMP: a Flight's airports, a rental's pickup → return (P7 R2, Neon 1) */}
+ 
+           {res.notes?.trim() && (
+             <button type="button" onClick={onView} className="block w-full text-start">
 diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
 index 1bc8c45..4dc6d43 100644
 --- a/client/src/mobile/screens/trip/tabs/transportsModel.ts

@@ -269,7 +269,7 @@ index d406011..333f045 100644
            // Without the booked nights: the day already shows each of them as its
            // own pill, and the stop a booking writes for the drive would be that
 diff --git a/client/src/pages/tripPlanner/useTripPlanner.ts b/client/src/pages/tripPlanner/useTripPlanner.ts
-index 02287f6..6bcdb65 100644
+index 02287f6..143bb72 100644
 --- a/client/src/pages/tripPlanner/useTripPlanner.ts
 +++ b/client/src/pages/tripPlanner/useTripPlanner.ts
 @@ -7,7 +7,7 @@ import { useCanDo } from '../../store/permissionsStore'
@@ -281,15 +281,16 @@ index 02287f6..6bcdb65 100644
  import { resolvePluginIcon } from '../../components/shared/PluginIcon'
  import { useTranslation } from '../../i18n'
  import { authApi, tripsApi, healthApi, placesApi } from '../../api/client'
-@@ -73,6 +73,7 @@ import { useMailPrefillLink } from '../../components/MailIngest/useMailPrefillLi
+@@ -73,6 +73,8 @@ import { useMailPrefillLink } from '../../components/MailIngest/useMailPrefillLi
  import { usePlannerAddons } from './usePlannerAddons'
  import { RMP_HIDDEN_TABS } from '../../rmp/hidden' // RMP
  import { useRmpOverview } from '../../rmp/overviewDays' // RMP
 +import { rmpRenamePeople } from '../../rmp/people' // RMP
++import { rmpTransportOpeners, useRmpTransportEditGuard } from '../../rmp/transportIntent' // RMP (P7 R2)
  
  /**
   * The trip's roster from the server: the owner and the members. Null offline
-@@ -204,6 +205,7 @@ export function useTripPlanner() {
+@@ -204,6 +206,7 @@ export function useTripPlanner() {
    const refreshMembers = useCallback(async () => {
      const roster = await fetchRoster(tripId)
      if (roster) setTripMembers(roster)
@@ -297,7 +298,7 @@ index 02287f6..6bcdb65 100644
    }, [tripId])
    // A member added, removed or renamed elsewhere, and the trip going away under us.
    useTripRosterSync(tripId, refreshMembers)
-@@ -226,7 +228,7 @@ export function useTripPlanner() {
+@@ -226,7 +229,7 @@ export function useTripPlanner() {
    const TRIP_TABS = [
      { id: 'plan', label: t(TRIP_TAB_LABEL_KEYS.plan), icon: Map },
      ...(tourTab ? [{ id: 'tour-planner', label: t(TRIP_TAB_LABEL_KEYS['tour-planner']), icon: Mountain, desktopOnly: tourTab.desktopOnly }] : []),
@@ -306,7 +307,7 @@ index 02287f6..6bcdb65 100644
      { id: 'buchungen', label: t(TRIP_TAB_LABEL_KEYS.buchungen), shortLabel: t('trip.tabs.reservationsShort'), icon: Ticket },
      // Phone only: the desktop reaches the drive through the mode switch beside the
      // day plan, and a second entry point there would be a tab nobody needs.
-@@ -380,7 +382,9 @@ export function useTripPlanner() {
+@@ -380,7 +383,9 @@ export function useTripPlanner() {
    const [overviewSetAsideFor, setOverviewSetAsideFor] = useState<number | null>(null)
    const overviewShown = overviewRemembered && overviewSetAsideFor !== tripId
    // Road trip mode draws its own overview.
@@ -317,6 +318,23 @@ index 02287f6..6bcdb65 100644
    const hideOverview = useCallback(() => {
      if (overviewActive) setOverviewSetAsideFor(tripId)
    }, [overviewActive, tripId])
+@@ -668,6 +673,8 @@ export function useTripPlanner() {
+     editingTransport, setEditingTransport, setShowTransportModal, setTransportModalDayId,
+   })
+   useMailPrefillLink({ searchParams, setSearchParams, loaded: !isLoading && trip?.id === tripId, startImportReview })
++  // RMP: the booking editor never edits a Flight or Rental car; the transport form takes it (P7 R2, Neon 1 / Fable 1).
++  useRmpTransportEditGuard(showReservationModal, editingReservation, { setShowReservationModal, setEditingReservation, setEditingTransport, setTransportModalDayId, setTransportModalAutomated, setTransitPrefill, setTransitJourney, setShowTransportModal })
+ 
+   // ── The plan's booking detail ───────────────────────────────────────────────
+   // A click on a booking in the plan shows it first; the editor is one Edit away.
+@@ -797,6 +804,7 @@ export function useTripPlanner() {
+     transportModalDayId, setTransportModalDayId,
+     transportModalAutomated, setTransportModalAutomated, transitPrefill, setTransitPrefill, transitJourney, setTransitJourney,
+     openTransportEditor, changeTransitRoute,
++    ...rmpTransportOpeners({ setShowReservationModal, setEditingReservation, setEditingTransport, setTransportModalDayId, setTransportModalAutomated, setTransitPrefill, setTransitJourney, setShowTransportModal }), // RMP: Flight/Rental from a booking chooser, and their edits (P7 R2)
+     bookingDetail, openBookingDetail, openBookingFromDayList, closeBookingDetail, bookingDetailEditor, bookingDetailChangeRoute, showBookingOnMap, isBookingOnMap,
+     reservationPrefill, transportPrefill, importReviewActive, startImportReview, advanceImportReview,
+     receiptExpense, clearReceiptExpense: () => setReceiptExpense(null),
 diff --git a/client/src/hooks/useRouteCalculation.ts b/client/src/hooks/useRouteCalculation.ts
 index 7c92ef1..0b868e0 100644
 --- a/client/src/hooks/useRouteCalculation.ts

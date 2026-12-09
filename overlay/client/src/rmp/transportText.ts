@@ -30,3 +30,12 @@ export function rmpTransportWhere(r: Transportish | null | undefined): string {
   const { from, to } = rmpTransportEnds(r)
   return [from, to].filter(Boolean).join(' → ')
 }
+
+/** RMP (P7 R2, Fable 5): the plan's venues that match what is typed stay at the top of the pickup/return picker at any
+ *  length ("Edw" and on kept the Edwards race shop off the list), the public search after them, without a result that
+ *  repeats a venue's place. */
+export function rmpWithPlanVenues<T extends { lat?: unknown; lng?: unknown }, P extends { lat: number; lng: number }>(venues: readonly P[], results: readonly T[], matches: (p: P) => boolean): (T | P)[] {
+  const mine = venues.filter(matches)
+  const near = (r: T) => mine.some(p => Math.abs(Number(r.lat) - p.lat) < 1e-4 && Math.abs(Number(r.lng) - p.lng) < 1e-4)
+  return [...mine, ...results.filter(r => !near(r))]
+}

@@ -1,15 +1,17 @@
 diff --git a/client/src/components/Planner/TransportModal.tsx b/client/src/components/Planner/TransportModal.tsx
-index 5220589..2b990fc 100644
+index 5220589..b15401b 100644
 --- a/client/src/components/Planner/TransportModal.tsx
 +++ b/client/src/components/Planner/TransportModal.tsx
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,8 @@
 +import { rmpHidden, rmpTransportTypeShown } from '../../rmp/hidden' // RMP: Flight and Rental only (P7); no public transit (P7 R1)
 +import { rmpCrewMembers } from '../../rmp/notePeople' // RMP: the crew, not an admin who set the plan up (P7 R1, Neon 4)
 +import { rmpTakeTransportType } from '../../rmp/transportIntent' // RMP: the type the booking chooser picked (P7 R1)
++import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpTransportFormMissing } from '../../rmp/transportDates' // RMP (P7 R2)
++import { RmpNightHint } from '../../rmp/transportHints' // RMP (P7 R2)
  import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react'
  import { useParams } from 'react-router'
  import { X, Trash2, ChevronUp, ChevronDown, CalendarDays } from 'lucide-react'
-@@ -28,7 +31,7 @@ import { INPUT, READONLY_BOX, GRID_2, GRID_3, PANEL, SEARCH_ON_PANEL, EditorFiel
+@@ -28,7 +33,7 @@ import { INPUT, READONLY_BOX, GRID_2, GRID_3, PANEL, SEARCH_ON_PANEL, EditorFiel
  import { fs, Eyebrow, type StatusTone } from './bookings/bookingParts'
  import { deleteBodyKey, typeInfo } from './bookings/bookingsModel'
  import {
@@ -18,7 +20,7 @@ index 5220589..2b990fc 100644
    transportDayOptions, type StationWaypointForm, type WaypointForm,
  } from './transportEndpoints'
  import { useTransportForm } from './useTransportForm'
-@@ -37,6 +40,8 @@ import { useBookingExpenseIntent } from './useBookingExpenseIntent'
+@@ -37,6 +42,8 @@ import { useBookingExpenseIntent } from './useBookingExpenseIntent'
  import { useBookingFileAttach } from './useBookingFileAttach'
  import { useBookingFollowUp } from './useBookingFollowUp'
  
@@ -27,7 +29,7 @@ index 5220589..2b990fc 100644
  const defaultForm = {
    ...EMPTY_TRANSPORT_FIELDS,
    url: '',
-@@ -136,6 +141,8 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+@@ -136,14 +143,18 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
          meta_seat: meta.seat || '',
        }),
      })
@@ -36,7 +38,30 @@ index 5220589..2b990fc 100644
      // Keyed only on what opens a different form. A store refresh while the dialog
      // is open (a socket reconnect re-reads the trip, a fellow traveller's cost) must
      // not reseed it and wipe what the user is typing (#3069).
-@@ -205,7 +212,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+   }, [isOpen, reservation, prefill, selectedDayId])
+ 
++  // RMP (P7 R2, Fable 6): a Flight or Rental car needs its days and both ends before Add.
++  const rmpMissing = rmpTransportFormMissing(form, waypoints, fromPick, toPick, reservation ?? prefill)
+   const handleSubmit = async (e?: React.FormEvent) => {
+     e?.preventDefault()
+-    if (!form.title.trim()) return
++    if (!form.title.trim() || rmpMissing) return
+     if (filesNeedConnection(pendingFiles, !!onFileUpload)) { toast.error(t('reservations.filesNeedConnection')); return }
+     await saveTransport()
+   }
+@@ -188,9 +199,10 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+       <CustomSelect value={value} onChange={onChange} placeholder={t('dayplan.dayN', { n: '?' })} options={dayOptions} size="sm" />
+     </EditorField>
+   )
+-  const timeField = (label: string, value: string, onChange: (value: string) => void) => (
++  const timeField = (label: string, value: string, onChange: (value: string) => void, rmpDay?: string | number) => (
+     <EditorField label={label}>
+       <CustomTimePicker value={value} onChange={onChange} />
++      {rmpDay !== undefined && <RmpNightHint days={days} dayId={rmpDay} time={value} /> /* RMP (P7 R2, Opus 2) */}
+     </EditorField>
+   )
+   const zoneField = (label: string, tz: string) => (
+@@ -205,7 +217,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
    // edited again through "change route" with the switch hidden. A trip without
    // dates has no day to depart on, so it gets the manual form alone. The switch
    // sits in the head band, which stays put while the body swaps modes.
@@ -45,7 +70,48 @@ index 5220589..2b990fc 100644
      <span className="ms-auto">
        <Segmented
          label={`${t('transport.modeManual')} / ${t('transport.modeAutomated')}`}
-@@ -343,10 +350,10 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+@@ -224,6 +236,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+   let headerSub: string | undefined
+   if (automated) headerSub = t('transit.searchHint')
+   else if (!form.title.trim()) headerSub = `${t('reservations.titleLabel')} *`
++  else if (rmpMissing) headerSub = rmpMissing // RMP (P7 R2, Fable 6)
+   else if (routeNames.length >= 2) headerSub = routeNames.join(' → ')
+ 
+   const header = (
+@@ -238,7 +251,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+         value: form.title,
+         onChange: value => set('title', value),
+         label: t('reservations.titleLabel'),
+-        placeholder: t('reservations.titlePlaceholder'),
++        placeholder: RMP_TRANSPORT_TITLE_PLACEHOLDER, // RMP (P7 R2, Opus 4 / Fable 8)
+         required: true,
+       }}
+       sub={headerSub}
+@@ -278,7 +291,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+       <FooterSpacer />
+       <DialogButton onClick={onClose}>{t('common.cancel')}</DialogButton>
+       {!automated && (
+-        <DialogButton variant="primary" onClick={() => handleSubmit()} disabled={isSaving || !form.title.trim()}>
++        <DialogButton variant="primary" onClick={() => handleSubmit()} disabled={isSaving || !form.title.trim() || !!rmpMissing}>
+           {isSaving ? t('common.saving') : reservation ? t('common.update') : t('common.add')}
+         </DialogButton>
+       )}
+@@ -330,7 +343,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+                 {!isFirst && (
+                   <div className={wp.airport ? GRID_3 : GRID_2}>
+                     {dayField(t('reservations.arrivalDate'), wp.arrDayId, v => updateWp({ arrDayId: v }))}
+-                    {timeField(t('reservations.arrivalTime'), wp.arrTime, v => updateWp({ arrTime: v }))}
++                    {timeField(t('reservations.arrivalTime'), wp.arrTime, v => updateWp({ arrTime: v }), wp.arrDayId)}
+                     {wp.airport && zoneField(t('reservations.meta.arrivalTimezone'), wp.airport.tz)}
+                   </div>
+                 )}
+@@ -338,15 +351,15 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+                   <>
+                     <div className={wp.airport ? GRID_3 : GRID_2}>
+                       {dayField(t('reservations.departureDate'), wp.depDayId, v => updateWp({ depDayId: v }))}
+-                      {timeField(t('reservations.departureTime'), wp.depTime, v => updateWp({ depTime: v }))}
++                      {timeField(t('reservations.departureTime'), wp.depTime, v => updateWp({ depTime: v }), wp.depDayId)}
+                       {wp.airport && zoneField(t('reservations.meta.departureTimezone'), wp.airport.tz)}
                      </div>
                      <div className={writesFlightLegs ? GRID_4 : GRID_3}>
                        <EditorField label={t('reservations.meta.airline')}>
@@ -58,7 +124,21 @@ index 5220589..2b990fc 100644
                        </EditorField>
                        <EditorField label={t('reservations.meta.seat')}>
                          <input type="text" value={wp.seat} onChange={e => updateWp({ seat: e.target.value })} placeholder="12A" className={INPUT} />
-@@ -531,7 +538,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+@@ -500,11 +513,11 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
+ 
+         <div className={GRID_2}>
+           {dayField(isCar ? t('reservations.pickupDate') : t('reservations.date'), form.start_day_id, value => set('start_day_id', value))}
+-          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v))}
++          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v), form.start_day_id)}
+         </div>
+         <div className={GRID_2}>
+           {dayField(isCar ? t('reservations.returnDate') : t('reservations.endDate'), form.end_day_id, value => set('end_day_id', value))}
+-          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v))}
++          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v), form.end_day_id)}
+         </div>
+       </div>
+     </DialogSection>
+@@ -531,7 +544,7 @@ export function TransportModal({ isOpen, onClose, onSave, reservation, days, sel
          <>
            {/* Travelers: trip members and guests on this booking (#1517) */}
            <DialogSection label={t('reservations.travelers.label')}>
@@ -68,20 +148,22 @@ index 5220589..2b990fc 100644
  
            {form.type === 'flight' ? flightRoute() : stationRoute ? trainRoute() : plainRoute()}
 diff --git a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
-index c713bf0..8e28cbe 100644
+index c713bf0..d5132a7 100644
 --- a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
-@@ -1,5 +1,8 @@
+@@ -1,5 +1,10 @@
 +import { rmpHidden, rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP: Flight and Rental only (P7); no public transit (P7 R1)
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP (P7 R1, Neon 4)
 +import { rmpTakeTransportType } from '../../../../rmp/transportIntent' // RMP (P7 R1)
++import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpTransportFormMissing } from '../../../../rmp/transportDates' // RMP (P7 R2)
++import { RmpNightHint } from '../../../../rmp/transportHints' // RMP (P7 R2)
  import { useEffect, useMemo, useState } from 'react'
 -import { ChevronDown, ChevronUp, Plus, TrainFront, TramFront, X } from 'lucide-react'
 +import { ChevronDown, ChevronUp, Plane, Plus, TramFront, X } from 'lucide-react'
  import MSheet from '../../../components/MSheet'
  import { MBookingCodeStatus, MBookingNotes, MBookingTravelers, MRouteStopCard } from './MBookingFields'
  import { useTripAddonEnabled } from '../../../../store/tripAddonsStore'
-@@ -13,7 +16,7 @@ import { toLocationPicks } from '../../../../components/Planner/locationPicks'
+@@ -13,7 +18,7 @@ import { toLocationPicks } from '../../../../components/Planner/locationPicks'
  import TransitSearchPanel from '../../../../components/Planner/TransitSearchPanel'
  import { getTransitDayPlaces } from '../../../../components/Planner/transitDayPlaces'
  import {
@@ -90,7 +172,7 @@ index c713bf0..8e28cbe 100644
    transportDayOptions, type StationWaypointForm, type WaypointForm,
  } from '../../../../components/Planner/transportEndpoints'
  import { useTransportForm } from '../../../../components/Planner/useTransportForm'
-@@ -27,6 +30,8 @@ import type { BookingReviewDraft } from '../../../../components/Planner/parsedIt
+@@ -27,6 +32,8 @@ import type { BookingReviewDraft } from '../../../../components/Planner/parsedIt
  import type { BookingExpenseRequest } from '../../../../components/Planner/BookingCostsSection.types'
  import type { TripPlanner } from '../MTripShell'
  
@@ -99,7 +181,7 @@ index c713bf0..8e28cbe 100644
  export interface MTransportFormSheetProps {
    planner: TripPlanner
    onOpenExpense: (req: BookingExpenseRequest) => void
-@@ -100,13 +105,15 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -100,13 +107,15 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
        dayId: transportModalDayId ?? '',
        stopDaysFromEndpoints: true,
      })
@@ -116,7 +198,19 @@ index c713bf0..8e28cbe 100644
  
    const dayOptions = transportDayOptions(days, t, locale)
  
-@@ -169,7 +176,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -129,8 +138,10 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+     return r
+   }
+ 
++  // RMP (P7 R2, Fable 6): a Flight or Rental car needs its days and both ends before Add.
++  const rmpMissing = rmpTransportFormMissing(form, waypoints, fromPick, toPick, res ?? prefill)
+   const handleSubmit = async () => {
+-    if (!form.title.trim() || isSaving) return
++    if (!form.title.trim() || isSaving || rmpMissing) return
+     if (filesNeedConnection(pendingFiles, canUploadFiles)) { toast.error(t('reservations.filesNeedConnection')); return }
+     const withExpense = expense.take()
+     setIsSaving(true)
+@@ -169,7 +180,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
        discardGuard={showTransportModal ? { form, waypoints, trainWaypoints, carStops, files: pendingFiles.length, travelers: [...travelerIds] } : undefined}
      >
        <FormSheetHeader
@@ -125,7 +219,24 @@ index c713bf0..8e28cbe 100644
          title={headerTitle}
          onClose={handleClose}
          closeLabel={t('common.close')}
-@@ -307,11 +314,11 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -277,9 +288,10 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+               type="text"
+               value={form.title}
+               onChange={e => set('title', e.target.value)}
+-              placeholder={t('reservations.titlePlaceholder')}
++              placeholder={RMP_TRANSPORT_TITLE_PLACEHOLDER /* RMP (P7 R2, Opus 4 / Fable 8) */}
+               className={FIELD_CLS}
+             />
++            {form.title.trim() && rmpMissing && <div data-rmp-missing className="mt-1 text-[11px] text-m-muted">{rmpMissing}</div>}
+ 
+             {/* ROUTE */}
+             {form.type === 'flight' ? (
+@@ -304,14 +316,16 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+                           onTimesChange={updateWp}
+                           dayOptions={dayOptions}
+                         >
++                          {!isFirst && <RmpNightHint days={days} dayId={wp.arrDayId} time={wp.arrTime} className="mt-1 text-[11px] text-m-muted" /> /* RMP (P7 R2) */}
++                          {!isLast && <RmpNightHint days={days} dayId={wp.depDayId} time={wp.depTime} className="mt-1 text-[11px] text-m-muted" />}
                            <div className="mt-2 flex gap-2">
                              <div className="min-w-0 flex-[1.2]">
                                <Eyebrow className="mb-[5px] truncate uppercase">{t('reservations.meta.airline')}</Eyebrow>
@@ -139,7 +250,23 @@ index c713bf0..8e28cbe 100644
                              </div>
                              <div className="min-w-0 flex-[0.7]">
                                <Eyebrow className="mb-[5px] truncate uppercase">{t('reservations.meta.seat')}</Eyebrow>
-@@ -523,7 +530,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -493,6 +507,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+                   <div className="min-w-0 flex-1">
+                     <Eyebrow className="mb-[5px] uppercase">{form.type === 'car' ? t('reservations.pickupTime') : t('reservations.startTime')}</Eyebrow>
+                     <CustomTimePicker value={form.departure_time} onChange={v => set('departure_time', v)} />
++                    <RmpNightHint days={days} dayId={form.start_day_id} time={form.departure_time} className="mt-1 text-[11px] text-m-muted" />
+                   </div>
+                 </div>
+ 
+@@ -505,6 +520,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+                   <div className="min-w-0 flex-1">
+                     <Eyebrow className="mb-[5px] uppercase">{form.type === 'car' ? t('reservations.returnTime') : t('reservations.endTime')}</Eyebrow>
+                     <CustomTimePicker value={form.arrival_time} onChange={v => set('arrival_time', v)} />
++                    <RmpNightHint days={days} dayId={form.end_day_id} time={form.arrival_time} className="mt-1 text-[11px] text-m-muted" />
+                   </div>
+                 </div>
+               </>
+@@ -523,7 +539,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
              <MBookingNotes t={t} value={form.notes} onChange={value => set('notes', value)} />
  
              {/* TRAVELERS */}
@@ -148,6 +275,15 @@ index c713bf0..8e28cbe 100644
  
              {/* FILES + COSTS */}
              <MBookingFilesCosts
+@@ -560,7 +576,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+           cancelLabel={t('common.cancel')}
+           onSubmit={handleSubmit}
+           submitLabel={isSaving ? t('common.saving') : res ? t('common.update') : t('common.add')}
+-          submitDisabled={!form.title.trim() || isSaving}
++          submitDisabled={!form.title.trim() || isSaving || !!rmpMissing}
+         />
+       )}
+     </MSheet>
 diff --git a/server/src/nest/app.module.ts b/server/src/nest/app.module.ts
 index cda214f..363ba33 100644
 --- a/server/src/nest/app.module.ts
@@ -232,19 +368,27 @@ index e17502c..fadd015 100644
        setDemoMode(!!config?.demo_mode)
        if (config?.dev_mode) setDevMode(true)
 diff --git a/client/src/pages/TripPlannerPage.tsx b/client/src/pages/TripPlannerPage.tsx
-index 1a62b8a..cd7f340 100644
+index 1a62b8a..05e4e3a 100644
 --- a/client/src/pages/TripPlannerPage.tsx
 +++ b/client/src/pages/TripPlannerPage.tsx
-@@ -52,6 +52,8 @@ import PanelResizeHandle from '../components/Planner/PanelResizeHandle'
+@@ -52,6 +52,7 @@ import PanelResizeHandle from '../components/Planner/PanelResizeHandle'
  import TourGpxDropZone from '../components/Tours/TourGpxDropZone'
  import { tripHelpScreen } from './tripPlanner/tripHelpScreen'
  import { rmpHidden } from '../rmp/hidden' // RMP
 +import { rmpTransportTypeShown } from '../rmp/hidden' // RMP: Flight and Rental car on the Bookings tab (P7 R1)
-+import { rmpSetTransportType } from '../rmp/transportIntent' // RMP (P7 R1)
  
  export default function TripPlannerPage(): React.ReactElement | null {
    // ViewportRoute in App.tsx picks the branch now, so the phone screen is a
-@@ -722,14 +724,14 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
+@@ -101,7 +102,7 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
+     showTransportModal, setShowTransportModal, editingTransport, setEditingTransport,
+     transportModalDayId, setTransportModalDayId,
+     transportModalAutomated, setTransportModalAutomated, transitPrefill, setTransitPrefill, transitJourney, setTransitJourney,
+-    openTransportEditor, changeTransitRoute,
++    openTransportEditor, changeTransitRoute, rmpOpenTransportOfType,
+     bookingDetail, openBookingDetail, openBookingFromDayList, closeBookingDetail, bookingDetailEditor, bookingDetailChangeRoute, showBookingOnMap, isBookingOnMap,
+     reservationPrefill, transportPrefill, importReviewActive, advanceImportReview,
+     receiptExpense, clearReceiptExpense,
+@@ -722,14 +723,14 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
              <LazyPanel id="buchungen">
                <ReservationsPanel
                  tripId={tripId}
@@ -261,41 +405,151 @@ index 1a62b8a..cd7f340 100644
                  onDelete={handleDeleteReservation}
                  onNavigateToFiles={() => handleTabChange('dateien')}
                  tripMembers={tripMembers}
-@@ -831,7 +833,7 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
+@@ -831,7 +832,7 @@ function TripPlannerPageDesktop(): React.ReactElement | null {
          onCoverUpdate={applyTripCoverUpdate}
        />
        <TripMembersModal isOpen={showMembersModal} onClose={() => setShowMembersModal(false)} tripId={tripId} tripTitle={trip?.title} onMembersChanged={refreshMembers} editTrip={trip && can('trip_edit', trip) ? { trip, onSave: saveTrip, onCoverUpdate: applyTripCoverUpdate } : undefined} />
 -      <ReservationModal isOpen={showReservationModal} onClose={() => { if (importReviewActive) { advanceImportReview() } else { setShowReservationModal(false); setEditingReservation(null); setBookingForAssignmentId(null) } }} onSave={async (data, steps) => { const r = await handleSaveReservation(data, steps); if (importReviewActive && r) advanceImportReview(); return r }} reservation={editingReservation} prefill={reservationPrefill} days={days} places={places} assignments={assignments} selectedDayId={selectedDayId} files={files} onFileUpload={canUploadFiles ? (fd) => tripActions.addFile(tripId, fd) : undefined} onFileDelete={(id) => tripActions.deleteFile(tripId, id)} accommodations={tripAccommodations} defaultAssignmentId={bookingForAssignmentId} onOpenExpense={openBookingExpense} tripMembers={tripMembers} />
-+      <ReservationModal isOpen={showReservationModal} onPickTransport={can('day_edit', trip) ? (type) => { setShowReservationModal(false); setEditingReservation(null); setEditingTransport(null); setTransitPrefill(null); setTransportModalAutomated(false); setTransportModalDayId(selectedDayId ?? null); rmpSetTransportType(type); setShowTransportModal(true) } : undefined} onClose={() => { if (importReviewActive) { advanceImportReview() } else { setShowReservationModal(false); setEditingReservation(null); setBookingForAssignmentId(null) } }} onSave={async (data, steps) => { const r = await handleSaveReservation(data, steps); if (importReviewActive && r) advanceImportReview(); return r }} reservation={editingReservation} prefill={reservationPrefill} days={days} places={places} assignments={assignments} selectedDayId={selectedDayId} files={files} onFileUpload={canUploadFiles ? (fd) => tripActions.addFile(tripId, fd) : undefined} onFileDelete={(id) => tripActions.deleteFile(tripId, id)} accommodations={tripAccommodations} defaultAssignmentId={bookingForAssignmentId} onOpenExpense={openBookingExpense} tripMembers={tripMembers} />
++      <ReservationModal isOpen={showReservationModal} onPickTransport={can('day_edit', trip) ? rmpOpenTransportOfType : undefined} onClose={() => { if (importReviewActive) { advanceImportReview() } else { setShowReservationModal(false); setEditingReservation(null); setBookingForAssignmentId(null) } }} onSave={async (data, steps) => { const r = await handleSaveReservation(data, steps); if (importReviewActive && r) advanceImportReview(); return r }} reservation={editingReservation} prefill={reservationPrefill} days={days} places={places} assignments={assignments} selectedDayId={selectedDayId} files={files} onFileUpload={canUploadFiles ? (fd) => tripActions.addFile(tripId, fd) : undefined} onFileDelete={(id) => tripActions.deleteFile(tripId, id)} accommodations={tripAccommodations} defaultAssignmentId={bookingForAssignmentId} onOpenExpense={openBookingExpense} tripMembers={tripMembers} />
        {showTransportModal && (
          <ErrorBoundary boundaryId="planner-panel:transport" fallback={null}>
            <Suspense fallback={null}>
+diff --git a/client/src/pages/sharedTrip/sharedTripModel.ts b/client/src/pages/sharedTrip/sharedTripModel.ts
+index 7d71e42..2916bb7 100644
+--- a/client/src/pages/sharedTrip/sharedTripModel.ts
++++ b/client/src/pages/sharedTrip/sharedTripModel.ts
+@@ -163,7 +163,7 @@ export function spanLabelKey(type: string, phase: SpanPhase): string | null {
+   const pick = (start: string, end: string, middle: string) => `reservations.span.${phase === 'start' ? start : phase === 'end' ? end : middle}`
+   if (type === 'flight') return pick('departure', 'arrival', 'inTransit')
+   if (type === 'car') return pick('pickup', 'return', 'active')
+-  if (type === 'parking') return pick('dropOff', 'pickup', 'ongoing')
++  if (type === 'parking') return pick('dropOff', 'until', 'ongoing') // RMP: From … Until (P7 R2, Sol 7 / Neon 4)
+   return pick('start', 'end', 'ongoing')
+ }
+ 
 diff --git a/client/src/components/Planner/transportEndpoints.ts b/client/src/components/Planner/transportEndpoints.ts
-index 702a125..e8dd6f2 100644
+index 702a125..73d2ff3 100644
 --- a/client/src/components/Planner/transportEndpoints.ts
 +++ b/client/src/components/Planner/transportEndpoints.ts
-@@ -545,7 +545,20 @@ export function buildTransportPayload(
+@@ -19,6 +19,7 @@ import type { Airport } from './AirportSelect';
+ import { importedPriceEntry } from './importedPrice';
+ import type { LocationPoint } from './LocationSelect';
+ import type { BookingReviewDraft } from './parsedItemToDraft';
++import { rmpCivilDayId, rmpKeepFlightEnds, rmpLegCivilDayId, rmpLegDates, rmpSavedEnd, rmpTransportDates } from '../../rmp/transportDates'; // RMP (P7 R2)
+ 
+ /**
+  * The transport booking form both shells edit, the desktop TransportModal and the
+@@ -229,6 +230,9 @@ export interface TransportLegMeta {
+   arr_day_id?: number | null;
+   arr_time?: string | null;
+   day_positions?: Record<string, number>;
++  /** RMP: each end's civil date beside its filing day (rmp/transportDates rmpLegDates). */
++  dep_date?: string;
++  arr_date?: string;
+ }
+ 
+ /** The flat metadata a transport form reads back. */
+@@ -264,8 +268,9 @@ export function transportFieldsFrom(src: Reservation, days: Day[], type: Transpo
+     status: src.status === 'confirmed' ? 'confirmed' : 'pending',
+     // For an edit, keep the saved day; for an imported prefill (no day_id), resolve it
+     // from the parsed pick-up/return date so the date isn't lost on save.
+-    start_day_id: src.day_id ?? resolveDayId(days, splitReservationDateTime(src.reservation_time).date),
+-    end_day_id: src.end_day_id ?? resolveDayId(days, splitReservationDateTime(src.reservation_end_time).date),
++    // RMP (P7 R2): the pickers open on each end's civil date (rmp/transportDates).
++    start_day_id: rmpTransportDates(days, src).seeded.from || (src.day_id ?? resolveDayId(days, splitReservationDateTime(src.reservation_time).date)),
++    end_day_id: rmpTransportDates(days, src).seeded.to || (src.end_day_id ?? resolveDayId(days, splitReservationDateTime(src.reservation_end_time).date)),
+     departure_time: splitReservationDateTime(src.reservation_time).time ?? '',
+     arrival_time: splitReservationDateTime(src.reservation_end_time).time ?? '',
+     confirmation_number: src.confirmation_number || '',
+@@ -327,18 +332,25 @@ function waypointRows<W>(
+   // move the booking to another day on a plain re-save.
+   const endpointDayId = (ep?: { local_date?: string | null } | null) =>
+     opts.isEdit ? '' : resolveDayId(days, ep?.local_date);
++  const rmpSaved = { from: rmpSavedEnd(src, 'from'), to: rmpSavedEnd(src, 'to') }; // RMP (P7 R2)
+   return eps.map((ep, i) => {
+     const legInto = metaLegs[i - 1]; // leg arriving INTO waypoint i
+     const legOut = metaLegs[i]; // leg departing FROM waypoint i
+     const isFirst = i === 0;
+     const isLast = i === eps.length - 1;
+     const stopDay = opts.stopDaysFromEndpoints && !isFirst && !isLast ? resolveDayId(days, ep?.local_date) : '';
+-    return row(ep, legOut, isFirst, {
++    const when = {
+       arrDayId: legInto?.arr_day_id ?? (endpointDayId(ep) || (isLast ? (src.end_day_id ?? '') : stopDay)),
+       arrTime: legInto?.arr_time ?? (!isFirst ? (ep.local_time ?? '') : ''),
+       depDayId: legOut?.dep_day_id ?? (endpointDayId(ep) || (isFirst ? (src.day_id ?? '') : stopDay)),
+       depTime: legOut?.dep_time ?? (!isLast ? (ep.local_time ?? '') : ''),
+-    });
++    };
++    // RMP (P7 R2): an edit opens each end on its civil date, not the rally day it is filed on (rmp/transportDates).
++    if (opts.isEdit) {
++      when.depDayId = rmpLegCivilDayId(days, when.depDayId, legOut?.dep_date ?? (isFirst ? rmpSaved.from.date : null), when.depTime);
++      when.arrDayId = rmpLegCivilDayId(days, when.arrDayId, legInto?.arr_date ?? (isLast ? rmpSaved.to.date : null), when.arrTime);
++    }
++    return row(ep, legOut, isFirst, when);
+   });
+ }
+ 
+@@ -347,11 +359,12 @@ function legacyDays(src: Reservation, days: Day[], opts: RouteSeedOptions) {
+   const eps = src.endpoints || [];
+   const endpointDayId = (ep?: { local_date?: string | null } | null) =>
+     opts.isEdit ? '' : resolveDayId(days, ep?.local_date);
++  const rmpFrom = rmpSavedEnd(src, 'from'), rmpTo = rmpSavedEnd(src, 'to'); // RMP (P7 R2): civil dates (rmp/transportDates)
+   return {
+     from: eps.find((e) => e.role === 'from'),
+     to: eps.find((e) => e.role === 'to'),
+-    depDay: endpointDayId(eps.find((e) => e.role === 'from')) || (src.day_id ?? ''),
+-    arrDay: endpointDayId(eps.find((e) => e.role === 'to')) || (src.end_day_id ?? src.day_id ?? ''),
++    depDay: endpointDayId(eps.find((e) => e.role === 'from')) || (opts.isEdit ? rmpCivilDayId(days, src.day_id, rmpFrom.date, rmpFrom.time) : (src.day_id ?? '')),
++    arrDay: endpointDayId(eps.find((e) => e.role === 'to')) || (opts.isEdit ? rmpCivilDayId(days, src.end_day_id ?? src.day_id, rmpTo.date, rmpTo.time) : (src.end_day_id ?? src.day_id ?? '')),
+   };
+ }
+ 
+@@ -545,13 +558,22 @@ export function buildTransportPayload(
      return day?.date ? `${day.date}T${time}` : time;
    };
  
-+  // RMP (P7 R1, Sol 1): a booking in the rally night (03:15 on Monday, filed on Sunday's rally day) is edited with Sunday's
-+  // day selected; an unchanged save must keep Monday, the civil date it was saved with. While the row's day is the day the
-+  // booking is filed on, its saved civil date wins; a day the chief changed is taken at its own date.
-+  const savedStart = reservation ? (reservation.endpoints?.find((e) => e.role === 'from')?.local_date ?? reservation.reservation_time?.slice(0, 10) ?? null) : null;
-+  const savedEnd = reservation ? (reservation.endpoints?.find((e) => e.role === 'to')?.local_date ?? reservation.reservation_end_time?.slice(0, 10) ?? null) : null;
-+  const civil = (id: string | number, savedDayId: number | null | undefined, saved: string | null): string | null => {
-+    const d = days.find((x) => x.id === Number(id));
-+    if (!d) return null;
-+    return reservation && savedDayId != null && Number(id) === Number(savedDayId) && saved && /^\d{4}-\d{2}-\d{2}$/.test(saved) ? saved : d.date ?? null;
-+  };
++  // RMP (P7 R2, Sol 5 / Fable 2 / Opus 7): the pickers hold civil dates; each end is filed by its date and clock on the
++  // rally-day rule (rmp/transportDates).
++  const rmpDates = rmpTransportDates(days, reservation);
    const dayDate = (id: string | number): string | null => days.find((d) => d.id === Number(id))?.date ?? null;
-+  const startCivil = (id: string | number) => civil(id, reservation?.day_id, savedStart);
-+  const endCivil = (id: string | number) => civil(id, reservation?.end_day_id ?? reservation?.day_id, savedEnd);
++  const startCivil = (id: string | number) => rmpDates.civil(id, 'from');
++  const endCivil = (id: string | number) => rmpDates.civil(id, 'to');
 +  const buildTimeOn = (date: string | null, time: string): string | null => (!time ? null : date ? `${date}T${time}` : time);
    // Flight route as an ordered list of airports (origin .. stops .. destination).
    const flightWps = form.type === 'flight' ? waypoints.filter((w) => w.airport) : [];
    // A flight without a single airport (one created over MCP with a day and times
-@@ -647,7 +660,7 @@ export function buildTransportPayload(
+   // but no endpoints) takes its day, times, airline and seat from the raw rows, as
+   // a train without stations does; otherwise a save wiped them (#3070).
+-  const flightAnchors = flightWps.length > 0 || form.type !== 'flight' ? flightWps : waypoints;
++  // RMP (P7 R2, Astra 1): a flight whose first or last row has no airport (one saved with its airports in metadata only, an
++  // end being replaced) anchors on its rows, so a lone picked arrival stays the arrival and the other end keeps its own.
++  const rmpRowsAnchor = form.type === 'flight' && !(waypoints[0]?.airport && waypoints[waypoints.length - 1]?.airport);
++  const flightAnchors = rmpRowsAnchor ? waypoints : flightWps.length > 0 || form.type !== 'flight' ? flightWps : waypoints;
+   const firstWp = flightAnchors[0];
+   const lastWp = flightAnchors[flightAnchors.length - 1];
+   // Only geocoded stations become map endpoints and legs.
+@@ -588,10 +610,13 @@ export function buildTransportPayload(
+           ...(w.airline ? { airline: w.airline } : {}),
+           ...(w.flight_number ? { flight_number: w.flight_number } : {}),
+           ...legSchedule(w, next, origLegs[i]),
++          // RMP (P7 R2, Sol 2): filing days by the rally-day rule, with each end's civil date beside them.
++          ...rmpLegDates(days, { dayId: w.depDayId, time: w.depTime, date: i === 0 ? startCivil(w.depDayId) : null }, { dayId: next.arrDayId, time: next.arrTime, date: i === flightWps.length - 2 ? endCivil(next.arrDayId) : null }),
+         };
+       });
+     }
+     if (firstWp?.seat) metadata.seat = firstWp.seat;
++    rmpKeepFlightEnds(metadata, reservation, { from: !!firstWp?.airport, to: !!lastWp?.airport }); // RMP (P7 R2, Astra 1)
+   } else if (stationRoute) {
+     // Flat keys mirror the first leg so legacy readers keep working.
+     if (firstTrainWp?.train_number) metadata.train_number = firstTrainWp.train_number;
+@@ -642,12 +667,12 @@ export function buildTransportPayload(
+   const endpoints: NewEndpoint[] = [];
+   if (form.type === 'flight') {
+     flightWps.forEach((w, i) => {
+-      const isFirst = i === 0;
+-      const isLast = i === flightWps.length - 1;
++      const isFirst = rmpRowsAnchor ? w === waypoints[0] : i === 0; // RMP: by its row when anchored on the rows (P7 R2)
++      const isLast = rmpRowsAnchor ? w === waypoints[waypoints.length - 1] : i === flightWps.length - 1;
        const role: EndpointRole = isFirst ? 'from' : isLast ? 'to' : 'stop';
        const dId = isLast ? w.arrDayId : w.depDayId;
        const time = isLast ? w.arrTime : w.depTime;
@@ -304,7 +558,7 @@ index 702a125..e8dd6f2 100644
      });
    } else if (stationRoute) {
      trainStations.forEach((w, i) => {
-@@ -662,7 +675,7 @@ export function buildTransportPayload(
+@@ -662,7 +687,7 @@ export function buildTransportPayload(
      });
    } else {
      if (fromPick.location) {
@@ -313,7 +567,7 @@ index 702a125..e8dd6f2 100644
      }
      // A car writes the stops the driver planned; every other type keeps passing the
      // itinerary's transfer stops through while the route is unchanged (#1065).
-@@ -695,7 +708,7 @@ export function buildTransportPayload(
+@@ -695,7 +720,7 @@ export function buildTransportPayload(
      carEndpoints.forEach((e) => endpoints.push(e));
      const stopCount = stops.length + carEndpoints.length;
      if (toPick.location) {
@@ -322,8 +576,15 @@ index 702a125..e8dd6f2 100644
      }
    }
  
-@@ -714,29 +727,23 @@ export function buildTransportPayload(
-     end_day_id: form.type === 'flight' ? flightArrDay : stationRoute ? trainArrDay : ownDay(form.end_day_id),
+@@ -710,33 +735,28 @@ export function buildTransportPayload(
+     title: form.title,
+     type: form.type,
+     status: form.status,
+-    day_id: form.type === 'flight' ? flightDepDay : stationRoute ? trainDepDay : ownDay(form.start_day_id),
+-    end_day_id: form.type === 'flight' ? flightArrDay : stationRoute ? trainArrDay : ownDay(form.end_day_id),
++    // RMP (P7 R2): filed by each end's civil date and clock, the rally night on the day before (rmp/transportDates).
++    day_id: form.type === 'flight' ? rmpDates.file(flightDepDay != null ? startCivil(flightDepDay) : null, firstWp?.depTime, flightDepDay) : stationRoute ? trainDepDay : rmpDates.file(startCivil(form.start_day_id), form.departure_time, form.start_day_id),
++    end_day_id: form.type === 'flight' ? rmpDates.file(flightArrDay != null ? endCivil(flightArrDay) : null, lastWp?.arrTime, flightArrDay) : stationRoute ? trainArrDay : (form.end_day_id === '' ? null : rmpDates.file(endCivil(form.end_day_id), form.arrival_time, form.end_day_id)),
      reservation_time:
        form.type === 'flight'
 -        ? buildTime(
@@ -368,3 +629,1219 @@ index 4e6c29c..12c2a06 100644
          'sd.date as stay_start_date',
          'ed.date as stay_end_date',
          'a.check_in as stay_check_in',
+diff --git a/client/src/components/Planner/useTransportForm.ts b/client/src/components/Planner/useTransportForm.ts
+index ec13573..ae76b67 100644
+--- a/client/src/components/Planner/useTransportForm.ts
++++ b/client/src/components/Planner/useTransportForm.ts
+@@ -1,4 +1,5 @@
+-import { useState } from 'react';
++import { useEffect, useState } from 'react';
++import { rmpFollowDay, rmpFollowWaypoints } from '../../rmp/transportDates'; // RMP (P7 R2)
+ 
+ import type { Day, Reservation } from '../../types';
+ import { usesStationRoute } from '../../utils/flightLegs';
+@@ -62,6 +63,9 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
+   const [isSaving, setIsSaving] = useState(false);
+ 
+   const set = (field: keyof F, value: string | number) => setForm((prev) => ({ ...prev, [field]: value }));
++  // RMP (P7 R2, Fable 3): an empty return or arrival day follows the pickup or departure day once that is picked.
++  useEffect(() => setForm((prev) => (rmpFollowDay(prev.start_day_id, prev.end_day_id) === prev.end_day_id ? prev : { ...prev, end_day_id: prev.start_day_id })), [form.start_day_id]);
++  useEffect(() => setWaypoints((prev) => rmpFollowWaypoints(prev)), [waypoints[0]?.depDayId]);
+ 
+   /** Swaps a stop with its neighbour. Purely local: `sequence` is derived on save. */
+   const moveCarStop = (index: number, delta: number): void => {
+diff --git a/client/src/components/Planner/LocationSelect.tsx b/client/src/components/Planner/LocationSelect.tsx
+index aea9e5d..856b2c6 100644
+--- a/client/src/components/Planner/LocationSelect.tsx
++++ b/client/src/components/Planner/LocationSelect.tsx
+@@ -9,6 +9,7 @@ import { usePlaceLanguage } from '../../hooks/usePlaceLanguage'
+ import { useSuggestionDropdown } from './useSuggestionDropdown'
+ import { PlaceSuggestion, SuggestionInputBox, SuggestionList, SuggestionRow } from './SuggestionDropdown'
+ import { SoftPill } from './planParts'
++import { rmpWithPlanVenues } from '../../rmp/transportText' // RMP (P7 R2)
+ 
+ export interface LocationPoint {
+   name: string
+@@ -198,7 +199,7 @@ function pickRows<T>(value: LocationPoint | null, typed: string, places: Locatio
+   const showPicks = !value && typed.length < 3 && !!places?.length
+   const rows: (T | LocationPoint)[] = showPicks
+     ? (places ?? []).filter(p => textMatchesSearch([p.name], typed))
+-    : results
++    : rmpWithPlanVenues(value ? [] : places ?? [], results as (T & { lat?: unknown; lng?: unknown })[], p => !!typed && textMatchesSearch([p.name], typed)) // RMP: the plan's venues at any length (P7 R2, Fable 5)
+   return { showPicks, rows }
+ }
+ 
+diff --git a/client/src/components/Planner/DayPlanSidebarTransportDetailModal.tsx b/client/src/components/Planner/DayPlanSidebarTransportDetailModal.tsx
+index c5b4cc6..68fea46 100644
+--- a/client/src/components/Planner/DayPlanSidebarTransportDetailModal.tsx
++++ b/client/src/components/Planner/DayPlanSidebarTransportDetailModal.tsx
+@@ -13,6 +13,8 @@ import { BookingDialogHeader } from './bookings/BookingDialogShell'
+ import { BOX, Eyebrow, Field, fs, toneColor, toneOf } from './bookings/bookingParts'
+ import { filesFor } from '../../utils/reservationFiles'
+ import { bookingDayLabel, segmentCodeLabel } from './transportDetailModel'
++import { rmpDetailClockTags } from '../../rmp/bookingClock' // RMP (P7 R2, Opus 1)
++import { RmpTaggedClocks } from '../../rmp/transportHints' // RMP (P7 R2, Opus 1)
+ import { TransitLegs, transitSummary } from './bookings/transitParts'
+ import { bookingDates } from './bookings/bookingsModel'
+ import { flowText } from '../../utils/flowText'
+@@ -88,7 +90,7 @@ function TransportDetailDialog({ res, setTransportDetail, onNavigateToFiles, onE
+                 ? <CalendarDays size={13} strokeWidth={2.2} className="text-content-faint" />
+                 : <Clock size={13} strokeWidth={2.2} className="text-content-faint" />}
+               {when.day}
+-              {when.time && <span className={when.day ? 'font-medium text-content-muted' : ''}>{when.time}</span>}
++              {when.time && <span className={when.day ? 'font-medium text-content-muted' : ''}><RmpTaggedClocks text={when.time} tags={rmpDetailClockTags(res)} /* RMP: each clock's zone and "+1" (P7 R2, Opus 1) */ /></span>}
+             </span>
+           )}
+         </>
+diff --git a/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx b/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx
+index 945a16a..7b28804 100644
+--- a/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx
+@@ -11,6 +11,8 @@ import { getFlightLegs, getTrainLegs, seatLabel, seatsOfLegs, usesStationRoute,
+ import { runsOnDay } from '../../../../utils/reservationRoutes'
+ import { filesFor } from '../../../../utils/reservationFiles'
+ import { bookingDayLabel, segmentCodeLabel } from '../../../../components/Planner/transportDetailModel'
++import { rmpDetailClockTags } from '../../../../rmp/bookingClock' // RMP (P7 R2, Opus 1)
++import { RmpTaggedClocks } from '../../../../rmp/transportHints' // RMP (P7 R2, Opus 1)
+ import type { Reservation } from '../../../../types'
+ import { useSearchParams } from 'react-router'
+ import { isTransportReservationType } from '@trek/shared'
+@@ -155,7 +157,9 @@ export default function MTransportSheet({ planner, shell }: MTripSheetsProps) {
+   // The calendar date each time falls on (#3122): a time alone cannot be placed
+   // when the sheet is opened from a compact list that shows nothing else.
+   const legDate = (dayId?: number | null) => (dayId != null ? planner.days.find(d => d.id === dayId)?.date : null) || null
+-  const dates = leg ? { start: legDate(leg.dep_day_id), end: legDate(leg.arr_day_id) } : bookingDates(res, planner.days)
++  const dates = leg ? { start: (leg as { dep_date?: string }).dep_date ?? legDate(leg.dep_day_id), end: (leg as { arr_date?: string }).arr_date ?? legDate(leg.arr_day_id) } : bookingDates(res, planner.days) // RMP: a leg's civil dates (P7 R2)
++  // RMP: each clock's zone and "+1", a leg's own pair (P7 R2, Opus 1).
++  const rmpTags = rmpDetailClockTags(res, leg ? { ...(leg as unknown as Record<string, unknown>), index: payload.legIndex ?? 0, total: routeLegs.length } as Parameters<typeof rmpDetailClockTags>[1] : null)
+   const depDate = dates.start ? bookingDayLabel(dates.start, locale) : null
+   const arrDate = dates.end ? bookingDayLabel(dates.end, locale) : null
+ 
+@@ -285,10 +289,10 @@ export default function MTransportSheet({ planner, shell }: MTripSheetsProps) {
+         {statRow && (
+           <div className="mt-[14px] flex gap-[6px]">
+             {showTimes && depTime && (
+-              <StatBox caption={depDate} value={displayTime(depTime, locale, timeFormat)} label={depLabel} />
++              <StatBox caption={depDate} value={<RmpTaggedClocks text={displayTime(depTime, locale, timeFormat)} tags={{ dep: rmpTags.dep, arr: '' }} className="text-m-muted" />} label={depLabel} />
+             )}
+             {showTimes && arrTime && (
+-              <StatBox caption={arrDate} value={displayTime(arrTime, locale, timeFormat)} label={arrLabel} />
++              <StatBox caption={arrDate} value={<RmpTaggedClocks text={displayTime(arrTime, locale, timeFormat)} tags={{ dep: rmpTags.arr, arr: '' }} className="text-m-muted" />} label={arrLabel} />
+             )}
+             {platform && <StatBox value={platform} label={t('reservations.meta.platform')} />}
+             {ownSeat && <StatBox value={ownSeat} label={t('reservations.meta.seat')} />}
+diff --git a/client/src/mobile/screens/trip/dockTabs.ts b/client/src/mobile/screens/trip/dockTabs.ts
+index 8b30b0a..42f3d6f 100644
+--- a/client/src/mobile/screens/trip/dockTabs.ts
++++ b/client/src/mobile/screens/trip/dockTabs.ts
+@@ -1,4 +1,4 @@
+-import { Map as MapIcon, TrainFront, Ticket, Wallet, PackageCheck, Route } from 'lucide-react'
++import { Map as MapIcon, Plane, Ticket, Wallet, PackageCheck, Route } from 'lucide-react' // RMP: Plane (P7 R2, Neon 6)
+ import type { LucideIcon } from 'lucide-react'
+ 
+ /**
+@@ -19,7 +19,7 @@ import type { LucideIcon } from 'lucide-react'
+ export const DOCK_PRIORITY: { id: string; icon: LucideIcon }[] = [
+   { id: 'plan', icon: MapIcon },
+   { id: 'roadtrip', icon: Route },
+-  { id: 'transports', icon: TrainFront },
++  { id: 'transports', icon: Plane },
+   { id: 'buchungen', icon: Ticket },
+   { id: 'finanzplan', icon: Wallet },
+   { id: 'listen', icon: PackageCheck },
+diff --git a/client/src/components/Planner/TransportModal.test.tsx b/client/src/components/Planner/TransportModal.test.tsx
+index ea2e70f..85b7d94 100644
+--- a/client/src/components/Planner/TransportModal.test.tsx
++++ b/client/src/components/Planner/TransportModal.test.tsx
+@@ -1,4 +1,8 @@
+ // FE-PLANNER-TRANSMODAL-001 to FE-PLANNER-TRANSMODAL-085
++// RMP (P7 R2, Sol 8): RMP offers two transport types, Flight and Rental car, and no public-transit search. The cases that
++// picked Train, Bus or Cruise from the type pill now open a saved booking of that type (a legacy record the form still
++// reads and saves); a new Flight or Rental car is added once it has its days and both ends (Fable 6); the Automated switch
++// is hidden. Examples and titles are RMP's.
+ import { render, screen, waitFor, fireEvent, within, act } from '../../../tests/helpers/render';
+ import userEvent from '@testing-library/user-event';
+ import { http, HttpResponse } from 'msw';
+@@ -30,6 +34,10 @@ vi.mock('react-router', async (importActual) => {
+   return { ...actual, useParams: () => ({ id: '1' }) };
+ });
+ 
++// RMP: an error toast is called with a fourth argument, its action (none here; Toast.tsx, patch 0025).
++// RMP: the traveler picker shows the plan's crew (rmp/notePeople, tested on its own); here every member is crew.
++vi.mock('../../rmp/notePeople', async (importActual) => ({ ...(await importActual<typeof import('../../rmp/notePeople')>()), rmpCrewMembers: <T,>(m: T[]) => m }));
++
+ vi.mock('../shared/CustomTimePicker', () => ({
+   default: ({ value, onChange }: { value: string; onChange: (v: string) => void }) => (
+     <input data-testid="time-picker" type="text" value={value} onChange={e => onChange(e.target.value)} />
+@@ -58,8 +66,8 @@ const defaultProps = {
+   onClose: vi.fn(),
+   onSave: vi.fn().mockResolvedValue(undefined),
+   reservation: null,
+-  days: [],
+-  selectedDayId: null,
++  days: [buildDay({ id: 1, date: '2026-11-06', day_number: 1 })] as Day[], // RMP: a new flight needs a departure day
++  selectedDayId: 1,
+   files: [],
+   onFileUpload: vi.fn().mockResolvedValue(undefined),
+   onFileDelete: vi.fn().mockResolvedValue(undefined),
+@@ -85,10 +93,23 @@ async function pickType(name: RegExp) {
+ }
+ // The travelers sit in a dropdown field too; the member rows exist once it is open.
+ async function openTravelers() {
+-  await userEvent.click(screen.getByRole('button', { name: /Assign travelers|alice|bob/i, expanded: false }));
++  await userEvent.click(screen.getByRole('button', { name: /Assign (travelers|people)|alice|bob/i, expanded: false })); // RMP: "Assign people"
+   return screen.getByRole('listbox');
+ }
+ 
++// RMP: the transport title's placeholder (rmp/transportDates RMP_TRANSPORT_TITLE_PLACEHOLDER).
++const TITLE = /e\.g\. DL 1712/i
++const titleInput = () => screen.getByPlaceholderText(TITLE) as HTMLInputElement
++// RMP (Fable 6): a new flight is added once it has both airports and a departure day; the cases about other fields give it
++// two airports (the departure day comes from selectedDayId).
++function twoAirports() {
++  const ap = screen.getAllByTestId('airport-select')
++  fireEvent.change(ap[0], { target: { value: 'MQT' } })
++  fireEvent.change(ap[ap.length - 1], { target: { value: 'MSP' } })
++}
++// RMP (Sol 8): a saved booking of a type the pill no longer offers (train, bus, cruise), as the form reads it back.
++const legacyOf = (type: string, extra: Record<string, unknown> = {}) => Object.assign(buildReservation({ id: 900, title: '', type }), { day_id: null, end_day_id: null, reservation_time: null, reservation_end_time: null, metadata: {}, endpoints: [], confirmation_number: null, notes: null, ...extra }) as unknown as Reservation
++
+ describe('TransportModal', () => {
+   // ── Rendering ──────────────────────────────────────────────────────────────
+ 
+@@ -99,7 +120,7 @@ describe('TransportModal', () => {
+ 
+   it('FE-PLANNER-TRANSMODAL-002: shows "Add transport" title for new transport', () => {
+     render(<TransportModal {...defaultProps} reservation={null} />);
+-    expect(screen.getByText(/Add transport/i)).toBeInTheDocument();
++    expect(screen.getByText(/Add flight or rental car/i)).toBeInTheDocument();
+   });
+ 
+   it('FE-PLANNER-TRANSMODAL-002b: file input accepts pkpass (#1448)', () => {
+@@ -111,7 +132,7 @@ describe('TransportModal', () => {
+   it('FE-PLANNER-TRANSMODAL-003: shows "Edit transport" title when editing', () => {
+     const res = buildReservation({ title: 'Paris Flight', type: 'flight' });
+     render(<TransportModal {...defaultProps} reservation={res} />);
+-    expect(screen.getByText(/Edit transport/i)).toBeInTheDocument();
++    expect(screen.getByText(/Edit flight or rental car/i)).toBeInTheDocument();
+   });
+ 
+   it('FE-PLANNER-TRANSMODAL-003b: shows a delete action when editing with onDelete', () => {
+@@ -151,14 +172,14 @@ describe('TransportModal', () => {
+     expect(onSave).not.toHaveBeenCalled();
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-005: the type dropdown offers every transport type', async () => {
++  it('FE-PLANNER-TRANSMODAL-005: the type dropdown offers Flight and Rental car only (RMP)', async () => {
+     render(<TransportModal {...defaultProps} />);
+     // A new transport starts as a flight; the options only exist once the menu is open.
+     expect(typeField()).toHaveTextContent('Flight');
+-    expect(screen.queryByRole('button', { name: /^Train$/i })).not.toBeInTheDocument();
+     await userEvent.click(typeField());
+-    for (const name of [/^Train$/i, /^Bus$/i, /^Car$/i, /^Taxi$/i, /^Bicycle$/i, /^Cruise$/i, /^Ferry$/i, /^Other$/i]) {
+-      expect(screen.getByRole('button', { name })).toBeInTheDocument();
++    expect(screen.getByRole('button', { name: /^Rental car$/i })).toBeInTheDocument();
++    for (const name of [/^Train$/i, /^Bus$/i, /^Taxi$/i, /^Bicycle$/i, /^Cruise$/i, /^Ferry$/i]) {
++      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+     }
+     // The field itself and its option both read "Flight".
+     expect(screen.getAllByRole('button', { name: /^(Booking Type: ?)?Flight$/i })).toHaveLength(2);
+@@ -188,18 +209,18 @@ describe('TransportModal', () => {
+   it('FE-PLANNER-TRANSMODAL-009: submitting valid flight calls onSave with correct type', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH456');
++    await userEvent.type(titleInput(), 'LH456');
++    twoAirports();
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ title: 'LH456', type: 'flight' }), expect.anything());
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-010: switching to train type calls onSave with train type', async () => {
++  it('FE-PLANNER-TRANSMODAL-010: (a saved train, RMP: the pill offers Flight and Rental car only) switching to train type calls onSave with train type', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await pickType(/^Train$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'Eurostar');
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train')} onSave={onSave} />);
++    await userEvent.type(titleInput(), 'Eurostar');
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ type: 'train' }), expect.anything());
+   });
+@@ -228,7 +249,8 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue({ id: 42 });
+     const onOpenExpense = vi.fn();
+     render(<TransportModal {...defaultProps} onSave={onSave} onOpenExpense={onOpenExpense} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'ICE Train');
++    await userEvent.type(titleInput(), 'ICE Train');
++    twoAirports();
+     await userEvent.click(screen.getByRole('button', { name: /Create expense/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     // The legacy auto-budget mechanism is gone; the expense is created via the editor instead.
+@@ -423,7 +445,8 @@ describe('TransportModal', () => {
+     fireEvent.change(fileInput, { target: { files: [testFile] } });
+     await waitFor(() => expect(screen.getByText('boarding.pdf')).toBeInTheDocument());
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH001');
++    await userEvent.type(titleInput(), 'LH001');
++    twoAirports();
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+ 
+     await waitFor(() => expect(onFileUpload).toHaveBeenCalled());
+@@ -501,21 +524,18 @@ describe('TransportModal', () => {
+ 
+   // ── Manual / Automated creation switch (#1065) ─────────────────────────────
+ 
+-  it('FE-PLANNER-TRANSMODAL-022: creating shows the Manual/Automated switch; Automated opens the transit search', async () => {
++  it('FE-PLANNER-TRANSMODAL-022: creating offers no Manual/Automated switch: public transit stays hidden (RMP)', async () => {
+     render(<TransportModal {...defaultProps} places={[]} accommodations={[]} />);
+-    expect(screen.getByRole('button', { name: 'Manual' })).toBeInTheDocument();
+-    await userEvent.click(screen.getByRole('button', { name: 'Automated' }));
+-    // No day selected in defaultProps (days: []) — the pick-day hint shows.
+-    expect(screen.getByText(/Pick a day/)).toBeInTheDocument();
+-    // The manual form is gone in automated mode.
+-    expect(screen.queryByPlaceholderText(/e\.g\. Lufthansa/i)).not.toBeInTheDocument();
++    expect(screen.queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument();
++    expect(screen.queryByRole('button', { name: 'Automated' })).not.toBeInTheDocument();
++    expect(titleInput()).toBeInTheDocument();
+   });
+ 
+   it('FE-PLANNER-TRANSMODAL-022b: a trip without start/end dates only offers the manual form', () => {
+     render(<TransportModal {...defaultProps} tripHasDates={false} places={[]} accommodations={[]} />);
+     expect(screen.queryByRole('button', { name: 'Automated' })).not.toBeInTheDocument();
+     expect(screen.queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument();
+-    expect(screen.getByPlaceholderText(/e\.g\. Lufthansa/i)).toBeInTheDocument();
++    expect(titleInput()).toBeInTheDocument();
+   });
+ 
+   it('FE-PLANNER-TRANSMODAL-023: initialAutomated opens straight in the transit search with the day preset', () => {
+@@ -560,11 +580,10 @@ describe('TransportModal', () => {
+ 
+   // ── Multi-leg trains (#1150) ───────────────────────────────────────────────
+ 
+-  it('FE-PLANNER-TRANSMODAL-025: a train with an added stop saves from/stop/to endpoints + metadata.legs', async () => {
++  it('FE-PLANNER-TRANSMODAL-025: (a saved train, RMP: the pill offers Flight and Rental car only) a train with an added stop saves from/stop/to endpoints + metadata.legs', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await pickType(/^Train$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'Berlin → München');
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train')} onSave={onSave} />);
++    await userEvent.type(titleInput(), 'Berlin → München');
+     // Insert an intermediate station (2 → 3 stations = 2 legs).
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     const stations = screen.getAllByTestId('location-select');
+@@ -575,7 +594,7 @@ describe('TransportModal', () => {
+     // Per-leg train number on the first station (placeholder ICE 123).
+     const trainNumbers = screen.getAllByPlaceholderText('ICE 123');
+     fireEvent.change(trainNumbers[0], { target: { value: 'ICE 100' } });
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     const payload = onSave.mock.calls[0][0];
+     expect(payload.type).toBe('train');
+@@ -586,11 +605,10 @@ describe('TransportModal', () => {
+     expect(payload.metadata.train_number).toBe('ICE 100'); // flat mirror of leg 0
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-1807: a cruise lists its ports with times, without train fields, and saves them as legs', async () => {
++  it('FE-PLANNER-TRANSMODAL-1807: (a saved cruise, RMP: the pill offers Flight and Rental car only) a cruise lists its ports with times, without train fields, and saves them as legs', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await pickType(/^Cruise$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'Baltic cruise');
++    render(<TransportModal {...defaultProps} reservation={legacyOf('cruise')} onSave={onSave} />);
++    await userEvent.type(titleInput(), 'Baltic cruise');
+     expect(screen.getByText('Embarkation')).toBeInTheDocument();
+     expect(screen.getByText('Disembarkation')).toBeInTheDocument();
+     expect(screen.queryByPlaceholderText('ICE 123')).not.toBeInTheDocument();
+@@ -600,7 +618,7 @@ describe('TransportModal', () => {
+     fireEvent.change(ports[0], { target: { value: 'Kiel' } });
+     fireEvent.change(ports[1], { target: { value: 'Tallinn' } });
+     fireEvent.change(ports[2], { target: { value: 'Kiel' } });
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     const payload = onSave.mock.calls[0][0];
+     expect(payload.type).toBe('cruise');
+@@ -610,16 +628,15 @@ describe('TransportModal', () => {
+     expect(payload.metadata.legs[0].train_number).toBeUndefined();
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-027: a train with a day + train number but no geocoded station still saves them (#1150 regression)', async () => {
++  it('FE-PLANNER-TRANSMODAL-027: (a saved train, RMP: the pill offers Flight and Rental car only) a train with a day + train number but no geocoded station still saves them (#1150 regression)', async () => {
+     const days = [{ id: 10, trip_id: 1, day_number: 1, date: '2026-08-01', title: 'Day 1' }] as any;
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} days={days} selectedDayId={10} onSave={onSave} />);
+-    await pickType(/^Train$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'ICE 599');
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train', { day_id: 10, end_day_id: 10 })} days={days} selectedDayId={10} onSave={onSave} />);
++    await userEvent.type(titleInput(), 'ICE 599');
+     // Fill the train number + a departure time, but never pick a geocoded station.
+     fireEvent.change(screen.getAllByPlaceholderText('ICE 123')[0], { target: { value: 'ICE 599' } });
+     fireEvent.change(screen.getAllByTestId('time-picker')[0], { target: { value: '08:00' } });
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     const payload = onSave.mock.calls[0][0];
+     // The day, time and train number survive even without any map-picked station.
+@@ -629,16 +646,15 @@ describe('TransportModal', () => {
+     expect(payload.endpoints).toEqual([]); // no geocoded station → no map endpoints, like before
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-026: a two-station train saves flat (no metadata.legs)', async () => {
++  it('FE-PLANNER-TRANSMODAL-026: (a saved train, RMP: the pill offers Flight and Rental car only) a two-station train saves flat (no metadata.legs)', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await pickType(/^Train$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'Köln → Aachen');
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train')} onSave={onSave} />);
++    await userEvent.type(titleInput(), 'Köln → Aachen');
+     const stations = screen.getAllByTestId('location-select');
+     fireEvent.change(stations[0], { target: { value: 'Köln Hbf' } });
+     fireEvent.change(stations[1], { target: { value: 'Aachen Hbf' } });
+     fireEvent.change(screen.getAllByPlaceholderText('ICE 123')[0], { target: { value: 'RE 9' } });
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     const payload = onSave.mock.calls[0][0];
+     expect(payload.endpoints.map((e: { role: string }) => e.role)).toEqual(['from', 'to']);
+@@ -721,7 +737,7 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'BRU → HEL → JFK');
++    await userEvent.type(titleInput(), 'BRU → HEL → JFK');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+ 
+     const airports = screen.getAllByTestId('airport-select');
+@@ -737,10 +753,10 @@ describe('TransportModal', () => {
+     fireEvent.change(times[2], { target: { value: '14:00' } });
+     fireEvent.change(times[3], { target: { value: '15:00' } });
+ 
+-    const airlines = screen.getAllByPlaceholderText('Lufthansa');
++    const airlines = screen.getAllByPlaceholderText('Delta');
+     fireEvent.change(airlines[0], { target: { value: 'Brussels Airlines' } });
+     fireEvent.change(airlines[1], { target: { value: 'Finnair' } });
+-    const numbers = screen.getAllByPlaceholderText('LH 123');
++    const numbers = screen.getAllByPlaceholderText('DL 4150');
+     fireEvent.change(numbers[0], { target: { value: 'SN 1234' } });
+     fireEvent.change(numbers[1], { target: { value: 'AY 15' } });
+     const seats = screen.getAllByPlaceholderText('12A');
+@@ -772,7 +788,7 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'BRU → JFK');
++    await userEvent.type(titleInput(), 'BRU → JFK');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     expect(screen.getAllByTestId('airport-select')).toHaveLength(3);
+ 
+@@ -820,7 +836,7 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'BRU → HEL → JFK');
++    await userEvent.type(titleInput(), 'BRU → HEL → JFK');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     const airports = screen.getAllByTestId('airport-select');
+     fireEvent.change(airports[0], { target: { value: 'BRU' } });
+@@ -894,7 +910,7 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
+     fireEvent.change(screen.getAllByTestId('airport-select')[0], { target: { value: 'FRA' } });
+     fireEvent.change(screen.getAllByTestId('airport-select')[1], { target: { value: 'JFK' } });
+     await pickDay('Departure', 0, 'Stop Day');
+@@ -959,12 +975,11 @@ describe('TransportModal', () => {
+     expect(payload.end_day_id).toBe(12);
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-037: a train with no arrival day dates its arrival from the departure day', async () => {
++  it('FE-PLANNER-TRANSMODAL-037: (a saved train, RMP: the pill offers Flight and Rental car only) a train with no arrival day dates its arrival from the departure day', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train', { day_id: 10, end_day_id: 10 })} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await pickType(/^Train$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'RE 9');
++    await userEvent.type(titleInput(), 'RE 9');
+     const stations = screen.getAllByTestId('location-select');
+     fireEvent.change(stations[0], { target: { value: 'Köln Hbf' } });
+     fireEvent.change(stations[1], { target: { value: 'Aachen Hbf' } });
+@@ -975,7 +990,7 @@ describe('TransportModal', () => {
+     // Blank out the arrival day so only the departure day is known.
+     await pickDay('Arrival', 0, '—');
+ 
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     const payload = onSave.mock.calls[0][0];
+     expect(payload.reservation_end_time).toBe('2026-08-01T10:05');
+@@ -987,7 +1002,7 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
+     fireEvent.change(screen.getAllByTestId('airport-select')[0], { target: { value: 'FRA' } });
+     fireEvent.change(screen.getAllByTestId('airport-select')[1], { target: { value: 'JFK' } });
+     fireEvent.change(screen.getAllByPlaceholderText('12A')[0], { target: { value: '7A' } });
+@@ -1005,8 +1020,8 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} onSave={onSave} />);
+ 
+-    await pickType(/^Car$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'Sixt compact');
++    await pickType(/^Rental car$/i);
++    await userEvent.type(titleInput(), 'Sixt compact');
+     // The labels switch to rental wording for cars.
+     expect(screen.getByText('Pickup')).toBeInTheDocument();
+     expect(screen.getByText('Return time')).toBeInTheDocument();
+@@ -1036,7 +1051,8 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     // The status is a pill in the head band that flips between the two.
+     expect(screen.getByText('Pending')).toBeInTheDocument();
+     await userEvent.click(screen.getByRole('button', { name: 'Set to Confirmed' }));
+@@ -1061,10 +1077,11 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockRejectedValue(new Error('Server exploded'));
+     render(<TransportModal {...defaultProps} onSave={onSave} />);
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+ 
+-    await waitFor(() => expect(addToast).toHaveBeenCalledWith('Server exploded', 'error', undefined));
++    await waitFor(() => expect(addToast).toHaveBeenCalledWith('Server exploded', 'error', undefined, undefined));
+     await waitFor(() => expect(screen.getByRole('button', { name: /^Add$/i })).toBeEnabled());
+     delete window.__addToast;
+   });
+@@ -1093,7 +1110,8 @@ describe('TransportModal', () => {
+     );
+ 
+     render(<TransportModal {...defaultProps} onSave={onSave} tripMembers={tripMembers} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     await userEvent.click(within(await openTravelers()).getByText('bob'));
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+ 
+@@ -1108,7 +1126,8 @@ describe('TransportModal', () => {
+     );
+ 
+     render(<TransportModal {...defaultProps} onSave={onSave} tripMembers={tripMembers} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     await userEvent.click(within(await openTravelers()).getByText('alice'));
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+ 
+@@ -1125,7 +1144,8 @@ describe('TransportModal', () => {
+     const { save: onSave, failures } = plannerSave({ id: 64 });
+ 
+     render(<TransportModal {...defaultProps} onSave={onSave} onFileUpload={onFileUpload} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+     fireEvent.change(fileInput, { target: { files: [new File(['a'], 'ok.pdf', { type: 'application/pdf' })] } });
+     fireEvent.change(fileInput, { target: { files: [new File(['b'], 'fail.pdf', { type: 'application/pdf' })] } });
+@@ -1187,7 +1207,7 @@ describe('TransportModal', () => {
+     render(<TransportModal {...defaultProps} reservation={buildReservation({ id: 50, type: 'flight', title: 'LH 400' })} />);
+     await userEvent.click(screen.getByRole('button', { name: /Remove expense/i }));
+ 
+-    await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.any(String), 'error', undefined));
++    await waitFor(() => expect(addToast).toHaveBeenCalledWith(expect.any(String), 'error', undefined, undefined));
+     delete window.__addToast;
+   });
+ 
+@@ -1254,7 +1274,7 @@ describe('TransportModal', () => {
+     const row = screen.getByText('boarding.pdf').closest('div') as HTMLElement;
+     await userEvent.click(within(row).getAllByRole('button')[1]);
+ 
+-    await waitFor(() => expect(addToast).toHaveBeenCalledWith('Failed to update', 'error', undefined));
++    await waitFor(() => expect(addToast).toHaveBeenCalledWith('Failed to update', 'error', undefined, undefined));
+     delete window.__addToast;
+   });
+ 
+@@ -1273,7 +1293,7 @@ describe('TransportModal', () => {
+     fireEvent.mouseLeave(pickerItem);
+     await userEvent.click(pickerItem);
+ 
+-    await waitFor(() => expect(addToast).toHaveBeenCalledWith('Failed to update', 'error', undefined));
++    await waitFor(() => expect(addToast).toHaveBeenCalledWith('Failed to update', 'error', undefined, undefined));
+     expect(screen.getByRole('button', { name: /Link existing file/i })).toBeInTheDocument();
+     delete window.__addToast;
+   });
+@@ -1329,12 +1349,11 @@ describe('TransportModal', () => {
+     expect(body!.user_ids).toEqual([]);
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-056: a train stop can be added and removed again', async () => {
++  it('FE-PLANNER-TRANSMODAL-056: (a saved train, RMP: the pill offers Flight and Rental car only) a train stop can be added and removed again', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+-    render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train', { day_id: 10, end_day_id: 10 })} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await pickType(/^Train$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'Köln → Aachen');
++    await userEvent.type(titleInput(), 'Köln → Aachen');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     expect(screen.getAllByTestId('location-select')).toHaveLength(3);
+     await userEvent.click(screen.getByRole('button', { name: 'Remove stop' }));
+@@ -1346,7 +1365,7 @@ describe('TransportModal', () => {
+     fireEvent.change(stations[0], { target: { value: 'Köln Hbf' } });
+     fireEvent.change(stations[1], { target: { value: 'Aachen Hbf' } });
+ 
+-    await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
++    await userEvent.click(screen.getByRole('button', { name: /^Update$/i }));
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+     const payload = onSave.mock.calls[0][0];
+     expect(payload.day_id).toBe(11);
+@@ -1357,8 +1376,8 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await pickType(/^Car$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e.g. Lufthansa/i), 'Mietwagen Berlin → Prag');
++    await pickType(/^Rental car$/i);
++    await userEvent.type(titleInput(), 'Mietwagen Berlin → Prag');
+     // Pick-up and return are the rental frame; the stops sit between them.
+     expect(screen.getAllByTestId('location-select')).toHaveLength(2);
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+@@ -1384,8 +1403,8 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await pickType(/^Car$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e.g. Lufthansa/i), 'Mietwagen');
++    await pickType(/^Rental car$/i);
++    await userEvent.type(titleInput(), 'Mietwagen');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+ 
+@@ -1409,7 +1428,7 @@ describe('TransportModal', () => {
+   it('FE-PLANNER-TRANSMODAL-061: the ends of the stop list cannot be pushed past themselves', async () => {
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} />);
+ 
+-    await pickType(/^Car$/i);
++    await pickType(/^Rental car$/i);
+     // A single stop has nothing to swap with, so the buttons stay away entirely.
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     expect(screen.queryByRole('button', { name: /Move up/i })).not.toBeInTheDocument();
+@@ -1425,8 +1444,8 @@ describe('TransportModal', () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await pickType(/^Car$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e.g. Lufthansa/i), 'Mietwagen');
++    await pickType(/^Rental car$/i);
++    await userEvent.type(titleInput(), 'Mietwagen');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     expect(screen.getAllByTestId('location-select')).toHaveLength(3);
+     await userEvent.click(screen.getByRole('button', { name: /Remove stop/i }));
+@@ -1569,24 +1588,22 @@ describe('TransportModal', () => {
+     });
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-071: the manual From and To fields offer the trip places that have a location, each once (#2468)', async () => {
++  it('FE-PLANNER-TRANSMODAL-071: (a saved bus, RMP: the pill offers Flight and Rental car only) the manual From and To fields offer the trip places that have a location, each once (#2468)', async () => {
+     const places = [
+       buildPlace({ id: 1, name: 'Louvre', lat: 48.86, lng: 2.33 }),
+       buildPlace({ id: 2, name: 'No pin yet', lat: null, lng: null }),
+       buildPlace({ id: 3, name: 'Louvre', lat: 48.86, lng: 2.33 }),
+     ];
+-    render(<TransportModal {...defaultProps} places={places} />);
+-    await pickType(/^Bus$/i);
++    render(<TransportModal {...defaultProps} reservation={legacyOf('bus')} places={places} />);
+ 
+     const fields = screen.getAllByTestId('location-select');
+     expect(fields).toHaveLength(2);
+     for (const field of fields) expect(field).toHaveAttribute('data-picks', 'Louvre');
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-072: every train station field offers the trip places too', async () => {
++  it('FE-PLANNER-TRANSMODAL-072: (a saved train, RMP: the pill offers Flight and Rental car only) every train station field offers the trip places too', async () => {
+     const places = [buildPlace({ id: 1, name: 'Berlin Hbf', lat: 52.52, lng: 13.37 })];
+-    render(<TransportModal {...defaultProps} places={places} />);
+-    await pickType(/^Train$/i);
++    render(<TransportModal {...defaultProps} reservation={legacyOf('train')} places={places} />);
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+ 
+     const stations = screen.getAllByTestId('location-select');
+@@ -1599,7 +1616,8 @@ describe('TransportModal', () => {
+   it('FE-PLANNER-TRANSMODAL-073: a URL typed into the Link field is saved with the transport', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     await userEvent.type(screen.getByPlaceholderText('https://...'), 'https://lufthansa.example/booking');
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+ 
+@@ -1610,7 +1628,8 @@ describe('TransportModal', () => {
+   it('FE-PLANNER-TRANSMODAL-074: without a URL the transport saves url null', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} onSave={onSave} />);
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
++    twoAirports();
+     await userEvent.click(screen.getByRole('button', { name: /^Add$/i }));
+ 
+     await waitFor(() => expect(onSave).toHaveBeenCalled());
+@@ -1673,25 +1692,27 @@ describe('TransportModal', () => {
+     expect(screen.getByText('Title *')).toBeInTheDocument();
+     expect(screen.getByRole('button', { name: /^Add$/i })).toBeDisabled();
+ 
+-    await userEvent.type(screen.getByPlaceholderText(/e\.g\. Lufthansa/i), 'LH 400');
++    await userEvent.type(titleInput(), 'LH 400');
+     expect(screen.queryByText('Title *')).not.toBeInTheDocument();
++    // RMP (Fable 6): a new flight also needs both airports; the line under the title says so.
++    expect(screen.getByRole('button', { name: /^Add$/i })).toBeDisabled();
++    expect(screen.getByText('Still needed: departure airport, arrival airport.')).toBeInTheDocument();
++    twoAirports();
+     expect(screen.getByRole('button', { name: /^Add$/i })).toBeEnabled();
+   });
+ 
+-  it('FE-PLANNER-TRANSMODAL-080: Automated shows the whole search hint in the head band, free to wrap', async () => {
++  it('FE-PLANNER-TRANSMODAL-080: no Automated mode to switch to; the head band shows the title field (RMP)', async () => {
+     render(<TransportModal {...defaultProps} places={[]} accommodations={[]} />);
+-    await userEvent.click(screen.getByRole('button', { name: 'Automated' }));
+-    const hint = screen.getByText(/Search real connections and add them straight to the day/);
+-    expect(hint).not.toHaveClass('truncate');
+-    expect(screen.queryByText('Title *')).not.toBeInTheDocument();
++    expect(screen.queryByRole('button', { name: 'Automated' })).not.toBeInTheDocument();
++    expect(screen.getByText('Title *')).toBeInTheDocument();
+   });
+ 
+   it('FE-PLANNER-TRANSMODAL-081: a car stop moves up and keeps the time given to it', async () => {
+     const onSave = vi.fn().mockResolvedValue(undefined);
+     render(<TransportModal {...defaultProps} days={routeDays} selectedDayId={10} onSave={onSave} />);
+ 
+-    await pickType(/^Car$/i);
+-    await userEvent.type(screen.getByPlaceholderText(/e.g. Lufthansa/i), 'Mietwagen');
++    await pickType(/^Rental car$/i);
++    await userEvent.type(titleInput(), 'Mietwagen');
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+     await userEvent.click(screen.getByRole('button', { name: /Add stop/i }));
+ 
+@@ -1729,7 +1750,7 @@ describe('TransportModal', () => {
+ 
+   it('FE-PLANNER-TRANSMODAL-084: a store refresh while the dialog is open keeps what the user typed (#3069)', async () => {
+     render(<TransportModal {...defaultProps} />);
+-    const title = screen.getByPlaceholderText(/e\.g\. Lufthansa/i) as HTMLInputElement;
++    const title = titleInput() as HTMLInputElement;
+     await userEvent.type(title, 'LH 400');
+     // A socket reconnect re-reads the trip: the costs arrive as a new array.
+     act(() => { useTripStore.setState({ budgetItems: [buildBudgetItem()] }); });
+diff --git a/client/src/components/Planner/transportEndpoints.test.ts b/client/src/components/Planner/transportEndpoints.test.ts
+index e741d5c..1281cc5 100644
+--- a/client/src/components/Planner/transportEndpoints.test.ts
++++ b/client/src/components/Planner/transportEndpoints.test.ts
+@@ -461,6 +461,9 @@ describe('buildTransportPayload', () => {
+           arr_day_id: 2,
+           arr_time: '09:00',
+           day_positions: { 1: 0.5 },
++          // RMP (P7 R2, Sol 2): each end's civil date beside its filing day.
++          dep_date: '2026-05-01',
++          arr_date: '2026-05-02',
+         },
+         {
+           from: 'FRA',
+@@ -470,6 +473,8 @@ describe('buildTransportPayload', () => {
+           dep_time: '10:00',
+           arr_day_id: 3,
+           arr_time: '14:00',
++          dep_date: '2026-05-02',
++          arr_date: '2026-05-03',
+         },
+       ],
+       seat: '1A',
+diff --git a/client/src/pages/sharedTrip/sharedTripModel.test.ts b/client/src/pages/sharedTrip/sharedTripModel.test.ts
+index eec77ec..01507fe 100644
+--- a/client/src/pages/sharedTrip/sharedTripModel.test.ts
++++ b/client/src/pages/sharedTrip/sharedTripModel.test.ts
+@@ -146,7 +146,7 @@ describe('sharedTripModel, the redesigned page', () => {
+     expect(spanLabelKey('flight', 'middle')).toBe('reservations.span.inTransit')
+     expect(spanLabelKey('car', 'end')).toBe('reservations.span.return')
+     expect(spanLabelKey('parking', 'start')).toBe('reservations.span.dropOff')
+-    expect(spanLabelKey('parking', 'end')).toBe('reservations.span.pickup')
++    expect(spanLabelKey('parking', 'end')).toBe('reservations.span.until') // RMP: From … Until (P7 R2, Sol 7 / Neon 4)
+     expect(spanLabelKey('hotel', 'middle')).toBe('reservations.span.ongoing')
+   })
+ 
+diff --git a/client/tests/unit/mobile/trip/MTransportFormSheet.test.tsx b/client/tests/unit/mobile/trip/MTransportFormSheet.test.tsx
+index 6805a01..3868edf 100644
+--- a/client/tests/unit/mobile/trip/MTransportFormSheet.test.tsx
++++ b/client/tests/unit/mobile/trip/MTransportFormSheet.test.tsx
+@@ -17,6 +17,10 @@ import { act, fireEvent, render, screen, waitFor } from '../../../helpers/render
+ 
+ // FE-MOB-TRFRM-001 to FE-MOB-TRFRM-062
+ //
++// RMP (P7 R2, Sol 8): RMP offers Flight and Rental car only, and no public-transit search. The cases that picked another
++// type from the pills now open a saved booking of that type (a legacy record the sheet still reads and saves); a new Flight
++// or Rental car is added once it has its days and both ends (Fable 6); the manual/automated switch is hidden.
++//
+ // The sheet's own pickers (airport/location search, day select, time picker) and
+ // the embedded transit panel are replaced by minimal controlled stand-ins so the
+ // form's own state machine and payload assembly are what the tests exercise.
+@@ -162,8 +166,18 @@ const locationInputs = () => screen.getAllByLabelText('location-select') as HTML
+ 
+ const setValue = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } })
+ 
++// RMP: the transport title's placeholder (rmp/transportDates RMP_TRANSPORT_TITLE_PLACEHOLDER).
++const TITLE = 'e.g. DL 1712 PDX → MSP, Hertz PDX'
+ const typeTitle = (value: string) =>
+-  setValue(screen.getByPlaceholderText('reservations.titlePlaceholder'), value)
++  setValue(screen.getByPlaceholderText(TITLE), value)
++// RMP (Fable 6): a new flight is added once it has a departure day and both airports.
++function readyFlight(day = '11') {
++  setValue(daySelects()[0], day)
++  setValue(airportInputs()[0], 'FRA')
++  setValue(airportInputs()[airportInputs().length - 1], 'HND')
++}
++// RMP (Sol 8): a saved booking of a type the pills no longer offer, as the sheet reads it back.
++const legacyOf = (type: string, extra: Record<string, unknown> = {}) => ({ id: 900, trip_id: 1, title: '', type, status: 'pending', day_id: null, end_day_id: null, reservation_time: null, reservation_end_time: null, location: null, confirmation_number: null, notes: null, metadata: {}, endpoints: [], travelers: [], ...extra }) as unknown as Reservation
+ 
+ async function submit(label = 'common.add') {
+   await act(async () => {
+@@ -186,8 +200,8 @@ describe('MTransportFormSheet', () => {
+     renderSheet(makePlanner())
+     expect(screen.getByRole('dialog', { name: 'transport.modalTitle.create' })).toBeInTheDocument()
+     expect(screen.getByRole('button', { name: 'common.add' })).toBeDisabled()
+-    expect(screen.getByRole('button', { name: 'transport.modeManual' })).toBeInTheDocument()
+-    expect(screen.getByRole('button', { name: 'transport.modeAutomated' })).toBeInTheDocument()
++    expect(screen.queryByRole('button', { name: 'transport.modeManual' })).not.toBeInTheDocument()
++    expect(screen.queryByRole('button', { name: 'transport.modeAutomated' })).not.toBeInTheDocument()
+     // Nothing to delete on a fresh booking.
+     expect(screen.queryByRole('button', { name: 'common.delete' })).not.toBeInTheDocument()
+   })
+@@ -197,20 +211,20 @@ describe('MTransportFormSheet', () => {
+     expect(screen.queryByRole('button', { name: 'transport.modeAutomated' })).not.toBeInTheDocument()
+   })
+ 
+-  it('FE-MOB-TRFRM-004: offers every transport type and marks the active one', () => {
++  it('FE-MOB-TRFRM-004: offers Flight and Rental car only (RMP) and marks the active one', () => {
+     renderSheet(makePlanner())
+-    for (const type of ['flight', 'train', 'bus', 'car', 'taxi', 'bicycle', 'cruise', 'ferry', 'transport_other']) {
+-      expect(screen.getByRole('button', { name: `reservations.type.${type}` })).toBeInTheDocument()
++    for (const type of ['train', 'bus', 'taxi', 'bicycle', 'cruise', 'ferry', 'transport_other']) {
++      expect(screen.queryByRole('button', { name: `reservations.type.${type}` })).not.toBeInTheDocument()
+     }
+     expect(screen.getByRole('button', { name: 'reservations.type.flight' })).toHaveAttribute('aria-pressed', 'true')
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.bus' }))
+-    expect(screen.getByRole('button', { name: 'reservations.type.bus' })).toHaveAttribute('aria-pressed', 'true')
++    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.car' }))
++    expect(screen.getByRole('button', { name: 'reservations.type.car' })).toHaveAttribute('aria-pressed', 'true')
+     expect(screen.getByRole('button', { name: 'reservations.type.flight' })).toHaveAttribute('aria-pressed', 'false')
+   })
+ 
++
+   it('FE-MOB-TRFRM-005: a car booking relabels the date rows as pick-up and return', () => {
+-    renderSheet(makePlanner())
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.bus' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('bus') })) // RMP: a saved bus (the pills offer Flight and Rental car)
+     expect(screen.getByText('reservations.date')).toBeInTheDocument()
+     expect(screen.getByText('reservations.startTime')).toBeInTheDocument()
+     expect(screen.getByText('reservations.endDate')).toBeInTheDocument()
+@@ -223,10 +237,9 @@ describe('MTransportFormSheet', () => {
+     expect(screen.getByText('reservations.returnTime')).toBeInTheDocument()
+   })
+ 
+-  it('FE-MOB-TRFRM-006: saves a simple two-endpoint booking with the day-anchored times', async () => {
++  it('FE-MOB-TRFRM-006: (a saved bus, RMP) saves a simple two-endpoint booking with the day-anchored times', async () => {
+     const handleSaveTransport = makeSave()
+-    renderSheet(makePlanner({ handleSaveTransport }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.bus' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('bus'), handleSaveTransport }))
+     typeTitle('Bus to Kyoto')
+     setValue(locationInputs()[0], 'osaka')
+     setValue(locationInputs()[1], 'kyoto')
+@@ -238,7 +251,7 @@ describe('MTransportFormSheet', () => {
+     setValue(screen.getByPlaceholderText('reservations.notesPlaceholder'), 'Seat 4 reserved')
+     fireEvent.click(screen.getByRole('radio', { name: 'reservations.confirmed' }))
+ 
+-    await submit()
++    await submit('common.update')
+ 
+     expect(handleSaveTransport).toHaveBeenCalledTimes(1)
+     expect(handleSaveTransport.mock.calls[0][0]).toEqual({
+@@ -261,14 +274,13 @@ describe('MTransportFormSheet', () => {
+     })
+   })
+ 
+-  it('FE-MOB-TRFRM-007: falls back to the start day for the end date and keeps a bare time', async () => {
++  it('FE-MOB-TRFRM-007: (a saved taxi, RMP) falls back to the start day for the end date and keeps a bare time', async () => {
+     const handleSaveTransport = makeSave()
+-    renderSheet(makePlanner({ handleSaveTransport, days: [] }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.taxi' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('taxi'), handleSaveTransport, days: [] }))
+     typeTitle('Airport transfer')
+     setValue(timeInputs()[0], '05:40')
+ 
+-    await submit()
++    await submit('common.update')
+ 
+     const payload = handleSaveTransport.mock.calls[0][0]
+     expect(payload.day_id).toBeNull()
+@@ -289,8 +301,8 @@ describe('MTransportFormSheet', () => {
+     setValue(timeInputs()[0], '10:20')
+     setValue(daySelects()[1], '12')
+     setValue(timeInputs()[1], '06:45')
+-    setValue(screen.getByPlaceholderText('Lufthansa'), 'Lufthansa')
+-    setValue(screen.getByPlaceholderText('LH 123'), 'LH 716')
++    setValue(screen.getByPlaceholderText('Delta'), 'Delta')
++    setValue(screen.getByPlaceholderText('DL 4150'), 'LH 716')
+     setValue(screen.getByPlaceholderText('12A'), '31A')
+ 
+     await submit()
+@@ -307,7 +319,7 @@ describe('MTransportFormSheet', () => {
+       confirmation_number: null,
+       notes: null,
+       metadata: {
+-        airline: 'Lufthansa',
++        airline: 'Delta',
+         flight_number: 'LH 716',
+         seat: '31A',
+         departure_airport: 'FRA',
+@@ -343,10 +355,10 @@ describe('MTransportFormSheet', () => {
+     setValue(timeInputs()[2], '16:30')
+     setValue(daySelects()[3], '12')
+     setValue(timeInputs()[3], '09:00')
+-    const airlines = screen.getAllByPlaceholderText('Lufthansa')
+-    setValue(airlines[0], 'Lufthansa')
++    const airlines = screen.getAllByPlaceholderText('Delta')
++    setValue(airlines[0], 'Delta')
+     setValue(airlines[1], 'Turkish Airlines')
+-    const flightNumbers = screen.getAllByPlaceholderText('LH 123')
++    const flightNumbers = screen.getAllByPlaceholderText('DL 4150')
+     setValue(flightNumbers[0], 'LH 1300')
+     setValue(flightNumbers[1], 'TK 46')
+     setValue(screen.getAllByPlaceholderText('12A')[0], '2A')
+@@ -355,7 +367,7 @@ describe('MTransportFormSheet', () => {
+ 
+     const payload = handleSaveTransport.mock.calls[0][0]
+     expect(payload.metadata).toEqual({
+-      airline: 'Lufthansa',
++      airline: 'Delta',
+       flight_number: 'LH 1300',
+       seat: '2A',
+       departure_airport: 'FRA',
+@@ -363,8 +375,8 @@ describe('MTransportFormSheet', () => {
+       arrival_airport: 'HND',
+       arrival_timezone: 'Asia/Tokyo',
+       legs: [
+-        { from: 'FRA', to: 'IST', airline: 'Lufthansa', flight_number: 'LH 1300', seat: '2A', dep_day_id: 11, dep_time: '10:20', arr_day_id: 11, arr_time: '14:05' },
+-        { from: 'IST', to: 'HND', airline: 'Turkish Airlines', flight_number: 'TK 46', dep_day_id: 11, dep_time: '16:30', arr_day_id: 12, arr_time: '09:00' },
++        { from: 'FRA', to: 'IST', airline: 'Delta', flight_number: 'LH 1300', seat: '2A', dep_day_id: 11, dep_time: '10:20', arr_day_id: 11, arr_time: '14:05', dep_date: '2026-05-01', arr_date: '2026-05-01' },
++        { from: 'IST', to: 'HND', airline: 'Turkish Airlines', flight_number: 'TK 46', dep_day_id: 11, dep_time: '16:30', arr_day_id: 12, arr_time: '09:00', dep_date: '2026-05-01', arr_date: '2026-05-02' },
+       ],
+     })
+     expect(payload.endpoints).toEqual([
+@@ -387,27 +399,26 @@ describe('MTransportFormSheet', () => {
+ 
+     setValue(airportInputs()[0], 'FRA')
+     setValue(airportInputs()[1], 'HND')
++    setValue(daySelects()[0], '11') // RMP (Fable 6): a new flight needs its departure day
+     await submit()
+ 
+     expect(handleSaveTransport.mock.calls[0][0].metadata).not.toHaveProperty('legs')
+   })
+ 
+-  it('FE-MOB-TRFRM-011: a flight without any picked airport saves no metadata and no endpoints', async () => {
++  it('FE-MOB-TRFRM-011: a flight without any picked airport or day is not added; the sheet says what is missing (RMP, Fable 6)', async () => {
+     const handleSaveTransport = makeSave()
+     renderSheet(makePlanner({ handleSaveTransport }))
+     typeTitle('Placeholder flight')
++    expect(screen.getByText('Still needed: departure day, departure airport, arrival day, arrival airport.')).toBeInTheDocument()
++    expect(screen.getByRole('button', { name: 'common.add' })).toBeDisabled()
+     await submit()
+-
+-    const payload = handleSaveTransport.mock.calls[0][0]
+-    expect(payload.metadata).toEqual({})
+-    expect(payload.endpoints).toEqual([])
+-    expect(payload.day_id).toBeNull()
++    expect(handleSaveTransport).not.toHaveBeenCalled()
+   })
+ 
+-  it('FE-MOB-TRFRM-012: saves a single-leg train with train number, platform and seat', async () => {
++
++  it('FE-MOB-TRFRM-012: (a saved train, RMP) saves a single-leg train with train number, platform and seat', async () => {
+     const handleSaveTransport = makeSave()
+-    renderSheet(makePlanner({ handleSaveTransport }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.train' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('train'), handleSaveTransport }))
+     typeTitle('ICE 599')
+     setValue(locationInputs()[0], 'osaka')
+     setValue(locationInputs()[1], 'kyoto')
+@@ -419,7 +430,7 @@ describe('MTransportFormSheet', () => {
+     setValue(screen.getByPlaceholderText('12'), '7')
+     setValue(screen.getByPlaceholderText('42A'), '12C')
+ 
+-    await submit()
++    await submit('common.update')
+ 
+     const payload = handleSaveTransport.mock.calls[0][0]
+     expect(payload.metadata).toEqual({ train_number: 'ICE 599', platform: '7', seat: '12C' })
+@@ -433,10 +444,9 @@ describe('MTransportFormSheet', () => {
+     ])
+   })
+ 
+-  it('FE-MOB-TRFRM-013: a multi-stop train writes per-leg train numbers and stop endpoints', async () => {
++  it('FE-MOB-TRFRM-013: (a saved train, RMP) a multi-stop train writes per-leg train numbers and stop endpoints', async () => {
+     const handleSaveTransport = makeSave()
+-    renderSheet(makePlanner({ handleSaveTransport }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.train' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('train'), handleSaveTransport }))
+     typeTitle('Osaka via Nara')
+     fireEvent.click(screen.getByRole('button', { name: 'reservations.layover.addStop' }))
+     setValue(locationInputs()[0], 'osaka')
+@@ -455,7 +465,7 @@ describe('MTransportFormSheet', () => {
+     setValue(trainNumbers[1], 'JR 88')
+     setValue(screen.getAllByPlaceholderText('12')[0], '3')
+ 
+-    await submit()
++    await submit('common.update')
+ 
+     const payload = handleSaveTransport.mock.calls[0][0]
+     expect(payload.metadata).toEqual({
+@@ -473,10 +483,9 @@ describe('MTransportFormSheet', () => {
+     ])
+   })
+ 
+-  it('FE-MOB-TRFRM-046: a train row without a picked station no longer anchors the arrival', async () => {
++  it('FE-MOB-TRFRM-046: (a saved train, RMP) a train row without a picked station no longer anchors the arrival', async () => {
+     const handleSaveTransport = makeSave()
+-    renderSheet(makePlanner({ handleSaveTransport }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.train' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('train'), handleSaveTransport }))
+     typeTitle('Osaka departure')
+     setValue(locationInputs()[0], 'osaka')
+     setValue(daySelects()[0], '12')
+@@ -485,7 +494,7 @@ describe('MTransportFormSheet', () => {
+     setValue(daySelects()[1], '13')
+     setValue(timeInputs()[1], '09:12')
+ 
+-    await submit()
++    await submit('common.update')
+ 
+     const payload = handleSaveTransport.mock.calls[0][0]
+     expect(payload.endpoints).toEqual([expect.objectContaining({ role: 'from', name: 'Osaka Station' })])
+@@ -495,12 +504,11 @@ describe('MTransportFormSheet', () => {
+     expect(payload.reservation_end_time).toBeNull()
+   })
+ 
+-  it('FE-MOB-TRFRM-043: removing a train stop restores the two-station route', () => {
+-    renderSheet(makePlanner())
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.train' }))
++  it('FE-MOB-TRFRM-043: (a saved train, RMP) removing a train stop restores the two-station route', () => {
++    renderSheet(makePlanner({ editingTransport: legacyOf('train') }))
+     fireEvent.click(screen.getAllByRole('button', { name: 'reservations.layover.addStop' })[0])
+     expect(locationInputs()).toHaveLength(3)
+-    fireEvent.click(screen.getByRole('button', { name: 'common.delete' }))
++    fireEvent.click(screen.getAllByRole('button', { name: 'common.delete' })[0]) // the stop's (a saved booking has its own Delete too)
+     expect(locationInputs()).toHaveLength(2)
+   })
+ 
+@@ -533,20 +541,20 @@ describe('MTransportFormSheet', () => {
+     expect(screen.getByTestId('transit-day')).toHaveTextContent('13')
+   })
+ 
+-  it('FE-MOB-TRFRM-014: reports a failing save through the toast', async () => {
+-    const planner = makePlanner({ handleSaveTransport: vi.fn(async () => { throw new Error('server said no') }) })
++  it('FE-MOB-TRFRM-014: (a saved bus, RMP) reports a failing save through the toast', async () => {
++    const planner = makePlanner({ editingTransport: legacyOf('bus'), handleSaveTransport: vi.fn(async () => { throw new Error('server said no') }) })
+     renderSheet(planner)
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.bus' }))
+     typeTitle('Broken bus')
+-    await submit()
++    await submit('common.update')
+     expect(planner.toast.error).toHaveBeenCalledWith('server said no')
+-    expect(screen.getByRole('button', { name: 'common.add' })).toBeEnabled()
++    expect(screen.getByRole('button', { name: 'common.update' })).toBeEnabled()
+   })
+ 
+   it('FE-MOB-TRFRM-015: falls back to the generic error text for a non-Error rejection', async () => {
+     const planner = makePlanner({ handleSaveTransport: vi.fn(async () => { throw 'nope' }) })
+     renderSheet(planner)
+     typeTitle('Broken flight')
++    readyFlight() // RMP (Fable 6)
+     await submit()
+     expect(planner.toast.error).toHaveBeenCalledWith('common.unknownError')
+   })
+@@ -556,6 +564,7 @@ describe('MTransportFormSheet', () => {
+     const handleSaveTransport = vi.fn(() => new Promise<{ id: number }>(resolve => { release = resolve }))
+     renderSheet(makePlanner({ handleSaveTransport }))
+     typeTitle('Slow flight')
++    readyFlight() // RMP (Fable 6)
+     fireEvent.click(screen.getByRole('button', { name: 'common.add' }))
+ 
+     const saving = await screen.findByRole('button', { name: 'common.saving' })
+@@ -587,6 +596,7 @@ describe('MTransportFormSheet', () => {
+     const planner = makePlanner({ importReviewActive: true, handleSaveTransport: makeSave() })
+     renderSheet(planner)
+     typeTitle('Imported flight')
++    readyFlight() // RMP (Fable 6)
+     await submit()
+     expect(planner.advanceImportReview).toHaveBeenCalledTimes(1)
+   })
+@@ -605,7 +615,7 @@ describe('MTransportFormSheet', () => {
+       day_id: 11, end_day_id: 12,
+       reservation_time: '2026-05-01T10:20', reservation_end_time: '2026-05-02T06:45',
+       confirmation_number: 'ABC123', notes: 'Exit row',
+-      metadata: JSON.stringify({ airline: 'Lufthansa', flight_number: 'LH 716', seat: '31A' }),
++      metadata: JSON.stringify({ airline: 'Delta', flight_number: 'LH 716', seat: '31A' }),
+       endpoints: [
+         { id: 1, reservation_id: 42, role: 'to', sequence: 1, name: 'Tokyo (HND)', code: 'HND', lat: 35.55, lng: 139.78, timezone: 'Asia/Tokyo', local_date: '2026-05-02', local_time: '06:45' },
+         { id: 2, reservation_id: 42, role: 'from', sequence: 0, name: 'Frankfurt (FRA)', code: 'FRA', lat: 50.03, lng: 8.57, timezone: 'Europe/Berlin', local_date: '2026-05-01', local_time: '10:20' },
+@@ -615,7 +625,7 @@ describe('MTransportFormSheet', () => {
+ 
+     expect(screen.getByRole('dialog', { name: 'transport.modalTitle.edit' })).toBeInTheDocument()
+     expect(screen.getByRole('button', { name: 'common.update' })).toBeInTheDocument()
+-    expect(screen.getByPlaceholderText('reservations.titlePlaceholder')).toHaveValue('LH 716')
++    expect(screen.getByPlaceholderText(TITLE)).toHaveValue('LH 716')
+     expect(screen.getByPlaceholderText('reservations.confirmationPlaceholder')).toHaveValue('ABC123')
+     expect(screen.getByPlaceholderText('reservations.notesPlaceholder')).toHaveValue('Exit row')
+     expect(screen.getByRole('radio', { name: 'reservations.confirmed' }).className).toContain('bg-m-act')
+@@ -623,7 +633,7 @@ describe('MTransportFormSheet', () => {
+     expect(airportInputs().map(i => i.value)).toEqual(['FRA', 'HND'])
+     expect(daySelects().map(s => s.value)).toEqual(['11', '12'])
+     expect(timeInputs().map(i => i.value)).toEqual(['10:20', '06:45'])
+-    expect(screen.getByPlaceholderText('Lufthansa')).toHaveValue('Lufthansa')
++    expect(screen.getByPlaceholderText('Delta')).toHaveValue('Delta')
+     expect(screen.getByPlaceholderText('12A')).toHaveValue('31A')
+     // No mode switch while editing.
+     expect(screen.queryByRole('button', { name: 'transport.modeAutomated' })).not.toBeInTheDocument()
+@@ -636,7 +646,7 @@ describe('MTransportFormSheet', () => {
+       day_id: 11, end_day_id: 12,
+       metadata: {
+         legs: [
+-          { from: 'FRA', to: 'IST', airline: 'Lufthansa', flight_number: 'LH 1300', seat: '2A', dep_day_id: 11, dep_time: '10:20', arr_day_id: 11, arr_time: '14:05', day_positions: { '11': 3 } },
++          { from: 'FRA', to: 'IST', airline: 'Delta', flight_number: 'LH 1300', seat: '2A', dep_day_id: 11, dep_time: '10:20', arr_day_id: 11, arr_time: '14:05', day_positions: { '11': 3 } },
+           { from: 'IST', to: 'HND', airline: 'Turkish Airlines', flight_number: 'TK 46', dep_day_id: 11, dep_time: '16:30', arr_day_id: 12, arr_time: '09:00' },
+         ],
+       },
+@@ -668,6 +678,7 @@ describe('MTransportFormSheet', () => {
+     setValue(airportInputs()[0], 'FRA')
+     setValue(airportInputs()[1], 'IST')
+     setValue(airportInputs()[2], 'HND')
++    setValue(daySelects()[0], '11') // RMP (Fable 6): a new flight needs its departure day
+ 
+     const codes = screen.getAllByPlaceholderText('reservations.confirmationPlaceholder')
+     expect(codes).toHaveLength(3)
+@@ -725,7 +736,7 @@ describe('MTransportFormSheet', () => {
+     expect(airportInputs().map(i => i.value)).toEqual(['', ''])
+     expect(daySelects().map(s => s.value)).toEqual(['11', '13'])
+     expect(timeInputs().map(i => i.value)).toEqual(['06:00', '21:30'])
+-    expect(screen.getByPlaceholderText('Lufthansa')).toHaveValue('Air Legacy')
++    expect(screen.getByPlaceholderText('Delta')).toHaveValue('Air Legacy')
+   })
+ 
+   it('FE-MOB-TRFRM-024: an edited train without endpoints falls back to the flat metadata', () => {
+@@ -832,7 +843,7 @@ describe('MTransportFormSheet', () => {
+     })
+     renderSheet(planner)
+ 
+-    expect(screen.getByPlaceholderText('reservations.titlePlaceholder')).toHaveValue('Rental car')
++    expect(screen.getByPlaceholderText(TITLE)).toHaveValue('Rental car')
+     expect(screen.getByRole('button', { name: 'reservations.type.car' })).toHaveAttribute('aria-pressed', 'true')
+     expect(daySelects().map(s => s.value)).toEqual(['12', '13'])
+     expect(timeInputs().map(i => i.value)).toEqual(['09:00', '18:00'])
+@@ -876,6 +887,7 @@ describe('MTransportFormSheet', () => {
+     const addFile = vi.fn(async (_tripId: number, _form: FormData) => undefined)
+     renderSheet(makePlanner({ handleSaveTransport, tripActions: { addFile } }))
+     typeTitle('Flight with docs')
++    readyFlight() // RMP (Fable 6)
+     fireEvent.click(screen.getByRole('button', { name: 'attach-file' }))
+     fireEvent.click(screen.getByRole('button', { name: 'attach-file' }))
+     expect(screen.getAllByRole('button', { name: 'drop-extra.pdf' })).toHaveLength(2)
+@@ -896,6 +908,7 @@ describe('MTransportFormSheet', () => {
+     const handleSaveTransport = makeSave()
+     renderSheet(makePlanner({ handleSaveTransport, tripMembers: MEMBERS }))
+     typeTitle('Shared flight')
++    readyFlight() // RMP (Fable 6)
+     fireEvent.click(screen.getByRole('button', { name: /maurice/ }))
+     fireEvent.click(screen.getByRole('button', { name: /julien/ }))
+     fireEvent.click(screen.getByRole('button', { name: /maurice/ }))
+@@ -923,11 +936,10 @@ describe('MTransportFormSheet', () => {
+     expect(screen.getByText('reservations.travelers.none')).toBeInTheDocument()
+   })
+ 
+-  it('FE-MOB-TRFRM-036: creating an expense saves first and hands the new id to the cost sheet', async () => {
++  it('FE-MOB-TRFRM-036: (a saved ferry, RMP) creating an expense saves first and hands the new id to the cost sheet', async () => {
+     const handleSaveTransport = makeSave()
+     const onOpenExpense = vi.fn()
+-    renderSheet(makePlanner({ handleSaveTransport }), onOpenExpense)
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.ferry' }))
++    renderSheet(makePlanner({ editingTransport: legacyOf('ferry'), handleSaveTransport }), onOpenExpense)
+     typeTitle('Ferry ticket')
+     await act(async () => {
+       fireEvent.click(screen.getByRole('button', { name: 'Create expense' }))
+@@ -988,19 +1000,15 @@ describe('MTransportFormSheet', () => {
+     expect(handleSaveTransport).toHaveBeenCalledWith({ title: 'U4 to Prater', type: 'transit' }, undefined)
+   })
+ 
+-  it('FE-MOB-TRFRM-041: switching between manual and automated swaps the form', () => {
++  it('FE-MOB-TRFRM-041: no automated mode to switch to; the booking form stays (RMP: no public transit)', () => {
+     renderSheet(makePlanner())
+     expect(screen.getByText('reservations.bookingType')).toBeInTheDocument()
+-    fireEvent.click(screen.getByRole('button', { name: 'transport.modeAutomated' }))
+-    expect(screen.queryByText('reservations.bookingType')).not.toBeInTheDocument()
+-    expect(screen.getByText('transit.searchHint')).toBeInTheDocument()
+-    fireEvent.click(screen.getByRole('button', { name: 'transport.modeManual' }))
+-    expect(screen.getByText('reservations.bookingType')).toBeInTheDocument()
++    expect(screen.queryByRole('button', { name: 'transport.modeAutomated' })).not.toBeInTheDocument()
+   })
+ 
++
+   it('FE-MOB-TRFRM-042: a new booking opened from a day preselects that day', () => {
+     renderSheet(makePlanner({ transportModalDayId: 13 }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.bus' }))
+     expect(daySelects().map(s => s.value)).toEqual(['13', '13'])
+   })
+ 
+@@ -1066,15 +1074,14 @@ describe('MTransportFormSheet', () => {
+     })
+   })
+ 
+-  it('FE-MOB-TRFRM-053: the manual From and To fields offer the trip places that have a location, each once (#2468)', () => {
+-    renderSheet(makePlanner({
++  it('FE-MOB-TRFRM-053: (a saved bus, RMP) the manual From and To fields offer the trip places that have a location, each once (#2468)', () => {
++    renderSheet(makePlanner({ editingTransport: legacyOf('bus'),
+       places: [
+         { id: 1, name: 'Fushimi Inari', lat: 34.97, lng: 135.77 },
+         { id: 2, name: 'No pin yet', lat: null, lng: null },
+         { id: 3, name: 'Fushimi Inari', lat: 34.97, lng: 135.77 },
+       ],
+     }))
+-    fireEvent.click(screen.getByRole('button', { name: 'reservations.type.bus' }))
+ 
+     const fields = locationInputs()
+     expect(fields).toHaveLength(2)
+@@ -1155,6 +1162,7 @@ describe('MTransportFormSheet', () => {
+     const planner = makePlanner({ importReviewActive: true, handleSaveTransport: save, tripActions: { addFile } })
+     renderSheet(planner)
+     typeTitle('Flight with docs')
++    readyFlight() // RMP (Fable 6)
+     fireEvent.click(screen.getByRole('button', { name: 'attach-file' }))
+     fireEvent.click(screen.getByRole('button', { name: 'attach-file' }))
+ 
+@@ -1182,7 +1190,7 @@ describe('MTransportFormSheet', () => {
+ 
+     const second = makePlanner({ ...review, transportPrefill: { type: 'train', title: 'Amtrak', metadata: {}, endpoints: [] } })
+     rerender(<MTransportFormSheet planner={second} onOpenExpense={onOpenExpense} />)
+-    expect(screen.getByPlaceholderText('reservations.titlePlaceholder')).toHaveValue('Amtrak')
++    expect(screen.getByPlaceholderText(TITLE)).toHaveValue('Amtrak')
+     await submit()
+     await waitFor(() => expect(second.advanceImportReview).toHaveBeenCalledTimes(1))
+     expect(save).toHaveBeenCalledTimes(2)
