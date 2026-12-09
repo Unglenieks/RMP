@@ -437,7 +437,7 @@ index db71a6a..27b3ccd 100644
  
  export function publicDayNote(n: PublicDayNote): PublicDayNote {
 diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
-index df8b115..d0d1953 100644
+index df8b115..82c43f4 100644
 --- a/server/src/nest/share/share.service.ts
 +++ b/server/src/nest/share/share.service.ts
 @@ -1,4 +1,5 @@
@@ -446,7 +446,16 @@ index df8b115..d0d1953 100644
  import { BudgetItems } from '../../db/entities/BudgetItems.entity';
  import { CollabMessages } from '../../db/entities/CollabMessages.entity';
  import { DayAssignments } from '../../db/entities/DayAssignments.entity';
-@@ -373,6 +374,7 @@ export class ShareService {
+@@ -155,6 +156,8 @@ const PUBLIC_LEG_KEYS = new Set([
+   'dep_time',
+   'arr_day_id',
+   'arr_time',
++  'dep_date', // RMP: each leg's civil dates, for "+1" on the share page's leg rows (P8 R1, Neon 3)
++  'arr_date',
+ ]);
+ 
+ function pickKeys(source: Record<string, unknown>, keys: Set<string>): Record<string, unknown> {
+@@ -373,6 +376,7 @@ export class ShareService {
      };
  
      // Itinerary — days with assignments/notes, and the place pool
@@ -454,7 +463,7 @@ index df8b115..d0d1953 100644
      let days: PublicDay[] = [];
      let assignments: Record<number, any[]> = {};
      let dayNotes: Record<number, PublicDayNote[]> = {};
-@@ -389,6 +391,7 @@ export class ShareService {
+@@ -389,6 +393,7 @@ export class ShareService {
          const placeIds = [...new Set(allAssignments.map((a) => a.place_id))];
          const tagsByPlace = await this.queryHelpers.loadTagsByPlaceIds(placeIds, { compact: true });
  
@@ -462,7 +471,7 @@ index df8b115..d0d1953 100644
          const byDay: Record<number, any[]> = {};
          for (const a of allAssignments) {
            if (!byDay[a.day_id]) byDay[a.day_id] = [];
-@@ -405,6 +408,7 @@ export class ShareService {
+@@ -405,6 +410,7 @@ export class ShareService {
              place: {
                id: a.place_id,
                name: a.place_name,
@@ -470,7 +479,7 @@ index df8b115..d0d1953 100644
                description: a.place_description,
                lat: a.lat,
                lng: a.lng,
-@@ -437,11 +441,14 @@ export class ShareService {
+@@ -437,11 +443,14 @@ export class ShareService {
  
          const allNotes = await this.dayNotes.listByDayIds(dayIds);
          const notesByDay: Record<number, PublicDayNote[]> = {};
@@ -486,7 +495,7 @@ index df8b115..d0d1953 100644
        }
  
        // Named columns, not p.*: the pool used to travel whole, which put the
-@@ -493,6 +500,7 @@ export class ShareService {
+@@ -493,6 +502,7 @@ export class ShareService {
            accommodation_end_day_id: a.end_day_id == null ? null : Number(a.end_day_id),
            accommodation_check_in: a.check_in, accommodation_check_out: a.check_out } : r;
        });
@@ -494,7 +503,7 @@ index df8b115..d0d1953 100644
        // RMP crew brief: who each booking is for, by name (field test 3, F12). Booking references stay off the link.
        if (permissions.share_collab) {
          const byRes = new Map<number, string[]>();
-@@ -500,7 +508,7 @@ export class ShareService {
+@@ -500,7 +510,7 @@ export class ShareService {
            const n = rmpPublicName(tr.username);
            if (n) byRes.set(Number(tr.reservation_id), [...(byRes.get(Number(tr.reservation_id)) ?? []), n]);
          }
@@ -503,7 +512,7 @@ index df8b115..d0d1953 100644
        }
      }
  
-@@ -553,6 +561,8 @@ export class ShareService {
+@@ -553,6 +563,8 @@ export class ShareService {
  
      // The owner's narrowing options (#1712) apply last, over what the flags
      // above already let through.
@@ -512,7 +521,7 @@ index df8b115..d0d1953 100644
      let view = { assignments, days, dayNotes, places, reservations };
      if (permissions.share_travel_only) {
        const stayPlaceIds = new Set(await this.reservationsRepo.listPublicStayPlaceIdsForShare(tripId));
-@@ -574,7 +584,7 @@ export class ShareService {
+@@ -574,7 +586,7 @@ export class ShareService {
        budget,
        collab: collabMessages,
        // RMP crew brief: the Contacts, Car and Fuel notes (rmp/crewBrief.ts).

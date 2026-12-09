@@ -225,7 +225,7 @@ export default function PrintPlanPage() {
   const who = nameResolver(members, assignedIds)
   // Each booking's resolved start/end zones, from the daily sheets' rows.
   const bookingZoneById = new Map<number, { start?: string; end?: string; endUnknown?: boolean }>()
-  for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations)) {
+  for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations, model.days)) {
     if (!r.booking || r.resId == null) continue
     const e = bookingZoneById.get(r.resId) ?? {}
     if (r.resEnd) { if (r.zone) e.end = r.zone } else { if (r.zone) e.start = r.zone; if (r.endZone) e.end = r.endZone }
@@ -381,7 +381,7 @@ export default function PrintPlanPage() {
 
       {/* One schedule page per day */}
       {model.days.map(d => {
-        const rows = dayRows(d, model.placeById, who, reservations).filter(keepRow) // RMP: with the day's flights and other timed bookings
+        const rows = dayRows(d, model.placeById, who, reservations, model.days).filter(keepRow) // RMP: with the day's flights and other timed bookings
         // On the fall-back night written out, a tagged row shows its own CDT or CST in the time cell (Panel FT3 R7, Sol).
         // Each row's own zone decides, not only the event's (a plan with no HQ typed has none; Panel FT3 R9, Astra).
         const bothTags = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(model.zone, d.date) || rows.some(r => rmpIsFallBackNight(r.zone, d.date))
@@ -426,11 +426,11 @@ export default function PrintPlanPage() {
               : fmtWhen(r.reservation_end_time)
             // Each end's zone as the day sheets read it, else by the same rule for a booking on no sheet; the title, tags and
             // codes from the print model (appendixBooking; P7 R2, Sol 4 / Opus 3 / Neon 3).
-            const ap = acc ? null : appendixBooking(r, bookingZoneById.get(Number(r.id)), model.placeById, trip?.start_date ?? null)
+            const ap = acc ? null : appendixBooking(r, bookingZoneById.get(Number(r.id)), model.placeById, trip?.start_date ?? null, model.days)
             const outDate = `${outDate0}${ap?.toTag ?? ''}`
             return (
               <tr key={r.id}>
-                <td><b>{ap?.title || r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
+                <td><b>{ap?.title || r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{ap?.legs.map((l, i) => <div key={i} className="rmp-sub" data-rmp-leg>{`Leg ${i + 1}: ${l}`}</div>) /* RMP (P8 R1, Sol 5 / Opus 3) */}{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
                 <td>{inDate}{ap?.fromTag ?? ''}</td><td>{outDate}</td>
                 <td>{r.accommodation_name || r.location || r.place_name || rmpTransportWhere(r)}</td>
                 <td>{ap ? ap.conf : r.confirmation_number}</td>

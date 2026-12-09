@@ -1,10 +1,10 @@
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..b323d75 100644
+index 33d6b74..4577103 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,5 @@
  import { chronoOrder, leadingClock, rallyMinutes } from '@trek/shared'
-+import { rmpChronoKey, rmpTagItems } from '../rmp/dayZones' // RMP: the day's order key, each row's zone and its tags
++import { rmpChronoKey, rmpLegRowsCivil, rmpTagItems } from '../rmp/dayZones' // RMP: the day's order key, each row's zone and its tags
  import { nightVisits, rideSeatAfter, sameDayRide, type CarrierBooking, type SeatItem } from '@trek/shared/roadtrip'
  // `orderedEndpoints` is the geometry order's single source of truth, in the module
  // that documents the multi-leg model. Sorting endpoints a second time here is how
@@ -17,18 +17,26 @@ index 33d6b74..b323d75 100644
  }
  
  /** Reads a booking's time on one day, as getDisplayTimeForDay does. */
-@@ -201,8 +204,8 @@ export function expandFlightLegsForDay(
+@@ -193,6 +196,7 @@ export function expandFlightLegsForDay(
+   if (!legs) return [r]
+   const dateOf = (id: number | null): string | null => (id == null ? null : (days.find(d => d.id === id)?.date ?? null))
+   const thisOrder = getDayOrder(dayId)
++  const civil = rmpLegRowsCivil(r, days) // RMP (P8 R1)
+   const out: any[] = []
+   legs.forEach((leg, i) => {
+     const dep = leg.dep_day_id ?? r.day_id ?? null
+@@ -201,8 +205,8 @@ export function expandFlightLegsForDay(
      const depOrder = getDayOrder(dep)
      const arrOrder = getDayOrder(arr ?? dep)
      if (!(thisOrder >= depOrder && thisOrder <= arrOrder)) return
 -    const depDate = dateOf(dep)
 -    const arrDate = dateOf(arr ?? dep)
-+    const depDate = leg.dep_date ?? dateOf(dep) // RMP: the leg's civil date beside its rally-day filing (P7 R2, Sol 2)
-+    const arrDate = leg.arr_date ?? dateOf(arr ?? dep)
++    const depDate = civil?.[i]?.dep?.date ?? dateOf(dep) // RMP: the leg's civil date by THE shared reader (P8 R1, Sol 1)
++    const arrDate = civil?.[i]?.arr?.date ?? dateOf(arr ?? dep)
      out.push({
        ...r,
        day_id: dep,
-@@ -390,13 +393,8 @@ export function chronoKeyOf(
+@@ -390,13 +394,8 @@ export function chronoKeyOf(
    dayId: number,
    getDisplayTime: DisplayTimeOf
  ): (it: MergedItem) => number | null {
@@ -44,7 +52,7 @@ index 33d6b74..b323d75 100644
  }
  
  /**
-@@ -704,6 +702,17 @@ export function getMergedItems(opts: {
+@@ -704,6 +703,17 @@ export function getMergedItems(opts: {
    dayTransports: any[]
    dayId: number
    getDisplayTime?: (r: any, dayId: number) => string | null
@@ -100,7 +108,7 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..283b16b 100644
+index 128e30d..880465b 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -95,7 +95,10 @@ import { DAY_HEAD_DROP, DAY_HEAD_HOVER, DAY_HEAD_SELECTED, LOCK_OVERLAY, LOCK_OV
@@ -108,7 +116,7 @@ index 128e30d..283b16b 100644
  import { rmpHidden } from '../../rmp/hidden' // RMP
  import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1'
 -import { rmpTowSeg, useRmpLegSlack, useRmpTowing } from '../../rmp/tow'
-+import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpStageRows, rmpTooFarToDrive, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpRouteGroups, rmpStageLeg, rmpStageRows, rmpTooFarToDrive, rmpRouteWhoOf, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
 +import { rmpNoteTimeLine } from '../../rmp/noteTime' // RMP
 +import { rmpTowSeg, useRmpLegSlack, useRmpMorningSlack, useRmpTowing } from '../../rmp/tow'
 +import { rmpAddLeg, rmpLegTo, rmpPlaceholderLegs, rmpRouterUnreachable } from '../../rmp/routeGroups' // RMP
@@ -141,7 +149,7 @@ index 128e30d..283b16b 100644
        let curHasPlace = false
 -      for (const it of merged) {
 +      // RMP: one path per group when neighbouring rows share nobody, as the map draws it (rmp/routeGroups; field test 5 B8).
-+      for (const rmpGroup of rmpRouteGroups(merged.map(it => ({ kind: it.type, who: it.type === 'place' ? ((it.data.participants || []) as { user_id: number }[]).map(p => p.user_id) : it.type === 'transport' ? rmpTravelerIds(it.data) : [], it })))) {
++      for (const rmpGroup of rmpRouteGroups(merged.map(it => ({ kind: it.type, who: it.type === 'place' ? ((it.data.participants || []) as { user_id: number }[]).map(p => p.user_id) : it.type === 'transport' ? rmpRouteWhoOf(it.data) : [], it })))) {
 +      for (const { it } of rmpGroup) {
          if (it.type === 'place' && it.data.route_excluded) continue
          const tour = it.type === 'place' ? projected.get(it.data.id) : undefined
@@ -694,11 +702,11 @@ index 0766390..c0595d4 100644
          // check-out red, a stay in between quiet.
          const state = isCheckOut && !isCheckIn ? t('day.checkOut') : isCheckIn ? t('day.checkIn') : null;
 diff --git a/client/src/mobile/screens/trip/plan/planTimelineModel.ts b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
-index d5eced2..f7f2972 100644
+index d5eced2..e4fece9 100644
 --- a/client/src/mobile/screens/trip/plan/planTimelineModel.ts
 +++ b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
 @@ -1,3 +1,4 @@
-+import { rmpGroupLegPairs, rmpLegTo, rmpTravelerIds } from '../../../../rmp/routeGroups' // RMP
++import { rmpGroupLegPairs, rmpLegTo, rmpRouteWhoOf, rmpTravelerIds } from '../../../../rmp/routeGroups' // RMP
  import {
    TRANSPORT_TYPES, chronoKeyOf, getAssignmentReservations, getDisplayTimeForDay, getSpanPhase, getTransportRouteEndpoints,
    hidesOnMiddleDay, parseTimeToMinutes,
@@ -743,7 +751,7 @@ index d5eced2..f7f2972 100644
 +  // (rmp/routeGroups rmpGroupLegPairs; P6 R2, Opus M1b).
 +  const placeName = (id: number | undefined) => { const r = base.find(x => x.kind === 'place' && x.assignment.id === id); return r?.kind === 'place' ? r.assignment.place?.name : null }
 +  for (const [i, j] of rmpGroupLegPairs(base.map(r => ({ kind: r.kind === 'place' ? 'place' : r.kind === 'transport' || r.kind === 'transit' ? 'transport' : 'note',
-+    who: r.kind === 'place' ? ((r.assignment.participants || []) as { user_id: number }[]).map(p => p.user_id) : r.kind === 'transport' || r.kind === 'transit' ? rmpTravelerIds(r.res) : [],
++    who: r.kind === 'place' ? ((r.assignment.participants || []) as { user_id: number }[]).map(p => p.user_id) : r.kind === 'transport' || r.kind === 'transit' ? rmpRouteWhoOf(r.res) : [],
 +    located: r.kind === 'place' && !r.assignment.route_excluded && r.assignment.place?.lat != null && r.assignment.place?.lng != null })))) {
 +    const a = base[i], b = base[j]
 +    if (a.kind !== 'place' || b.kind !== 'place' || (legs.get(i) ?? []).some(l => l.toAssignmentId === b.assignment.id)) continue

@@ -1,8 +1,8 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpLegZones, rmpStructuredZones, zoneFromText } from '@trek/shared'
-import { rmpTravelerIds } from './routeGroups'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpLegCivil, rmpLegZones, rmpStructuredZones, zoneFromText, type RmpLegCivil } from '@trek/shared'
+import { rmpRouteWhoOf, rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import { rmpBookingKey, rmpDayDate, rmpOwnPlaceName, rmpOwnPlaceZone } from './bookingClock'
 import { rmpRangeTags } from './printClock'
@@ -35,7 +35,10 @@ export function rmpChronoKey(
   zonedSlots: (clockOf: (it: MergedItem) => number | null) => Map<MergedItem, number>,
 ): (it: MergedItem) => number | null {
   const { clockOf, textOf, both, rowZone } = rmpDayContext(items, dayId, getDisplayTime)
-  const zoned = zonedSlots(clockOf)
+  // TREK's zoned slots hand out the day's clocks by instant; given rally-day keys, a red-eye's 01:05 +1 arrival is a slot
+  // after the evening's 19:30, not before it (P8 R1, Neon 1).
+  const rallyKey = (it: MergedItem): number | null => it.type === 'place' || it.type === 'note' ? rallyMinutes(clockOf(it)) : rmpBookingKey(getDisplayTime(it.data, dayId), clockOf(it), dayId)
+  const zoned = zonedSlots(rallyKey)
   const zoneOf = (it: MergedItem): string | null => rowZone.get(it) ?? zoneFromText(textOf(it)) ??
     (it.type === 'place' ? placeZone(it.data?.place) : (it.type !== 'note' ? transportTimeZone(it.data, dayId) : null))
   const dayZone = both ? (items.map(i => (i.type === 'place' ? placeZone(i.data?.place) : null)).find(Boolean) ?? null) : null
@@ -72,14 +75,14 @@ export function rmpDayContext(items: readonly MergedItem[], dayId: number, getDi
   const zoneRows = list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) }))
   const endMin = (r: Any): number | null => { const m = /^(\d{4}-\d{2}-\d{2})T(\d\d:\d\d)/.exec(String(r?.reservation_end_time || '')); if (!m || !civil) return null; const mm = mins(m[2]) as number; return m[1] === civil ? (mm < 240 ? null : mm) : m[1] > civil && mm < 240 ? mm + 1440 : null }
   const structured = (r: Any) => rmpTypedZones(r) // a typed Flight/Rental's own ends (P7), a leg's own (P7 R2)
-  const anchors = items.filter(it => it.type === 'transport').flatMap(it => rmpBookingAnchors({ id: it.data?.id, title: it.data?.title, location: it.data?.location, type: it.data?.type, startMin: rallyMinutes(clockOf(it)), endMin: endMin(it.data), who: rmpTravelerIds(it.data), fromZone: structured(it.data)[0], toZone: structured(it.data)[1] }))
+  const anchors = items.filter(it => it.type === 'transport').flatMap(it => rmpBookingAnchors({ id: it.data?.id, title: it.data?.title, location: it.data?.location, type: it.data?.type, startMin: rallyMinutes(clockOf(it)), endMin: endMin(it.data), who: rmpRouteWhoOf(it.data), fromZone: structured(it.data)[0], toZone: structured(it.data)[1] }))
   const dayRows = [...zoneRows, ...anchors]
   const zs = rmpRowZones(dayRows, civil).slice(0, zoneRows.length)
   // The share page gets each row's zone from the server, which knows the people even when the page doesn't.
   list.forEach((it, i) => rowZone.set(it, it.data && 'rmp_zone' in it.data ? (it.data.rmp_zone as string | null) : zs[i]))
   // A row whose people are in two zones (P5 R1, Sol); the share page gets it from the server too.
   const mixed = new Map<MergedItem, string[]>()
-  const ms = rmpRowMixedZones(list.map(it => ({ minutes: rallyMinutes(clockOf(it)), text: textOf(it), placeZone: it.type === 'place' ? placeZone(it.data?.place) : null, hasPlace: it.type === 'place', who: whoOf(it) })), civil)
+  const ms = rmpRowMixedZones(dayRows, civil).slice(0, zoneRows.length) // with the bookings' anchors, as the clock (P8 R1, Sol 3)
   list.forEach((it, i) => { const m = it.data && Array.isArray(it.data.rmp_mixed) ? (it.data.rmp_mixed as string[]) : ms[i]; if (m.length > 1) mixed.set(it, m) })
   // A row timed with none of the clocks its text writes (shared rmpClockConflict; the share page gets it from the server):
   // every surface marks it and the calendar gives it no alarm time (P6 R1, Sol 2).
@@ -154,4 +157,11 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
     }
   }
   return items
+}
+
+/** A multi-leg flight's legs on their civil dates (THE shared reader, rmpLegCivil), for its leg rows in the day plan,
+ *  desktop, phone and share page alike (P8 R1, Sol 1 / Neon 1, 3): a red-eye's connection after midnight is on Monday,
+ *  so it sorts after the Sunday-evening departure and shows "+1". Null for anything else. */
+export function rmpLegRowsCivil(r: Any | null | undefined, days: readonly { id: number; date?: string | null }[]): RmpLegCivil[] | null {
+  return rmpLegCivil(r as Parameters<typeof rmpLegCivil>[0], (id) => days.find(d => d.id === id)?.date ?? null, (la, ln) => placeZone({ lat: la, lng: ln }))
 }

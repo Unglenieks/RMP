@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/calendar/calendar.service.ts b/server/src/nest/calendar/calendar.service.ts
-index 88446ef..7019450 100644
+index 88446ef..ffc803c 100644
 --- a/server/src/nest/calendar/calendar.service.ts
 +++ b/server/src/nest/calendar/calendar.service.ts
 @@ -1,4 +1,6 @@
@@ -225,11 +225,11 @@ index 88446ef..7019450 100644
 +      // The day's bookings' ends as places their travelers are at ("Lunch at MSP" after the flight lands there; P5 R2,
 +      // Opus N2): they anchor the rows; they get no zone of their own here.
 +      // RMP: the anchors read the bookings' structured ends too (P7 R1, Sol 2: a reminder after a typed flight went out in the departure's zone).
-+      const rmpAnchors = rmpDayBookingAnchors(rmpTypedBookings(reservations as RmpFeedZoneCtx['bookings'], { bookings: reservations as RmpFeedZoneCtx['bookings'], endpointsOf: (id) => endpointsMap.get(id), zoneOf: (la, ln) => resolveTimeZone(la, ln) }), day.date, rmpBookingIds);
++      const rmpAnchors = rmpDayBookingAnchors(rmpTypedBookings(reservations as RmpFeedZoneCtx['bookings'], { days, bookings: reservations as RmpFeedZoneCtx['bookings'], endpointsOf: (id) => endpointsMap.get(id), zoneOf: (la, ln) => resolveTimeZone(la, ln) }), day.date, rmpBookingIds);
 +      const zoneList = rmpRowZones([...zoneRows, ...rmpAnchors], day.date);
 +      // A row read in two zones (its people in two places, or its text naming two): the event says so, so nobody takes
 +      // one clock as everyone's (P5 R2, Sol). The chief splits the row.
-+      const rmpMixed = rmpRowMixedZones(zoneRows, day.date);
++      const rmpMixed = rmpRowMixedZones([...zoneRows, ...rmpAnchors], day.date).slice(0, zoneRows.length); // RMP: with the bookings' anchors, as the clock lookup (P8 R1, Sol 3)
 +      const rmpMixedNote = (i: number) => rmpMixedZonesNote(rmpMixed[i], day.date);
 +      // A row timed with none of the clocks its text writes ("20:30 ET / 18:30 MT / 17:30 PT" retimed to 21:30) gets no
 +      // alarm time: an all-day ⚠ event saying what disagrees, until the chief fixes the time or the text (P6 R1, Sol 2).

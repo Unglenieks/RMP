@@ -931,6 +931,14 @@ for d in b['days']:
 api, res, err = run_err(b, drive_fn=_drive)
 check('B5: deleted ⚙ rows are not added again', res['added'] == 0 and res['dismissed'] == len(_del) and len(_del) >= 3 and 'DISMISSED' in err, (res, err))
 check('B5: a run with nothing changed writes nothing (memory included)', getattr(api, 'writes', 0) == 0, (getattr(api, 'writes', 0), api.added))
+# P8 R1 (Opus 10): a ⚙ row an older fill wrote at another time is rewritten in place: it keeps its id (the calendar event).
+_b10 = copy.deepcopy(b)
+_aut = next(n for d in _b10['days'] for n in d['notes_items'] if n['text'].startswith(AUTO) and n.get('time'))
+_aut_id, _aut_time = _aut['id'], _aut['time']
+_aut['time'] = '00:01' if _aut_time != '00:01' else '00:02'
+api, res, err = run_err(_b10, drive_fn=_drive)
+_back = next((n for d in _b10['days'] for n in d['notes_items'] if n['id'] == _aut_id), None)
+check('a ⚙ row at an older time is rewritten in place with its id', res.get('updated', 0) >= 1 and _back is not None and _back['time'] == _aut_time and res['added'] == 0, (res, _back))
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rmp.cmd_check(Fake(b), SimpleNamespace(trip='1', fix=False, plan=None))

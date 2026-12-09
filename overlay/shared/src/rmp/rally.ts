@@ -498,12 +498,20 @@ export function rmpWallUtc(zone: string | null | undefined, date: string, hhmm: 
 /** RMP (field test 5 B8): a day's route entries, one list per person's own path when two neighbouring place rows share nobody (the crew
  *  flying from Marquette, the client towing from Boise): each person's rows plus the rows for nobody in particular and
  *  the bookings, the same list once. Any other day is one list, as before. */
+/** RMP (P8 R1, Opus 7): the "person" a typed Flight or Rental car with no travelers takes: nobody. Such a booking joins no
+ *  group's drives and anchors nobody's zone, as `check` says when it warns about it. */
+export const RMP_NOBODY = -1
+/** A booking's people for routes and zone anchors: its travelers; a typed Flight or Rental car with none is nobody's. */
+export function rmpRouteWho(type: string | null | undefined, ids: number[]): number[] {
+  return !ids.length && (type === 'flight' || type === 'car') ? [RMP_NOBODY] : ids
+}
+
 export function rmpRouteGroups<E extends { kind: string; who?: number[] }>(entries: E[]): E[][] {
   const places = entries.filter(e => e.kind === 'place')
   const split = places.some((e, i) => i > 0 && (e.who || []).length > 0 && (places[i - 1].who || []).length > 0
     && !(e.who || []).some(u => (places[i - 1].who || []).includes(u)))
   if (!split) return [entries]
-  const people = [...new Set(places.flatMap(e => e.who || []))]
+  const people = [...new Set(places.flatMap(e => e.who || []))].filter(u => u !== RMP_NOBODY)
   const seen = new Map<string, E[]>()
   for (const u of people) {
     const list = entries.filter(e => !(e.who || []).length || (e.who || []).includes(u))
@@ -542,7 +550,9 @@ export function rmpOnDay(iso: unknown, dayDate: string | null | undefined): numb
 }
 
 /** A booking as the surfaces hold it: id, text, type, its two clocks and who it is for. */
-export interface RmpDayBooking { id: number; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; /** a typed Flight/Rental's own endpoint zones (rmpStructuredZones), which win over its text */ fromZone?: string | null; toZone?: string | null }
+export interface RmpDayBooking { id: number; title?: string | null; location?: string | null; type?: string | null; reservation_time?: string | null; reservation_end_time?: string | null; /** a typed Flight/Rental's own endpoint zones (rmpStructuredZones), which win over its text */ fromZone?: string | null; toZone?: string | null; /** a multi-leg flight's legs on their civil dates (rmpWithLegs): it anchors its people leg by leg */ rmpLegs?: RmpLegAnchor[] | null }
+/** One leg of a booking as an anchor: its civil departure and arrival ("2026-11-09T01:05") and their zones. */
+export interface RmpLegAnchor { dep: string | null; arr: string | null; fromZone: string | null; toZone: string | null }
 
 /** RMP (P7, Flight and Rental types): the zones a typed transport booking carries in its own fields: each endpoint's zone
  *  (its airport's, or its coordinates' through `zoneOf`), else the metadata's departure/arrival zone. [from, to]; null where
@@ -577,7 +587,9 @@ export function rmpLegZones(r: Parameters<typeof rmpStructuredZones>[0], leg: { 
 /** RMP: a plan day's bookings' known ends as places their travelers are at (rmpBookingAnchors), by the bookings' own dates.
  *  `whoOf` gives a booking's traveler ids. The feed, the share page and the printout all anchor a day with this. */
 export function rmpDayAnchors(bookings: readonly RmpDayBooking[], dayDate: string | null | undefined, whoOf: (id: number) => number[]): RmpZoneRow[] {
-  return bookings.flatMap(r => rmpBookingAnchors({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: rmpOnDay(r.reservation_time, dayDate), endMin: rmpOnDay(r.reservation_end_time, dayDate), who: whoOf(Number(r.id)), fromZone: r.fromZone, toZone: r.toZone }))
+  // A multi-leg flight anchors its people at each leg's ends, as the planner's leg rows do: during the MSP connection they
+  // are in Chicago, not at the booking's outer ends (P8 R1, Opus 5).
+  return bookings.flatMap(r => r.rmpLegs?.length ? r.rmpLegs.flatMap(l => rmpBookingAnchors({ id: Number(r.id), title: '', location: '', type: 'flight', startMin: rmpOnDay(l.dep, dayDate), endMin: rmpOnDay(l.arr, dayDate), who: rmpRouteWho(r.type, whoOf(Number(r.id))), fromZone: l.fromZone, toZone: l.toZone })) : rmpBookingAnchors({ id: Number(r.id), title: r.title, location: r.location, type: r.type, startMin: rmpOnDay(r.reservation_time, dayDate), endMin: rmpOnDay(r.reservation_end_time, dayDate), who: rmpRouteWho(r.type, whoOf(Number(r.id))), fromZone: r.fromZone, toZone: r.toZone }))
 }
 
 /** What rmpBookingZonesAt needs about one booking on one plan day: its clocks as rally minutes on that day (null for a
@@ -818,4 +830,73 @@ export function rmpBookingCodes(code: string | null | undefined, metadata: unkno
   const all = [code, ...legs.map(l => l?.confirmation_number)].map(c => (typeof c === 'string' ? c.trim() : '')).filter(Boolean)
   const unique = all.filter((c, i) => all.indexOf(c) === i)
   return unique.length ? unique.join(' · ') : null
+}
+
+/** RMP: a booking's metadata as an object, forgiving a string and the double-encoded string an older import wrote. */
+export function rmpMeta(metadata: unknown): Record<string, unknown> {
+  let m: unknown = metadata
+  for (let i = 0; i < 2 && typeof m === 'string'; i++) { try { m = JSON.parse(m || '{}') } catch { m = {} } }
+  return m && typeof m === 'object' && !Array.isArray(m) ? (m as Record<string, unknown>) : {}
+}
+
+/** One end of a flight leg on its civil date, with its zone (null when no zone is known). */
+export interface RmpLegEnd { date: string; time: string; zone: string | null }
+/** One leg of a multi-leg flight as every surface reads it (rmpLegCivil). */
+export interface RmpLegCivil { index: number; from: string | null; to: string | null; dep: RmpLegEnd | null; arr: RmpLegEnd | null }
+
+/**
+ * RMP (P8 R1, Sol 1 / Opus 2 / Neon 1, 3): THE civil-leg reader. Each leg of a multi-leg flight on its CIVIL dates, for the
+ * editor's seeding, the day plan's leg rows, the share page, the printout and the calendar feed alike. Legs are filed by
+ * rally day (`dep_day_id`/`arr_day_id`), so a 01:05 arrival filed on Sunday happened on Monday. The date of each end is:
+ * the leg's own `dep_date`/`arr_date` (the form writes them); else the endpoint's date for that airport when its clock is
+ * the one in question (the first departure, a stop's departure, the last arrival); else the filing day's date, where a
+ * night clock (00:00–03:59) that would come before the end before it (by its instant in its zone) is the next civil day. Zones are the leg's own (rmpLegZones). Null for a booking that is not a multi-leg flight.
+ */
+export function rmpLegCivil(
+  r: { type?: string | null; metadata?: unknown; endpoints?: readonly { sequence?: number | null; role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; local_date?: string | null; local_time?: string | null }[] | null } | null | undefined,
+  dayDate: (dayId: number) => string | null | undefined,
+  zoneOf: (lat: number, lng: number) => string | null,
+): RmpLegCivil[] | null {
+  if (!r || (r.type != null && r.type !== 'flight')) return null
+  const meta = rmpMeta(r.metadata)
+  const legs = Array.isArray(meta.legs) ? (meta.legs as Record<string, unknown>[]) : []
+  if (legs.length < 2) return null
+  const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
+  const isTime = (v: unknown): v is string => typeof v === 'string' && /^\d{2}:\d{2}/.test(v)
+  const eps = [...(r.endpoints ?? [])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  const aligned = eps.length === legs.length + 1
+  const epDate = (i: number, time: unknown): string | null => {
+    const e = aligned ? eps[i] : undefined
+    return e && isDate(e.local_date) && isTime(e.local_time) && isTime(time) && e.local_time.slice(0, 5) === time.slice(0, 5) ? e.local_date : null
+  }
+  const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+  let prev = -Infinity
+  const end = (explicit: string | null, filedDay: unknown, time: unknown, zone: string | null): RmpLegEnd | null => {
+    if (!isTime(time)) return null
+    const base = explicit ?? (filedDay == null || filedDay === '' ? null : dayDate(Number(filedDay)) ?? null)
+    if (!base) return null
+    const hm = time.slice(0, 5)
+    const at = (x: string) => rmpWallUtc(zone ?? 'UTC', x, hm) ?? Date.parse(`${x}T${hm}:00Z`)
+    let d = base
+    // Only a night clock (00:00–03:59) filed on its rally day moves on: that is what rally filing does to a date. Anything
+    // else out of order is the record's own (TREK's data), and stays as written.
+    for (let k = 0; !explicit && isAfterMidnight(hm) && k < 1 && at(d) < prev; k++) d = shift(d, 1)
+    prev = Math.max(prev, at(d))
+    return { date: d, time: hm, zone }
+  }
+  return legs.map((leg, i) => {
+    const l = leg ?? {}
+    const [zFrom, zTo] = rmpLegZones({ endpoints: eps, metadata: meta }, { index: i, total: legs.length, from: l.from as string | null, to: l.to as string | null }, zoneOf)
+    const dep = end((isDate(l.dep_date) ? l.dep_date : null) ?? epDate(i, l.dep_time), l.dep_day_id, l.dep_time, zFrom)
+    const arr = end((isDate(l.arr_date) ? l.arr_date : null) ?? (i === legs.length - 1 ? epDate(i + 1, l.arr_time) : null), l.arr_day_id ?? l.dep_day_id, l.arr_time, zTo)
+    return { index: i, from: (l.from as string) ?? null, to: (l.to as string) ?? null, dep, arr }
+  })
+}
+
+/** RMP (P8 R1, Opus 5): a booking with its legs as anchors (rmpLegCivil), for the feed, the share page and the printout to
+ *  anchor a connection's travelers leg by leg as the planner does. The booking as it was when it has no legs. */
+export function rmpWithLegs<B extends RmpDayBooking>(b: B & { metadata?: unknown; endpoints?: unknown }, dayDate: (dayId: number) => string | null | undefined, zoneOf: (lat: number, lng: number) => string | null): B {
+  const legs = rmpLegCivil({ type: b.type, metadata: b.metadata, endpoints: (Array.isArray(b.endpoints) ? b.endpoints : []) as NonNullable<Parameters<typeof rmpLegCivil>[0]>['endpoints'] }, dayDate, zoneOf)
+  if (!legs) return b
+  return { ...b, rmpLegs: legs.map(l => ({ dep: l.dep ? `${l.dep.date}T${l.dep.time}` : null, arr: l.arr ? `${l.arr.date}T${l.arr.time}` : null, fromZone: l.dep?.zone ?? null, toZone: l.arr?.zone ?? null })) }
 }

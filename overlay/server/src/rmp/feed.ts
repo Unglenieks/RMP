@@ -5,7 +5,7 @@
 // the upstream calendar service, so the patch stays a hook (P5 R1, Opus F10).
 import type { EntityManager } from '@mikro-orm/core';
 import { rmpBriefShared, rmpTripPeople } from './people';
-import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpLegZones, rmpOnDay, rmpStructuredZones, rmpWallUtc, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
+import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpLegCivil, rmpMeta, rmpWithLegs, rmpOnDay, rmpStructuredZones, type RmpBookingZones, type RmpLegEnd, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
 
 type Conn = { execute: (sql: string, params?: unknown[], method?: 'all' | 'get' | 'run') => Promise<unknown> };
@@ -101,16 +101,19 @@ type RmpEndpoint = { role?: string | null; timezone?: string | null; lat?: numbe
 /** The booking with a typed Flight/Rental's own endpoint zones (P7: structured fields win over the text). Its endpoint
  *  rows, else the stored departure/arrival zone metadata of a booking saved without them (P7 R1, Astra 2); the metadata is
  *  read from the full row in `ctx.bookings` when the caller passed a projection. */
-export function rmpTypedBooking<B extends RmpDayBooking>(b: B, ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'>): B {
+export function rmpTypedBooking<B extends RmpDayBooking>(b: B, ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'> & { days?: RmpFeedZoneCtx['days'] }): B {
   const full = (ctx.bookings.find((x) => Number(x.id) === Number(b.id)) ?? b) as B & { endpoints?: RmpEndpoint[] | null; metadata?: unknown };
   const endpoints = (b as B & { endpoints?: RmpEndpoint[] | null }).endpoints ?? full.endpoints ?? ctx.endpointsOf?.(Number(b.id)) ?? [];
-  const [fromZone, toZone] = rmpStructuredZones({ endpoints, metadata: (b as B & { metadata?: unknown }).metadata ?? full.metadata }, ctx.zoneOf ?? (() => null));
-  return fromZone || toZone ? { ...b, fromZone, toZone } : b;
+  const metadata = (b as B & { metadata?: unknown }).metadata ?? full.metadata;
+  const [fromZone, toZone] = rmpStructuredZones({ endpoints, metadata }, ctx.zoneOf ?? (() => null));
+  // A multi-leg flight anchors its people leg by leg (P8 R1, Opus 5).
+  const legged = ctx.days ? rmpWithLegs({ ...b, metadata, endpoints } as B & { metadata?: unknown }, (id) => ctx.days!.find((d) => Number(d.id) === id)?.date ?? null, ctx.zoneOf ?? (() => null)) : b;
+  return fromZone || toZone ? { ...legged, fromZone, toZone } : legged;
 }
 
 /** Every booking of the plan with its structured zones: the anchors of the note-zone rule read these, so a place-less
  *  reminder after a typed flight is read where the flight landed its people (P7 R1, Sol 2). */
-export function rmpTypedBookings<B extends RmpDayBooking>(bookings: readonly B[], ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'>): B[] {
+export function rmpTypedBookings<B extends RmpDayBooking>(bookings: readonly B[], ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'> & { days?: RmpFeedZoneCtx['days'] }): B[] {
   return bookings.map((b) => rmpTypedBooking(b, ctx));
 }
 
@@ -124,15 +127,11 @@ export function rmpBookingFeedZones(r: RmpDayBooking & { placeName?: string | nu
 }
 
 /** One leg of a multi-leg flight as the feed emits it: each end's civil date, clock and zone. */
-export interface RmpLegClock { date: string; time: string; zone: string | null }
+export type RmpLegClock = RmpLegEnd;
 
-/** RMP (P7 R2, Sol 2 / Neon 2): each leg's departure and arrival of a multi-leg flight, for its per-leg events. The date of
- *  each end is its CIVIL date: the leg's own (dep_date/arr_date, written by the form), else the endpoint's for that
- *  airport when its clock is the one in question, else the date of the day the leg is filed on. Filing is by rally day, so
- *  a red-eye's 01:05 arrival filed on Sunday is Monday: an end that would come before the end before it is moved on a day
- *  (PDX 19:30 PT → MSP 01:05 CT → MQT 03:15 ET exported its arrivals before the first departure). Each end's zone is the
- *  leg's own (rmpLegZones: its endpoint, else its airport code), never the booking's outer pair. Null for a leg without a
- *  dated departure clock: the booking then keeps its single event. */
+/** The feed's per-leg events read THE shared civil-leg reader (rmpLegCivil in shared rally.ts; P8 R1, Sol 1): the same dates
+ *  the editor seeds, the day plan's leg rows show and the printout lists. Null for a leg without a dated departure clock:
+ *  the booking then keeps its single event. */
 export function rmpLegClocks(
   legs: readonly Record<string, unknown>[],
   endpoints: readonly { sequence?: number | null; role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; local_date?: string | null; local_time?: string | null }[],
@@ -140,35 +139,8 @@ export function rmpLegClocks(
   dayDate: (dayId: number) => string | undefined,
   zoneOf: (lat: number, lng: number) => string | null,
 ): { dep: RmpLegClock; arr: RmpLegClock | null }[] | null {
-  const isDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
-  const isTime = (v: unknown): v is string => typeof v === 'string' && /^\d{2}:\d{2}/.test(v);
-  const eps = [...endpoints].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
-  const aligned = eps.length === legs.length + 1;
-  const epDate = (i: number, time: unknown): string | null => {
-    const e = aligned ? eps[i] : undefined;
-    return e && isDate(e.local_date) && isTime(e.local_time) && isTime(time) && e.local_time.slice(0, 5) === time.slice(0, 5) ? e.local_date : null;
-  };
-  const shift = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  let prev = -Infinity;
-  const inOrder = (date: string, time: string, zone: string | null, fixed: boolean): string => {
-    let d = date;
-    const at = (x: string) => rmpWallUtc(zone ?? 'UTC', x, time.slice(0, 5)) ?? Date.parse(`${x}T${time.slice(0, 5)}:00Z`);
-    for (let k = 0; !fixed && k < 2 && at(d) < prev; k++) d = shift(d, 1);
-    prev = Math.max(prev, at(d));
-    return d;
-  };
-  const out: { dep: RmpLegClock; arr: RmpLegClock | null }[] = [];
-  for (let i = 0; i < legs.length; i++) {
-    const leg = legs[i] ?? {};
-    const [zFrom, zTo] = rmpLegZones({ endpoints: eps, metadata }, { index: i, total: legs.length, from: leg.from as string | null, to: leg.to as string | null }, zoneOf);
-    const depExplicit = (isDate(leg.dep_date) ? leg.dep_date : null) ?? epDate(i, leg.dep_time);
-    const depBase = depExplicit ?? dayDate(Number(leg.dep_day_id));
-    if (!depBase || !isTime(leg.dep_time)) return null;
-    const dep = { date: inOrder(depBase, leg.dep_time, zFrom, !!depExplicit), time: leg.dep_time, zone: zFrom };
-    const arrExplicit = (isDate(leg.arr_date) ? leg.arr_date : null) ?? (i === legs.length - 1 ? epDate(i + 1, leg.arr_time) : null);
-    const arrBase = arrExplicit ?? dayDate(Number(leg.arr_day_id ?? leg.dep_day_id));
-    const arr = arrBase && isTime(leg.arr_time) ? { date: inOrder(arrBase, leg.arr_time, zTo, !!arrExplicit), time: leg.arr_time, zone: zTo } : null;
-    out.push({ dep, arr });
-  }
-  return out;
+  const meta = { ...rmpMeta(metadata), legs };
+  const civil = rmpLegCivil({ type: 'flight', metadata: meta, endpoints }, dayDate, zoneOf);
+  if (!civil || civil.some((l) => !l.dep)) return null;
+  return civil.map((l) => ({ dep: l.dep as RmpLegClock, arr: l.arr }));
 }

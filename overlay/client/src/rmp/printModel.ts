@@ -1,5 +1,5 @@
 // RMP print module: pure helpers (no React), so they can be unit-checked and reused.
-import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, rmpBookingCodes, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
+import { RMP_DAY_CUTOFF_MINUTES, leadingClock, rmpDayHasBothTags, rmpInstantKey, rmpBookingZonesAt, rmpDayAnchors, rmpIsFallBackNight, rmpOnDay, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpStructuredZones, rmpBookingCodes, rmpLegCivil, rmpWithLegs, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { rmpNotePeopleIds } from './notePeople'
 import tzlookup from 'tz-lookup'
 import { rmpTransportEnds, rmpTransportWhere } from './transportText' // RMP: a typed booking's ends on paper (P7 R1)
@@ -152,7 +152,7 @@ const travelerIds = (r: Any): number[] => (r.travelers || []).map((p: Any) => p.
  *  written for that end, else its travelers' at that clock over `dayRows` (the day's venue rows and the other bookings'
  *  known ends; P5 R5, Opus R5-1: the day sheet read "(ET)" off the arrival for a Minneapolis departure). Without
  *  `dayRows` only what the booking writes. */
-export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string, dayRows: readonly RmpZoneRow[] = [], placeById: Map<number, Any> = new Map()): Row[] {
+export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string, dayRows: readonly RmpZoneRow[] = [], placeById: Map<number, Any> = new Map(), allDays?: Any[]): Row[] {
   const next = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
   // Minutes on the plan day by the clock's own date: the next date is after midnight (+1); the plan day's own date
   // before 04:00 is early that morning.
@@ -182,7 +182,10 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     // when it is one row), the end row where it arrives; a flight's number goes with its title (P7 R1, Sol 4, Astra 3).
     const ends = rmpTransportEnds(r)
     const whereAt = (side: 'both' | 'from' | 'to') => String(r.location || r.place_name || (side === 'from' ? ends.from : side === 'to' ? ends.to : rmpTransportWhere(r)) || '')
-    const titled = String(r.title || '') + (ends.number && !String(r.title || '').includes(ends.number) ? ` · ${ends.number}` : '')
+    const legsOf = rmpLegCivil(r, (id) => ((allDays ?? [day]).find((d: Any) => Number(d.id) === id)?.date ?? null), (la, ln) => placeZone({ lat: la, lng: ln }))
+    // A connection names its stops on the day sheet and points to its legs in the bookings appendix (P8 R1, Sol 5 / Opus 3).
+    const via = legsOf && legsOf.length > 1 ? ` · via ${legsOf.slice(1).map(l => l.from).filter(Boolean).join(', ')} (${legsOf.length} legs: see Bookings)` : ''
+    const titled = String(r.title || '') + (ends.number && !String(r.title || '').includes(ends.number) ? ` · ${ends.number}` : '') + via
     const base = {
       where: whereAt('both'), who: names(r.travelers), whoIds,
       auto: false, zoneText: `${r.title ?? ''} ${r.location ?? ''}`, booking: true,
@@ -203,7 +206,7 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
   })
 }
 
-export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', '), bookings: Any[] = []): Row[] {
+export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: Any[]) => string = l => (l || []).map(p => p.username).join(', '), bookings: Any[] = [], allDays?: Any[]): Row[] {
   const placeRows: Row[] = (day.assignments || []).map((a: Any): Row => {
     const place = a.place || placeById.get(a.place_id) || {}
     const what = String(a.notes || '')
@@ -223,13 +226,14 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   // The day's venue rows and the bookings' known ends as places their travelers are at (shared rmpDayAnchors, by the
   // bookings' own dates), the inputs the feed and the share page give the same rule (P5 R2, Opus N2; P5 R5, Opus R5-1).
   const whoOf = new Map<number, number[]>(bookings.map(r => [Number(r.id), travelerIds(r)]))
-  const typedBookings = bookings.map(r => { const [fromZone, toZone] = rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln })); return { ...r, fromZone, toZone } }) as RmpDayBooking[]
+  // A multi-leg flight anchors its people leg by leg (P8 R1, Opus 5); the plan's days give its legs' filing dates.
+  const typedBookings = bookings.map(r => { const [fromZone, toZone] = rmpStructuredZones(r, (la, ln) => placeZone({ lat: la, lng: ln })); return rmpWithLegs({ ...r, fromZone, toZone } as RmpDayBooking, (id) => ((allDays ?? [day]).find((d: Any) => Number(d.id) === id)?.date ?? null), (la, ln) => placeZone({ lat: la, lng: ln })) }) as RmpDayBooking[]
   const bookingDayRows: RmpZoneRow[] = [
     ...placeRows.filter(r => r.time != null).map(r => ({ minutes: rallyKey(r.time), text: r.zoneText ?? '', placeZone: r.geoZone ?? null, hasPlace: true, who: r.whoIds })),
     ...rmpDayAnchors(typedBookings, day.date, id => whoOf.get(id) ?? []),
   ]
   const rows: Row[] = [
-    ...bookingRows(day, bookings, names, bookingDayRows, placeById),
+    ...bookingRows(day, bookings, names, bookingDayRows, placeById, allDays),
     ...placeRows,
     ...(day.notes_items || []).map((n: Any): Row => {
       // The note's people (rmp_people, Panel FT2 F5); an older note's "[Tow crew]" tag until check --fix converts it.
@@ -254,7 +258,8 @@ export function dayRows(day: Any, placeById: Map<number, Any>, names: (list?: An
   const anchors = rmpDayAnchors(typedBookings, day.date, id => whoOf.get(id) ?? [])
   const zones = rmpRowZones([...zoneRows, ...anchors], day.date).slice(0, zoneRows.length)
   // A row whose people are in two zones prints both ("ET/MT"), so the chief splits it (P5 R1, Sol).
-  rmpRowMixedZones(zoneRows, day.date).forEach((m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends
+  rmpRowMixedZones([...zoneRows, ...anchors], day.date).slice(0, zoneRows.length).forEach( // with the bookings' anchors, as the clock (P8 R1, Sol 3)
+    (m, i) => { if (m.length && !rows[i].booking) rows[i].mixedZones = m }) // a booking's two zones are its two ends
   // A row timed with none of its written clocks says so on paper, as on screen and in the feed (P6 R1, Sol 2).
   rmpRowClockConflicts(zoneRows, day.date).forEach((c, i) => { if (c) rows[i].conflict = c })
   rows.forEach((r, i) => { if (!r.booking) r.zone = zones[i] })
@@ -314,7 +319,7 @@ export function fmtDuration(seconds?: number | null): string {
  *  booking included (Neon 3: "06:00" printed bare), read on `fallbackDate` (the plan's first day) when it has no date. The
  *  title carries a typed flight's airline and number as the day sheet does (Opus 3), and the code cell every code the
  *  booking carries, its legs' too (Neon 3). */
-export function appendixBooking(r: Any, resolved: { start?: string; end?: string; endUnknown?: boolean } | undefined, placeById: Map<number, Any>, fallbackDate: string | null): { title: string; fromTag: string; toTag: string; conf: string | null } {
+export function appendixBooking(r: Any, resolved: { start?: string; end?: string; endUnknown?: boolean } | undefined, placeById: Map<number, Any>, fallbackDate: string | null, allDays: Any[] = []): { title: string; fromTag: string; toTag: string; conf: string | null; legs: string[] } {
   const zoneOf = (la: number, ln: number) => placeZone({ lat: la, lng: ln })
   const own = r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : r.place_id != null ? placeById.get(Number(r.place_id)) : undefined
   const res = resolved ?? (() => {
@@ -332,5 +337,20 @@ export function appendixBooking(r: Any, resolved: { start?: string; end?: string
     fromTag: zAt(res.start, r.reservation_time),
     toTag: res.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(res.end, r.reservation_end_time),
     conf: rmpBookingCodes(r.confirmation_number, r.metadata),
+    legs: appendixLegs(r, allDays),
   }
+}
+
+/** RMP (P8 R1, Sol 5 / Opus 3): one line per leg of a connection for the bookings appendix, read by THE civil-leg reader:
+ *  "Delta DL 1700 · PDX → MSP · Sun, Nov 8 19:30 PT → Mon, Nov 9 01:05 CT · code FL2R2A". Empty for anything else. */
+export function appendixLegs(r: Any, allDays: Any[] = []): string[] {
+  const legs = rmpLegCivil(r, (id) => allDays.find((d: Any) => Number(d.id) === id)?.date ?? null, (la, ln) => placeZone({ lat: la, lng: ln }))
+  if (!legs) return []
+  const meta = (() => { let m: unknown = r.metadata; for (let i = 0; i < 2 && typeof m === 'string'; i++) { try { m = JSON.parse(m) } catch { m = {} } } return (m ?? {}) as Any })()
+  const end = (e: { date: string; time: string; zone: string | null } | null) => (e ? `${fmtDate(e.date, { weekday: 'short', month: 'short', day: 'numeric' })} ${e.time}${e.zone ? ` ${zoneShort(e.zone, e.date)}` : ''}` : '?')
+  return legs.map((l, i) => {
+    const m = (meta.legs?.[i] ?? {}) as Any
+    const num = [m.airline, m.flight_number].filter(Boolean).join(' ')
+    return [num, `${l.from ?? '?'} → ${l.to ?? '?'}`, `${end(l.dep)} → ${end(l.arr)}`, m.confirmation_number ? `code ${m.confirmation_number}` : ''].filter(Boolean).join(' · ')
+  })
 }

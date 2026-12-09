@@ -75,7 +75,7 @@ describe('the printed bookings appendix (Sol 4, Opus 3, Neon 3)', () => {
   const places = new Map([[158, { id: 158, name: 'Sawyer International Airport (MQT)', lat: 46.35, lng: -87.4 }]])
   it('an unfiled, time-only typed flight keeps its zone tags, its airline and number, and every code', () => {
     const r = { ...flight(true), day_id: null, end_day_id: null, reservation_time: '06:00', reservation_end_time: '10:00' }
-    expect(appendixBooking(r, undefined, places, '2026-11-05')).toEqual({ title: 'Outbound · Delta DL 4151', fromTag: ' ET', toTag: ' PT', conf: 'GQ7K2M · FL2R2A' })
+    expect(appendixBooking(r, undefined, places, '2026-11-05', days)).toMatchObject({ title: 'Outbound · Delta DL 4151', fromTag: ' ET', toTag: ' PT', conf: 'GQ7K2M · FL2R2A' })
   })
   it('an unfiled flight linked to its origin airport prints its unknown arrival as "?"', () => {
     const r = { id: 23, type: 'other', title: 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', location: 'Sawyer International Airport (MQT)', place_id: 158, day_id: null, reservation_time: '2026-11-03T06:00', reservation_end_time: '2026-11-03T06:25' }

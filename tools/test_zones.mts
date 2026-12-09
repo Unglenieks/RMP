@@ -139,7 +139,7 @@ assert.match(feed, /^\+.*rmpWrittenOffsetFor\(text, /m, 'the calendar feed expor
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
 assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
 assert.match(feed, /^\+.*uid\(r\.id, 'res-end'\)/m, 'a date-only booking with a timed end gets its own end event in the feed (P5 R2, Astra)')
-assert.match(feed, /^\+.*rmpRowMixedZones\(zoneRows, day\.date\)/m, 'the feed marks a row read in two zones')
+assert.match(feed, /^\+.*rmpRowMixedZones\(\[\.\.\.zoneRows, \.\.\.rmpAnchors\], day\.date\)/m, 'the feed marks a row read in two zones, with the bookings\' anchors (P8 R1, Sol 3)')
 assert.match(feed, /^\+.*const rmpEndZone = /m, 'a booking end with no zone is read at its own day and travelers (P5 R3, Astra)')
 assert.match(feed, /^\+.*!rmpZonesOf\(r\)\.endUnknown\) out \+= dtLine\('DTEND'/m, 'the feed exports no guessed arrival: DTEND only when the shared result knows the arrival')
 // P5 R4 (Astra): one written zone covers both ends of a loan or a dispatch, not a flight's arrival.

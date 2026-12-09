@@ -4,7 +4,7 @@
 // `rmpShareEnrich` is pure: it takes loaded data and marks the payload objects, so the parity test runs the real adapter.
 import type { EntityManager } from '@mikro-orm/core';
 import tzlookup from 'tz-lookup';
-import { rmpBookingCodes, rmpStructuredZones } from '@trek/shared';
+import { rmpBookingCodes, rmpStructuredZones, rmpWithLegs } from '@trek/shared';
 import { rmpNoteIds, rmpNoteNames, rmpTripPeople } from './people';
 import { rallyClock, rmpBookingZonesAt, rmpDayAnchors, rmpFlightBreaks, rmpOnDay, rmpRouteGroups, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
@@ -86,10 +86,16 @@ export async function rmpShareLoad(em: EntityManager, tripId: number, assignment
   // ends (P7 R1, Astra 2); the public payload gets rmp_zone_* only, never the metadata.
   const bookings = await rows<RmpDayBooking & { place_id: number | null; metadata?: unknown }>(em, 'select id, title, location, type, reservation_time, reservation_end_time, place_id, metadata from reservations where trip_id = ?', [tripId]);
   // A typed Flight or Rental's endpoints (P7): each end's own zone, by its airport's zone or its coordinates.
-  const eps = await rows<{ reservation_id: number; role: string | null; timezone: string | null; lat: number | null; lng: number | null; sequence: number | null }>(em, 'select e.reservation_id, e.role, e.timezone, e.lat, e.lng, e.sequence from reservation_endpoints e join reservations r on r.id = e.reservation_id where r.trip_id = ?', [tripId]);
+  const eps = await rows<{ reservation_id: number; role: string | null; timezone: string | null; lat: number | null; lng: number | null; sequence: number | null; local_date: string | null; local_time: string | null }>(em, 'select e.reservation_id, e.role, e.timezone, e.lat, e.lng, e.sequence, e.local_date, e.local_time from reservation_endpoints e join reservations r on r.id = e.reservation_id where r.trip_id = ?', [tripId]);
+  const dayRows = await rows<{ id: number; date: string | null }>(em, 'select id, date from days where trip_id = ?', [tripId]);
   const byRes = new Map<number, typeof eps>();
   for (const e of eps) byRes.set(Number(e.reservation_id), [...(byRes.get(Number(e.reservation_id)) ?? []), e]);
-  for (const b of bookings) { const [fromZone, toZone] = rmpStructuredZones({ endpoints: byRes.get(Number(b.id)) ?? [], metadata: b.metadata }, resolveTimeZone); if (fromZone || toZone) { b.fromZone = fromZone; b.toZone = toZone; } delete b.metadata; }
+  for (const b of bookings) {
+    const [fromZone, toZone] = rmpStructuredZones({ endpoints: byRes.get(Number(b.id)) ?? [], metadata: b.metadata }, resolveTimeZone); if (fromZone || toZone) { b.fromZone = fromZone; b.toZone = toZone; }
+    // A multi-leg flight anchors its people leg by leg, as the planner and the feed (P8 R1, Opus 5).
+    b.rmpLegs = rmpWithLegs({ ...b, endpoints: byRes.get(Number(b.id)) ?? [] }, (id) => dayRows.find((d) => Number(d.id) === id)?.date ?? null, resolveTimeZone).rmpLegs ?? null;
+    delete b.metadata;
+  }
   const travelers = new Map<number, number[]>();
   for (const r of await rows<{ reservation_id: number; user_id: number }>(em, 'select rt.reservation_id, rt.user_id from reservation_travelers rt join reservations r on r.id = rt.reservation_id where r.trip_id = ?', [tripId])) travelers.set(Number(r.reservation_id), [...(travelers.get(Number(r.reservation_id)) ?? []), Number(r.user_id)]);
   // The booking's own linked place, as the feed and the printout read it (P6 R1, Sol 1: a Boise-linked booking was Mountain
@@ -137,7 +143,7 @@ export function rmpShareEnrich(input: RmpShareInput): void {
       ...ns.map((n) => ({ minutes: clock(n.time), text: `${n.text ?? ''} ${n.time ?? ''}`, placeZone: null, hasPlace: false, who: rmpNoteIds(rawNotes.get(Number(n.id))?.rmp_people) })),
     ];
     const all = [...zoneRows, ...rmpDayAnchors(data.bookings, date, whoOf)];
-    const zs = rmpRowZones(all, date), mixed = rmpRowMixedZones(zoneRows, date), conflicts = rmpRowClockConflicts(zoneRows, date);
+    const zs = rmpRowZones(all, date), mixed = rmpRowMixedZones(all, date).slice(0, zoneRows.length) /* with the bookings' anchors, as the clock (P8 R1, Sol 3) */, conflicts = rmpRowClockConflicts(zoneRows, date);
     const mark = (o: any, i: number) => { o.rmp_zone = zs[i]; if (mixed[i].length) o.rmp_mixed = mixed[i]; if (conflicts[i]) o.rmp_conflict = conflicts[i]; };
     as.forEach((a, i) => mark(a, i));
     ns.forEach((n, i) => mark(n, as.length + i));

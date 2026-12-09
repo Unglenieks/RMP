@@ -14,7 +14,7 @@ vi.mock('../../../src/db/database', async () => {
 
 import { db as testDb } from '../../../src/db/database';
 import { resetTestDb } from '../../helpers/test-db';
-import { createUser, createTrip, createReservation, createPlace, createDay } from '../../helpers/factories';
+import { createUser, createTrip, createReservation, createPlace, createDay, createDayAssignment, createDayNote } from '../../helpers/factories';
 import { PermissionsService } from '../../../src/nest/permissions/permissions.service';
 import { ReservationsService } from '../../../src/nest/reservations/reservations.service';
 import { ReservationsReadService } from '../../../src/nest/reservations/reservations-read.service';
@@ -152,5 +152,48 @@ describe('emitted feed: a linked venue and the arrival (Sol 3)', () => {
     const ev = await linked('DL 3911 MSP 06:00 (CT) → Unlisted Field 07:25', 'RRC shop, Marquette', { name: 'RRC shop', lat: 46.54, lng: -87.4 });
     expect(line(ev, 'DTSTART')).toBe('DTSTART;TZID=America/Chicago:20261106T060000');
     expect(line(ev, 'DTEND')).toBe('DTEND;TZID=America/Detroit:20261106T072500');
+  });
+});
+
+describe('emitted feed: the P8 R1 shapes (Sol 1, 2, 3 / Opus 1, 5)', () => {
+  it('a flight dated before the plan (no day links) exports on its own date', async () => {
+    const { trip } = weekend();
+    const r = createReservation(testDb, trip.id, { title: 'P8 Metro flight prior to plan', type: 'flight' });
+    setRes(r.id, { reservation_time: '2026-11-03T18:00', reservation_end_time: '2026-11-03T18:40', metadata: '{}' });
+    await insertRow(orm, ReservationEndpoints, { reservation: r.id, role: 'from', sequence: 0, name: 'MQT', code: 'MQT', lat: 46.35, lng: -87.4, timezone: 'America/Detroit', local_time: '18:00', local_date: '2026-11-03' });
+    await insertRow(orm, ReservationEndpoints, { reservation: r.id, role: 'to', sequence: 1, name: 'MSP', code: 'MSP', lat: 44.88, lng: -93.22, timezone: 'America/Chicago', local_time: '18:40', local_date: '2026-11-03' });
+    const ev = byUid(await events(trip.id), `trek-res-${r.id}`);
+    expect([line(ev, 'DTSTART'), line(ev, 'DTEND')]).toEqual(['DTSTART;TZID=America/Detroit:20261103T180000', 'DTEND;TZID=America/Chicago:20261103T184000']);
+  });
+  it('a connection with its airports in metadata only exports both legs on their civil dates (Opus #12)', async () => {
+    const { trip, day } = weekend();
+    const sun = day['2026-11-08'].id;
+    const r = createReservation(testDb, trip.id, { title: 'Red-eye home MD-only (test)', type: 'flight', day_id: sun });
+    setRes(r.id, { reservation_time: '2026-11-08T19:30', reservation_end_time: '2026-11-09T03:15', end_day_id: sun, metadata: JSON.stringify({ airline: 'Delta', flight_number: 'DL 1700', departure_airport: 'PDX', arrival_airport: 'MQT', departure_timezone: 'America/Los_Angeles', arrival_timezone: 'America/Detroit', legs: [
+      { from: 'PDX', to: 'MSP', airline: 'Delta', flight_number: 'DL 1700', dep_day_id: sun, dep_time: '19:30', arr_day_id: sun, arr_time: '01:05' },
+      { from: 'MSP', to: 'MQT', airline: 'Delta', flight_number: 'DL 3900', dep_day_id: sun, dep_time: '02:10', arr_day_id: sun, arr_time: '03:15' }] }) });
+    const evs = await events(trip.id);
+    const l1 = byUid(evs, `trek-res-leg1-${r.id}`), l2 = byUid(evs, `trek-res-leg2-${r.id}`);
+    expect([line(l1, 'DTSTART'), line(l1, 'DTEND')]).toEqual(['DTSTART;TZID=America/Los_Angeles:20261108T193000', 'DTEND;TZID=America/Chicago:20261109T010500']);
+    expect([line(l2, 'DTSTART'), line(l2, 'DTEND')]).toEqual(['DTSTART;TZID=America/Chicago:20261109T021000', 'DTEND;TZID=America/Detroit:20261109T031500']);
+  });
+  it('a row for two people after one of them flew is marked as read in two zones (Sol 3)', async () => {
+    const { user } = createUser(testDb);
+    const { user: other } = createUser(testDb);
+    const trip = createTrip(testDb, user.id, { title: 'Split crew', start_date: '2026-11-05', end_date: '2026-11-06' });
+    const thu = (testDb.prepare('SELECT id FROM days WHERE trip_id = ? AND date = ?').get(trip.id, '2026-11-05') as { id: number }).id;
+    const shop = createPlace(testDb, trip.id, { name: 'RRC shop', lat: 46.54, lng: -87.4 });
+    const a = createDayAssignment(testDb, thu, shop.id, { notes: 'Pack' });
+    testDb.prepare('UPDATE day_assignments SET assignment_time = ? WHERE id = ?').run('16:00', a.id);
+    for (const u of [user.id, other.id]) testDb.prepare('INSERT INTO assignment_participants (assignment_id, user_id) VALUES (?, ?)').run(a.id, u);
+    const f = createReservation(testDb, trip.id, { title: 'DL 4150', type: 'flight', day_id: thu });
+    setRes(f.id, { reservation_time: '2026-11-05T18:00', reservation_end_time: '2026-11-05T18:40', end_day_id: thu, metadata: '{}' });
+    await insertRow(orm, ReservationEndpoints, { reservation: f.id, role: 'from', sequence: 0, name: 'MQT', code: 'MQT', lat: 46.35, lng: -87.4, timezone: 'America/Detroit', local_time: '18:00', local_date: '2026-11-05' });
+    await insertRow(orm, ReservationEndpoints, { reservation: f.id, role: 'to', sequence: 1, name: 'MSP', code: 'MSP', lat: 44.88, lng: -93.22, timezone: 'America/Chicago', local_time: '18:40', local_date: '2026-11-05' });
+    testDb.prepare('INSERT INTO reservation_travelers (reservation_id, user_id) VALUES (?, ?)').run(f.id, other.id);
+    const n = createDayNote(testDb, thu, trip.id, { text: 'Gear check with both crew', time: '19:00' });
+    testDb.prepare('UPDATE day_notes SET rmp_people = ? WHERE id = ?').run(JSON.stringify([user.id, other.id]), n.id);
+    const ev = byUid(await events(trip.id), `trek-note-${n.id}`);
+    expect(ev).toContain('Times differ by group');
   });
 });

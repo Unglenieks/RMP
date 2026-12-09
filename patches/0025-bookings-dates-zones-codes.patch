@@ -296,7 +296,7 @@ index 0f5cfb8..89c2389 100644
  }
  
 diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
-index cc170bd..25925f3 100644
+index cc170bd..eb56ef7 100644
 --- a/client/src/components/Planner/bookings/bookingFacts.ts
 +++ b/client/src/components/Planner/bookings/bookingFacts.ts
 @@ -3,6 +3,7 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
@@ -307,7 +307,34 @@ index cc170bd..25925f3 100644
  
  export interface FactsContext {
    t: (key: string, params?: Record<string, string | number>) => string
-@@ -91,8 +92,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -56,7 +57,9 @@ export function linkedDayDate(
+ ): string | null {
+   // RMP: the booking's own date wins over its day's: a 00:30 pickup filed under Friday's rally day is on Saturday.
+   const first = booking.start || start.date
+-  const last = end && end.id !== start.id ? booking.end || end.date : null
++  // RMP: and its own end date when that is another civil day, though both ends file on one rally day (a red-eye landing
++  // at 03:15 on Monday, filed on Sunday; P8 R1, Sol 4).
++  const last = (end && end.id !== start.id ? booking.end || end.date : null) ?? (booking.end && booking.end !== first ? booking.end : null)
+   const dates = [first, last !== first ? last : null].filter(Boolean) as string[]
+   return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
+ }
+@@ -73,8 +76,13 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+ 
+   let day: BookingFacts['day'] = null
+   if (span.start) {
+-    const range = !!span.end && span.end.id !== span.start.id
+-    const label = range ? `${dayName(span.start)} → ${dayName(span.end!)}` : dayName(span.start)
++    // RMP: the days are named by the civil dates the dates beside them give (a Monday 03:30 return filed on Sunday's rally
++    // night reads "→ Monday", not "→ Sunday" over "Nov 9"; P8 R1, Opus 6).
++    // Only between dated days: a day without a date keeps its own name (#2590).
++    const civilDay = (date: string | null | undefined, fallback: Day | undefined) => (date && (!fallback || fallback.date) && c.days.find(d => d.date === date)) || fallback
++    const startDay = civilDay(startDt.date, span.start) as Day, endDay = civilDay(endDt.date, span.end ?? (endDt.date && endDt.date !== startDt.date ? undefined : span.start))
++    const range = !!endDay && endDay.id !== startDay.id
++    const label = range ? `${dayName(startDay)} → ${dayName(endDay!)}` : dayName(startDay)
+     day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
+   } else if (startDt.date) {
+     const range = !!endDt.date && endDt.date !== startDt.date
+@@ -91,8 +99,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
    // A stay backed by an accommodation says its times as check-in and check-out;
    // the time stamped on the booking itself is not what the traveller goes by.
    const stayBacked = isHotel && !!(r.accommodation_start_day_id || r.accommodation_end_day_id)

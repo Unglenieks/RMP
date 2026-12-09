@@ -1371,6 +1371,41 @@ def linked_place_is_origin(title: str, location: str, place_name: str | None) ->
     return any(has(dep, w) for w in words) and not any(has(arr, w) for w in words)
 
 
+def leg_order_problems(r: dict) -> list[str]:
+    """P8 R1 (Opus 2): a multi-leg Flight whose legs are out of time order by their civil dates and airport zones: a leg that
+    departs before the previous one lands, or lands before it departs. Only ends with a civil date of their own (dep_date /
+    arr_date, as the app saves them) are judged."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    try:
+        meta = r.get('metadata') or {}
+        for _ in range(2):
+            if isinstance(meta, str):
+                meta = json.loads(meta or '{}')
+        legs = meta.get('legs') if isinstance(meta, dict) else None
+    except Exception:
+        return []
+    if str(r.get('type') or '').lower() != 'flight' or not isinstance(legs, list) or len(legs) < 2:
+        return []
+
+    def at(date, time, code):
+        z = AIRPORT_ZONE.get(str(code or '').upper())
+        if not (date and time and z and re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(date)) and re.match(r'\d{2}:\d{2}', str(time))):
+            return None
+        return _dt.datetime.fromisoformat(f"{date}T{str(time)[:5]}").replace(tzinfo=ZoneInfo(z))
+    out = []
+    for i, leg in enumerate(legs):
+        dep, arr = at(leg.get('dep_date'), leg.get('dep_time'), leg.get('from')), at(leg.get('arr_date'), leg.get('arr_time'), leg.get('to'))
+        if dep and arr and arr < dep:
+            out.append(f"leg {i + 1} lands before it departs ({leg.get('from')} {leg.get('dep_date')} {leg.get('dep_time')} → {leg.get('to')} {leg.get('arr_date')} {leg.get('arr_time')}): fix its arrival day")
+        if i and dep:
+            prev = legs[i - 1]
+            parr = at(prev.get('arr_date'), prev.get('arr_time'), prev.get('to'))
+            if parr and dep < parr:
+                out.append(f"leg {i + 1} departs before leg {i} lands ({leg.get('from')} {leg.get('dep_date')} {leg.get('dep_time')}): fix the connection's departure day")
+    return out
+
+
 def is_transport_text(match: re.Pattern, text: str) -> bool:
     """Whether an Other booking's text reads as a flight, train, bus or ferry: fill-rules transport_match (a word, or an
     airline code and number) or a pair of known airports."""
@@ -2458,18 +2493,6 @@ def cmd_fill(api: Api, args) -> None:
     def people_for(did, text, t=None):
         bare = text[len(AUTO) + 1:] if text.startswith(AUTO) else text
         return sorted(who_of.get((did, bare, t), who_of.get((did, bare), set())))
-    for key, nid in old_auto.items():
-        if key in wanted:
-            kept += 1
-            ids = people_for(key[0], key[2], key[1])
-            if set(ids) != old_people.get(nid, set()):
-                api.call('PUT', f'/trips/{tid}/days/{key[0]}/notes/{nid}', {'rmp_people': ids})
-        else:
-            api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
-            removed += 1
-    for did, nid in dup_auto:
-        api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
-        removed += 1
     # A row fill proposed last time that is no longer on the plan was deleted by the chief: not added again while it
     # is the same row (field test 5, B5). Kept rows, and rows edited out of ⚙, aren't in this count.
     mem_title = rules.get('memory', {}).get('note_title')
@@ -2477,8 +2500,38 @@ def cmd_fill(api: Api, args) -> None:
     mem = memory_note(_notes, mem_title)
     remembered = memory_lines(mem.get('content') if mem else '')
     line_of = {k: memory_line(date_of.get(k[0]), k[1], k[2], people_for(k[0], k[2], k[1])) for k in wanted}
-    dismissed = sorted(k for k in wanted - set(old_auto) if line_of[k] in remembered)
-    for did, t, text in sorted(wanted - set(old_auto) - set(dismissed)):
+    # P8 R1 (Opus 10): an old ⚙ row and a new proposal on the same day at the same time (its text changed) or with the same
+    # text (its time changed) are one row: it is rewritten in place and keeps its id, so a calendar subscriber keeps the
+    # event instead of seeing it replaced. Such a row is on the plan, so it is no dismissal either.
+    fresh = sorted(wanted - set(old_auto))
+    rewrite: dict = {}
+    for key, nid in old_auto.items():
+        if key in wanted:
+            continue
+        same = next((k for k in fresh if k[0] == key[0] and (k[1] == key[1] or k[2] == key[2]) and k not in rewrite.values()), None)
+        if same is not None:
+            rewrite[key] = same
+    dismissed = sorted(k for k in fresh if k not in rewrite.values() and line_of[k] in remembered)
+    to_add = [k for k in fresh if k not in rewrite.values() and k not in dismissed]
+    updated = 0
+    for key, nid in old_auto.items():
+        if key in wanted:
+            kept += 1
+            ids = people_for(key[0], key[2], key[1])
+            if set(ids) != old_people.get(nid, set()):
+                api.call('PUT', f'/trips/{tid}/days/{key[0]}/notes/{nid}', {'rmp_people': ids})
+            continue
+        if key in rewrite:
+            same = rewrite[key]
+            api.call('PUT', f'/trips/{tid}/days/{key[0]}/notes/{nid}', {'text': same[2], 'time': same[1], 'rmp_people': people_for(same[0], same[2], same[1])})
+            updated += 1
+            continue
+        api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
+        removed += 1
+    for did, nid in dup_auto:
+        api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
+        removed += 1
+    for did, t, text in to_add:
         ids = people_for(did, text, t)
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t, **({'rmp_people': ids} if ids else {})})
         added += 1
@@ -2512,7 +2565,7 @@ def cmd_fill(api: Api, args) -> None:
     if dismissed:
         print(f"  DISMISSED: {len(dismissed)} ⚙ row(s) the chief deleted were not added again; delete their lines in the "
               f"{mem_title!r} note to bring them back: " + '; '.join(f"{date_of.get(did)} {t} {text[2:]}" for did, t, text in dismissed[:12]), file=sys.stderr)
-    print(json.dumps({'trip_id': tid, 'kept': kept, 'removed': removed, 'added': added, 'dismissed': len(dismissed), 'side_trips_off_route': side, 'days': len(days), 'routing_failures': len(failures), 'too_tight': tight, 'check': checks}, ensure_ascii=False))
+    print(json.dumps({'trip_id': tid, 'kept': kept, 'updated': updated, 'removed': removed, 'added': added, 'dismissed': len(dismissed), 'side_trips_off_route': side, 'days': len(days), 'routing_failures': len(failures), 'too_tight': tight, 'check': checks}, ensure_ascii=False))
 
 
 def booking_span_on(bk: dict, date: str | None) -> tuple[int, int] | None:
@@ -2713,9 +2766,14 @@ def cmd_check(api: Api, args) -> None:
             continue
         # A flight nobody is on takes no one off a drive and breaks no path (P6 R3, Fable F1): say so where the plan
         # names people elsewhere; a plan with nobody named anywhere means everyone, and keeps its silence.
-        if _named and (str(r.get('type') or '').lower() == 'flight' or is_transport_text(_tm, text)):
+        if _named and (str(r.get('type') or '').lower() in ('flight', 'car') or is_transport_text(_tm, text)):
             if not r.get('travelers'):
-                print(f"  ⚠ people: '{(r.get('title') or '')[:50]}' has no travelers: the plan can't tell who flies (its drives and the map treat it as nobody's)")
+                # A Rental car too (P8 R1, Opus 7): the app's drives, map and zones treat a typed booking with nobody on it
+                # as nobody's (rally.ts rmpRouteWho).
+                who_does = 'drives it' if str(r.get('type') or '').lower() == 'car' else 'flies'
+                print(f"  ⚠ people: '{(r.get('title') or '')[:50]}' has no travelers: the plan can't tell who {who_does} (its drives and the map treat it as nobody's)")
+        for msg in leg_order_problems(r):
+            print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
         # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
         # airport named for it, or the booking's linked place (P6 R2, Sol 2: "MSP 13:10 (CT), arrival ABE 15:30" has none
         # for its arrival, whatever the separator). A typed Flight/Rental's own endpoint zones come first (P7).
