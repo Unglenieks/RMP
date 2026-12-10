@@ -47,4 +47,6 @@ git diff -- <files of that patch> > /srv/agents/RMP/patches/000N-<name>.patch
 
 Check that every patch still applies: `./build.sh --prepare-only`.
 
+**On each TREK bump (P8 R2, Opus 5):** `client/vitest.config.ts` leaves TREK's `TransportModal.test.tsx` and `MTransportFormSheet.test.tsx` out, and RMP runs its own copies (`overlay/client/src/rmp/transportModal.rmp.test.tsx`, `mTransportFormSheet.rmp.test.tsx`). Diff the new upstream test files against the previous release and port each new or changed case into RMP's copies (Flight and Rental car for the type pill; a saved train, bus or cruise record for the others; no transit switch), so a new upstream guarantee is not silently skipped.
+
 **Schema:** `0021` adds a column through an overlay migration. A database that has run it is refused by an image without that migration (TREK's unknown-migration guard), so rolling back past it means restoring the pre-upgrade backup, not just switching the image.
