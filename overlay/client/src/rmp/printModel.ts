@@ -354,3 +354,12 @@ export function appendixLegs(r: Any, allDays: Any[] = []): string[] {
     return [num, `${l.from ?? '?'} → ${l.to ?? '?'}`, `${end(l.dep)} → ${end(l.arr)}`, m.confirmation_number ? `code ${m.confirmation_number}` : ''].filter(Boolean).join(' · ')
   })
 }
+
+/** RMP (P8 R2, Sol 4): each leg's clocks alone ("Sun, Nov 8 19:30 PT → Mon, Nov 9 01:05 CT"), for the share page's
+ *  itinerary beside its own carrier/number/route line; '' for a leg without clocks. */
+export function legClockLines(r: Any, allDays: Any[] = []): string[] {
+  const legs = rmpLegCivil(r, (id) => allDays.find((d: Any) => Number(d.id) === id)?.date ?? null, (la, ln) => placeZone({ lat: la, lng: ln }))
+  if (!legs) return []
+  const end = (e: { date: string; time: string; zone: string | null } | null) => (e ? `${fmtDate(e.date, { weekday: 'short', month: 'short', day: 'numeric' })} ${e.time}${e.zone ? ` ${zoneShort(e.zone, e.date)}` : ''}` : null)
+  return legs.map(l => { const d = end(l.dep), a = end(l.arr); return d || a ? `${d ?? '?'} → ${a ?? '?'}` : '' })
+}

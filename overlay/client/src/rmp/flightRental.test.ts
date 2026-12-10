@@ -62,9 +62,10 @@ describe('the Flight and Rental car detail shows zone tags and "+1" (Opus 1)', (
     const r = { id: 1, type: 'flight', title: 'Outbound', day_id: 606, end_day_id: 606, reservation_time: '2026-11-06T06:00', reservation_end_time: '2026-11-06T06:25', endpoints: [{ role: 'from', sequence: 0, timezone: DET }, { role: 'to', sequence: 1, timezone: CT }] }
     expect(rmpDetailClockTags(r)).toEqual({ dep: ' ET', arr: ' CT' })
   })
-  it('a rally-night rental return: 03:30 MT +1', () => {
+  it('a rental returned three days later at 03:30 reads its weekday, not "+1" (P8 R2, Opus 3)', () => {
     const r = { id: 2, type: 'car', title: 'Hertz', day_id: 606, end_day_id: 608, reservation_time: '2026-11-06T10:30', reservation_end_time: '2026-11-09T03:30', endpoints: [{ role: 'from', sequence: 0, timezone: PT }, { role: 'to', sequence: 1, timezone: MT }] }
-    expect(rmpDetailClockTags(r)).toEqual({ dep: ' PT', arr: ' MT +1' })
+    expect(rmpDetailClockTags(r)).toEqual({ dep: ' PT', arr: ' MT Mon' })
+    expect(rmpDetailClockTags({ ...r, day_id: 608, reservation_time: '2026-11-08T22:00' })).toEqual({ dep: ' PT', arr: ' MT +1' })
   })
   it('a leg opened from its own row: its own pair', () => {
     expect(rmpDetailClockTags(flight(true), { index: 1, total: 2, from: 'MSP', to: 'PDX', dep_day_id: 606, dep_time: '08:10', arr_day_id: 606, arr_time: '10:00' })).toEqual({ dep: ' CT', arr: ' PT' })

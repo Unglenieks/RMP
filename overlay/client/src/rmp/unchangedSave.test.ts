@@ -139,3 +139,38 @@ describe('leg order (P8 R1, Opus 2)', () => {
     expect(rmpLegOrderProblem(rows(9, 9), days)).toBeNull()
   })
 })
+
+// ---- P8 R2 (Sol 1): Sol's connection moved onto the LAST rally night: Mon Nov 9 19:30 PT → Tue Nov 10 01:05/01:45 CT →
+// 03:15 ET, filed on Monday (the plan's last day). Tuesday is no plan day.
+const MON = 9
+const solLastNight = () => buildReservation({ id: 31, type: 'flight', title: 'P8 return connection on final rally night', day_id: MON, end_day_id: MON, reservation_time: '2026-11-09T19:30', reservation_end_time: '2026-11-10T03:15', confirmation_number: 'R2PROBE',
+  metadata: { legs: [
+    { from: 'PDX', to: 'MSP', dep_day_id: MON, arr_day_id: MON, dep_time: '19:30', arr_time: '01:05', flight_number: 'DL 901', confirmation_number: 'P8LEGONE' },
+    { from: 'MSP', to: 'MQT', dep_day_id: MON, arr_day_id: MON, dep_time: '01:45', arr_time: '03:15', flight_number: 'DL 902', confirmation_number: 'P8LEGTWO' }] } as never,
+  endpoints: [ep('from', 0, 'PDX', 'America/Los_Angeles', '2026-11-09', '19:30'), ep('stop', 1, 'MSP', 'America/Chicago', '2026-11-10', '01:05'), ep('to', 2, 'MQT', 'America/Detroit', '2026-11-10', '03:15')] as never })
+
+describe('a connection after the last plan day can be updated (P8 R2, Sol 1)', () => {
+  for (const shell of ['desktop', 'phone'] as const) {
+    it(`${shell}: opens without an order error, an unchanged Update keeps the record, the feed and paper read Tuesday`, () => {
+      const r = solLastNight()
+      const d = opened(r, shell)
+      expect(rmpTransportFormMissing(d.form, d.waypoints, {}, {}, r, days)).toBeNull()
+      const p = buildTransportPayload(d, days, saveOpts(r, shell))
+      expect([p.day_id, p.end_day_id, p.reservation_time, p.reservation_end_time]).toEqual([MON, MON, r.reservation_time, r.reservation_end_time])
+      expect(p.endpoints).toEqual((r.endpoints ?? []).map(e => stripEp(e as never)))
+      expect(p.metadata).toEqual(rmpMeta(r.metadata))
+      expect(feedLegs({ ...r, ...p } as never)).toEqual([['2026-11-09 19:30', '2026-11-10 01:05'], ['2026-11-10 01:45', '2026-11-10 03:15']])
+      expect(appendixLegs({ ...r, ...p }, days)[1]).toContain('Tue, Nov 10 01:45')
+    })
+    it(`${shell}: a title edit and a changed connection clock keep Tuesday`, () => {
+      const r = solLastNight()
+      const d = opened(r, shell)
+      const p = buildTransportPayload({ ...d, form: { ...d.form, title: 'Return' }, waypoints: d.waypoints.map((w, i) => (i === 1 ? { ...w, depTime: '01:50' } : w)) }, days, saveOpts(r, shell))
+      expect(p.title).toBe('Return')
+      expect(rmpTransportFormMissing(d.form, d.waypoints.map((w, i) => (i === 1 ? { ...w, depTime: '01:50' } : w)), {}, {}, r, days)).toBeNull()
+      expect(feedLegs(p as never)).toEqual([['2026-11-09 19:30', '2026-11-10 01:05'], ['2026-11-10 01:50', '2026-11-10 03:15']])
+      expect([p.reservation_end_time, p.end_day_id]).toEqual(['2026-11-10T03:15', MON])
+      expect((p.endpoints as { local_date: string }[]).map(e => e.local_date)).toEqual(['2026-11-09', '2026-11-10', '2026-11-10'])
+    })
+  }
+})

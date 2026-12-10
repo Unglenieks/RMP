@@ -69,3 +69,39 @@ describe('a typed booking nobody is on is nobody\'s (Opus 7)', () => {
     expect(anchors.every(a => a.who?.[0] === RMP_NOBODY)).toBe(true)
   })
 })
+
+// ---- P8 R2 (Sol 2): a 01:30 Monday booking for the traveler who landed at MSP at 01:05 reads Central on the chief's card,
+// as on the share page, paper and feed.
+import { rmpBookingCardTags, rmpBookingZonesInPlan } from './bookingClock'
+import { rmpBookingFeedZones } from '../../../server/src/rmp/feed'
+import { dayRows } from './printModel'
+describe('a booking during the layover (P8 R2, Sol 2)', () => {
+  const conn = { ...legacy, travelers: [{ user_id: 9 }] }
+  const pickup = { id: 40, type: 'other', title: 'P8 Pick up team passes', location: '', day_id: SUN, end_day_id: null, reservation_time: '2026-11-09T01:30', reservation_end_time: null, travelers: [{ user_id: 9 }] }
+  it('chief card, print and feed all read Central', () => {
+    useTripStore.setState({ days, assignments: {}, reservations: [conn, pickup], places: [] } as never)
+    expect(rmpBookingZonesInPlan(pickup)?.start).toBe('America/Chicago')
+    expect(rmpBookingCardTags(pickup)[0]).toBe('CT')
+    const feed = rmpBookingFeedZones(pickup as never, { days, bookings: [conn, pickup] as never, bookingIds: new Map([[21, [9]], [40, [9]]]), stopRowsOfDay: () => [], ownPlace: null, endpointsOf: (id) => (id === 21 ? conn.endpoints : []) as never, zoneOf: (la, ln) => placeZone({ lat: la, lng: ln }) })
+    expect(feed.start).toBe('America/Chicago')
+    const row = dayRows({ id: SUN, date: '2026-11-08', assignments: [] }, new Map(), () => '', [conn, pickup], days).find(x => x.resId === 40)
+    expect(row?.zone).toBe('America/Chicago')
+  })
+})
+
+import { rmpRowMixedZones } from '@trek/shared'
+import { bookingFacts } from '../components/Planner/bookings/bookingFacts'
+describe('P8 R2 card dates and mixed clocks (Sol 3, 5)', () => {
+  it('a one-clock booking on Sunday\'s rally night reads Monday alone, never "Monday → Sunday"', () => {
+    const sun = buildDay({ id: SUN, date: '2026-11-08', day_number: 4, title: 'Sunday' }), mon = buildDay({ id: 9, date: '2026-11-09', day_number: 5, title: 'Monday' })
+    const f = bookingFacts({ id: 40, type: 'other', title: 'Passes', day_id: SUN, end_day_id: null, reservation_time: '2026-11-09T01:30', reservation_end_time: null } as never, { t: (k: string) => k, locale: 'en-US', timeFormat: '24h', days: [sun, mon], assignmentLookup: {}, hasLinkedCost: false } as never)
+    expect(f.day?.range).toBe(false)
+    expect(f.day?.label).toBe('Monday')
+  })
+  it('Toronto and New York at one instant are one clock; Detroit and Chicago are two', () => {
+    const at = (who: number, zone: string) => ({ minutes: 600, text: '', placeZone: zone, hasPlace: true, who: [who] })
+    const lunch = { minutes: 750, text: 'Lunch', placeZone: null, hasPlace: false, who: [1, 2] }
+    expect(rmpRowMixedZones([at(1, 'America/Toronto'), at(2, 'America/New_York'), lunch], '2026-10-28')[2]).toEqual([])
+    expect(rmpRowMixedZones([at(1, 'America/Detroit'), at(2, 'America/Chicago'), lunch], '2026-10-28')[2].length).toBe(2)
+  })
+})

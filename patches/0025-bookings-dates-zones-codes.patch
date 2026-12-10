@@ -296,7 +296,7 @@ index 0f5cfb8..89c2389 100644
  }
  
 diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
-index cc170bd..eb56ef7 100644
+index cc170bd..68fd4e4 100644
 --- a/client/src/components/Planner/bookings/bookingFacts.ts
 +++ b/client/src/components/Planner/bookings/bookingFacts.ts
 @@ -3,6 +3,7 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
@@ -318,7 +318,7 @@ index cc170bd..eb56ef7 100644
    const dates = [first, last !== first ? last : null].filter(Boolean) as string[]
    return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
  }
-@@ -73,8 +76,13 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -73,8 +76,15 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
  
    let day: BookingFacts['day'] = null
    if (span.start) {
@@ -328,13 +328,15 @@ index cc170bd..eb56ef7 100644
 +    // night reads "→ Monday", not "→ Sunday" over "Nov 9"; P8 R1, Opus 6).
 +    // Only between dated days: a day without a date keeps its own name (#2590).
 +    const civilDay = (date: string | null | undefined, fallback: Day | undefined) => (date && (!fallback || fallback.date) && c.days.find(d => d.date === date)) || fallback
-+    const startDay = civilDay(startDt.date, span.start) as Day, endDay = civilDay(endDt.date, span.end ?? (endDt.date && endDt.date !== startDt.date ? undefined : span.start))
++    // A booking with one clock and no linked span is one day: its civil day, never "Monday → Sunday" (P8 R2, Sol 3).
++    const realEnd = !!endDt.date || (!!span.end && span.end.id !== span.start.id)
++    const startDay = civilDay(startDt.date, span.start) as Day, endDay = realEnd ? civilDay(endDt.date, span.end ?? (endDt.date && endDt.date !== startDt.date ? undefined : span.start)) : startDay
 +    const range = !!endDay && endDay.id !== startDay.id
 +    const label = range ? `${dayName(startDay)} → ${dayName(endDay!)}` : dayName(startDay)
      day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
    } else if (startDt.date) {
      const range = !!endDt.date && endDt.date !== startDt.date
-@@ -91,8 +99,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -91,8 +101,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
    // A stay backed by an accommodation says its times as check-in and check-out;
    // the time stamped on the booking itself is not what the traveller goes by.
    const stayBacked = isHotel && !!(r.accommodation_start_day_id || r.accommodation_end_day_id)
@@ -346,7 +348,7 @@ index cc170bd..eb56ef7 100644
  
    const hasEndpoints = !!from && !!to
 diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
-index 3b065b8..ac3f313 100644
+index 3b065b8..db78bbc 100644
 --- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
 +++ b/client/src/pages/sharedTrip/SharedBookingsView.tsx
 @@ -1,4 +1,4 @@
@@ -355,7 +357,15 @@ index 3b065b8..ac3f313 100644
  import type { Day, Reservation } from '../../types'
  import { fs } from '../../components/shared/DialogShell'
  import { SoftPill } from '../../components/Planner/planParts'
-@@ -34,7 +34,7 @@ export function SharedBookingsView({ reservations, days, tripCurrency }: SharedB
+@@ -12,6 +12,7 @@ import { getFlightLegs, getTrainLegs, usesStationRoute } from '../../utils/fligh
+ import { EmptySection, SectionTitle } from './SharedChrome'
+ import { SharedBookingDetails } from './SharedBookingDetails'
+ import { legFacts } from './sharedTripModel'
++import { legClockLines } from '../../rmp/printModel' // RMP (P8 R2, Sol 4)
+ 
+ interface SharedBookingsViewProps {
+   reservations: Reservation[]
+@@ -34,7 +35,7 @@ export function SharedBookingsView({ reservations, days, tripCurrency }: SharedB
      <div className="flex flex-col gap-8">
        {transports.length > 0 && (
          <section>
@@ -364,7 +374,15 @@ index 3b065b8..ac3f313 100644
            <CardGrid list={transports} days={days} tripCurrency={tripCurrency} />
          </section>
        )}
-@@ -79,6 +79,9 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+@@ -63,6 +64,7 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+   const tone = toneOf(r)
+   const platform = t('reservations.meta.platform')
+   const legs = r.type === 'flight' ? getFlightLegs(r) : usesStationRoute(r.type) ? getTrainLegs(r) : []
++  const rmpLegLines = r.type === 'flight' ? legClockLines(r, days) : [] // RMP: each leg's dates, clocks and zones, as on paper (P8 R2, Sol 4)
+   return (
+     <article aria-label={displayTitle(r)} className="flex flex-col overflow-hidden rounded-2xl border border-edge-faint bg-surface-card shadow-sm">
+       <div className="flex items-center gap-2 border-b border-edge-faint px-3 py-2.5" style={{ background: toneTint(tone) }}>
+@@ -79,19 +81,22 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
          {((r as { rmp_people?: string[] }).rmp_people?.length ?? 0) > 0 && (
            <div className="text-content-muted" style={fs(12, 'body')}>{(r as { rmp_people?: string[] }).rmp_people!.join(', ')}</div>
          )}
@@ -374,7 +392,13 @@ index 3b065b8..ac3f313 100644
          <RouteBox type={r.type} facts={facts} />
          {legs.length > 1 ? (
            // A stopover booking lists each leg with its own carrier, number and route.
-@@ -91,7 +94,7 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+           <Block label={t('transit.itinerary')}>
+             <div className={`${BOX} flex flex-col gap-1 px-[10px] py-2`}>
+               {legs.map((leg, i) => (
+-                <div key={i} className="font-medium text-content-secondary" style={fs(12, 'body')}>{legFacts(leg, platform).join(' ')}</div>
++                <div key={i} className="font-medium text-content-secondary" style={fs(12, 'body')}>{legFacts(leg, platform).join(' ')}{rmpLegLines[i] ? ` · ${rmpLegLines[i]}` : ''}</div>
+               ))}
+             </div>
            </Block>
          ) : facts.cells.length > 0 && (
            <div className="grid grid-cols-3 gap-2">
@@ -416,10 +440,10 @@ index b1b57fe..243cf70 100644
        planner.toast.error(t('reservations.toast.updateError'))
      }
 diff --git a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
-index 79e3c6e..b89df36 100644
+index 79e3c6e..237350a 100644
 --- a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
 +++ b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
-@@ -9,13 +9,17 @@ import { CardActions, CardDeleteSheet, CardFiles, CardNotes, CardTitleButton, Ca
+@@ -9,13 +9,18 @@ import { CardActions, CardDeleteSheet, CardFiles, CardNotes, CardTitleButton, Ca
  import { CardGrid, Field, ReservationPluginSlots, SectionHeader, StatusDot, TabScroller, TravelerAvatars, TravelerFilterRow } from './tabChrome'
  import { STATUS_COLOR, type MTabScreenProps } from './tabModel'
  import { cardWhen, parseTransportMeta, timeRange } from './transportsModel'
@@ -435,10 +459,11 @@ index 79e3c6e..b89df36 100644
 +import { rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP (P7 R1)
 +import { rmpIsTransportBooking } from '../../../../rmp/transportIntent' // RMP (P7 R2)
 +import { rmpTransportWhere } from '../../../../rmp/transportText' // RMP (P7 R2)
++import { rmpBookingCodes } from '@trek/shared' // RMP (P8 R2)
  
  /**
   * Tab 2 — Buchungen. Real `planner.reservations` filtered to the non-transport
-@@ -27,7 +31,7 @@ import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
+@@ -27,7 +32,7 @@ import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
   */
  export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
    const { t, reservations, days } = planner
@@ -447,7 +472,7 @@ index 79e3c6e..b89df36 100644
    const {
      travelerFilter, groups, showTravelerFilter, toggleTravelerFilter, clearTravelerFilter, collapsed, toggleSection: toggle,
    } = useReservationListFilter(allBookings, days, planner.tripMembers.length)
-@@ -39,7 +43,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
+@@ -39,7 +44,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
      <TabScroller wide="full">
        {showTravelerFilter && (
          <TravelerFilterRow
@@ -456,7 +481,7 @@ index 79e3c6e..b89df36 100644
            active={travelerFilter}
            onToggle={toggleTravelerFilter}
            onClear={clearTravelerFilter}
-@@ -95,7 +99,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+@@ -95,7 +100,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
  
    const meta = parseTransportMeta(res)
    const TypeIcon = RES_ICONS[res.type as keyof typeof RES_ICONS] || RES_ICONS.other
@@ -465,7 +490,7 @@ index 79e3c6e..b89df36 100644
    const confirmed = res.status === 'confirmed'
    const dotColor = confirmed ? STATUS_COLOR.confirmed : STATUS_COLOR.pending
    const tint = confirmed ? 'rgba(47,163,122,.10)' : 'rgba(232,161,58,.12)'
-@@ -136,6 +140,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+@@ -136,6 +141,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
  
    const openEdit = () => {
      if (!canEdit) return
@@ -473,7 +498,16 @@ index 79e3c6e..b89df36 100644
      planner.setEditingReservation(res)
      planner.setShowReservationModal(true)
    }
-@@ -179,6 +184,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+@@ -160,7 +166,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+             dayDate={dayDate}
+             dayRange={dayRange}
+             timeValue={timeValue}
+-            code={res.confirmation_number}
++            code={rmpBookingCodes(res.confirmation_number, res.metadata) ?? res.confirmation_number /* RMP: each leg's code too (P8 R2, Neon 3) */}
+             card={card}
+             onOpen={onView}
+             t={t}
+@@ -179,6 +185,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
            </button>
  
            <CardLocation location={res.location} />

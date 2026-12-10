@@ -7,8 +7,8 @@ import { zoneShort } from './printModel'
 type DayLike = { id: number; date?: string | null }
 
 /** "+1 · Mon, Nov 9 · on Sun, Nov 8's sheet (rally night)" under a 00:00–03:59 clock; nothing otherwise. */
-export function RmpNightHint({ days, dayId, time, className }: { days: readonly DayLike[]; dayId: string | number | null | undefined; time: string | null | undefined; className?: string }) {
-  const hint = rmpNightHint(days, dayId, time)
+export function RmpNightHint({ days, dayId, time, date, className }: { days: readonly DayLike[]; dayId: string | number | null | undefined; time: string | null | undefined; date?: string | null; className?: string }) {
+  const hint = rmpNightHint(days, dayId, time, date)
   return hint ? <div data-rmp-night className={className ?? 'mt-1 text-[11px] text-content-faint'}>{hint}</div> : null
 }
 

@@ -1,7 +1,7 @@
 // RMP: a booking carries its own date, so it doesn't need the rally-night guess. 01:30 on the plan day's own date (the
 // first day of the trip, which has no evening before it) is early that morning: no "+1", sorted first; 01:30 on the
 // next date is the end of the plan day: "+1", sorted last (Panel FT3 R5, Sol). A clock with no date keeps the rule.
-import { isAfterMidnight, rallyClock, rallyMinutes, rmpBookingEndUnknown, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesAt, rmpBookingZonesKnown, rmpBookingZonesOnDays, rmpDayAnchors, rmpIsFlightLike, rmpLegZones, rmpLinkedPlaceIsOrigin, rmpStructuredZones, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
+import { isAfterMidnight, rallyClock, rallyMinutes, rmpBookingEndUnknown, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesAt, rmpBookingZonesKnown, rmpBookingZonesOnDays, rmpDayAnchors, rmpIsFlightLike, rmpLegZones, rmpLinkedPlaceIsOrigin, rmpStructuredZones, rmpWithLegs, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
 import { placeZone } from './printModel'
 import { rmpTravelerIds } from './routeGroups'
@@ -128,7 +128,8 @@ export function rmpBookingZonesInPlan(r: { id?: number; day_id?: number | null; 
       if (t == null || place?.lat == null) return []
       return [{ minutes: t, text: String(a.notes ?? ''), placeZone: placeZone(place), hasPlace: true, who: ((a.participants as { user_id: number }[] | undefined) || []).map(p => Number(p.user_id)) }]
     }),
-    ...rmpDayAnchors(all.map(b => { const [fromZone, toZone] = rmpStructuredZones(b as unknown as Record<string, unknown>, (la, ln) => placeZone({ lat: la, lng: ln })); return { ...b, fromZone, toZone } }), day.date, whoOf),
+    // A connection anchors its people leg by leg, as on the share page, paper and feed (P8 R2, Sol 2 / Neon 2).
+    ...rmpDayAnchors(all.map(b => { const [fromZone, toZone] = rmpStructuredZones(b as unknown as Record<string, unknown>, (la, ln) => placeZone({ lat: la, lng: ln })); return rmpWithLegs({ ...b, fromZone, toZone }, (id) => days.find(d => d.id === id)?.date ?? null, (la, ln) => placeZone({ lat: la, lng: ln })) }), day.date, whoOf),
   ]
   if (!rmpPlanDay(r, days)) return null
   const [fromZone, toZone] = rmpStructuredZones(r as Record<string, unknown>, (la, ln) => placeZone({ lat: la, lng: ln })) // a typed Flight/Rental's own ends (P7)
@@ -172,6 +173,19 @@ export function rmpDetailClockTags(
   const clock = (iso: string | null | undefined) => /T(\d{2}:\d{2})/.exec(String(iso ?? ''))?.[1] ?? null
   return {
     dep: join(a, res.reservation_time && rmpBookingNextDay(res.reservation_time, clock(res.reservation_time), res.day_id) ? '+1' : ''),
-    arr: join(res.reservation_end_time ? b : '', res.reservation_end_time && rmpBookingNextDay(res.reservation_end_time, clock(res.reservation_end_time), res.end_day_id ?? res.day_id) ? '+1' : ''),
+    arr: join(res.reservation_end_time ? b : '', rmpEndDayMark(res.reservation_time, res.reservation_end_time, res.end_day_id ?? res.day_id)),
   }
+}
+
+/** RMP (P8 R2, Opus 3): what follows an end's clock in a booking's detail: "+1" when it is the rally night of the day it is
+ *  filed on (the night after the start), else its weekday when it is on another day than the start ("Mon" for a Friday
+ *  pickup returned Monday 03:30: three days, not "+1"), else nothing. */
+export function rmpEndDayMark(startIso: string | null | undefined, endIso: string | null | undefined, endDayId: number | null | undefined): string {
+  const end = dateOf(endIso), start = dateOf(startIso)
+  if (!end) return ''
+  const clock = /T(\d{2}:\d{2})/.exec(String(endIso ?? ''))?.[1] ?? null
+  const days = start ? Math.round((Date.parse(`${end}T12:00:00Z`) - Date.parse(`${start}T12:00:00Z`)) / 86400000) : 0
+  if (days <= 0) return rmpBookingNextDay(endIso, clock, endDayId) ? '+1' : ''
+  if (days === 1 && isAfterMidnight(clock)) return '+1'
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${end}T12:00:00Z`))
 }

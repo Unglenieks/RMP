@@ -2,7 +2,7 @@
 // rows by the same rule, so a chip always describes the leg the map draws (Panel FT3 R10, Sol).
 // The rule itself lives in shared rally.ts, so the share page's server-side paths use it too (P5 R2, Sol).
 export { rmpRouteGroups } from '@trek/shared'
-import { rmpRouteGroups, rmpRouteWho } from '@trek/shared'
+import { RMP_NOBODY, rmpRouteGroups, rmpRouteWho } from '@trek/shared'
 
 // The flight rule lives in shared rally.ts (the feed uses it too); test_fill.py checks it against fill's transport_match.
 export { rmpIsFlightLike } from '@trek/shared'
@@ -13,6 +13,9 @@ export const rmpTravelerIds = (r: { travelers?: { user_id?: number; id?: number 
 
 /** A booking's people for its drives and zone anchors: a typed Flight or Rental car with no travelers is nobody's
  *  (shared rmpRouteWho; P8 R1, Opus 7). */
+/** A typed Flight or Rental car nobody is on: it joins no drive (P8 R2, Opus 1). */
+export const rmpIsNobodys = (r: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined): boolean => rmpRouteWhoOf(r)[0] === RMP_NOBODY
+
 export const rmpRouteWhoOf = (r: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined): number[] => rmpRouteWho(r?.type, rmpTravelerIds(r))
 
 /** Two consecutive venues no one drives between on one plan day (over 1,300 km apart in a straight line): the route

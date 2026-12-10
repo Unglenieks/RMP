@@ -180,7 +180,11 @@ export function rmpRowMixedZones(rows: RmpZoneRow[], date?: string | null): stri
       const z = own.length ? zoneAtTime(r.minutes, own, date) : null
       if (z) zones.add(z)
     }
-    return zones.size > 1 ? [...zones] : []
+    // Zones that keep the same clock (America/Toronto and America/New_York, EDT and EDT) are one zone here; Detroit and
+    // Chicago, and the fall-back night's two readings, stay apart (P8 R2, Sol 5).
+    const distinct: string[] = []
+    for (const z of zones) if (!distinct.some(d => rmpSameZone(d, z))) distinct.push(z)
+    return distinct.length > 1 ? distinct : []
   })
 }
 
