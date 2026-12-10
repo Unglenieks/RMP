@@ -132,6 +132,11 @@ describe('a question over the location limit', () => {
     }
     expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }] }, q)).toMatchObject({ code: 'Ok' });
     expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'NoRoute' });
+    // P8 R2 (Sol 6): a null member, an encoded line of one point ("??"), coordinates that are not pairs.
+    const leg = [{ distance: 100, duration: 20 }];
+    expect(fromValhallaRoute({ code: 'Ok', routes: [null] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 100, duration: 20, legs: leg, geometry: '??' }] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 100, duration: 20, legs: leg, geometry: { coordinates: [{}, {}] } }] }, q)).toMatchObject({ code: 'RouterUnavailable' });
   });
   it('an OSRM "polyline" answer is precision 5, re-encoded from Valhalla\'s precision 6', () => {
     const pts: [number, number][] = [[-122.6, 45.59], [-122.82, 45.86]];

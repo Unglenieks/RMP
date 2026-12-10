@@ -100,6 +100,8 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
   if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return { code: 'RouterUnavailable', message: 'The router answered with something that is not a route' };
   const a = answer as Record<string, unknown>;
   const routes = Array.isArray(a.routes) ? (a.routes as Record<string, unknown>[]) : [];
+  // A route list with a member that is not an object is not an answer (P8 R2, Sol 6: a null member threw).
+  if (routes.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) return { code: 'RouterUnavailable', message: 'The router answered with a route that is not one' };
   if (a.code && a.code !== 'Ok') return { code: String(a.code), message: String(a.message ?? '') };
   if (!a.code && !Array.isArray(a.routes)) return { code: 'RouterUnavailable', message: 'The router answered without a code or routes' };
   if (!routes.length) return { code: 'NoRoute', message: 'No route found between the points' };
@@ -112,8 +114,13 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
     if (!legs.every((l) => l && finite(l.duration) && finite(l.distance))) return false;
     if (!finite(r.duration) || !finite(r.distance)) return false;
     if (q.overview !== 'false') {
+      // A line of at least two finite coordinate pairs, read as the planner will read it (an encoded "??" decodes to one
+      // point at 0,0; P8 R2, Sol 6).
       const g = r.geometry as { coordinates?: unknown[] } | string | undefined;
-      if (typeof g === 'string' ? !g : !Array.isArray(g?.coordinates) || g!.coordinates!.length < 2) return false;
+      const coords: unknown[] = typeof g === 'string' ? (() => { try { return decodePolyline6(g); } catch { return []; } })() : Array.isArray(g?.coordinates) ? g!.coordinates! : [];
+      const pair = (c: unknown) => Array.isArray(c) && c.length >= 2 && finite(c[0]) && finite(c[1]) && Math.abs(c[0] as number) <= 180 && Math.abs(c[1] as number) <= 90;
+      const distinct = new Set(coords.filter(pair).map((c) => String(c)));
+      if (coords.length < 2 || !coords.every(pair) || distinct.size < 2) return false;
     }
     return true;
   };
