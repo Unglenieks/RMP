@@ -522,22 +522,29 @@ index 4e6c29c..12c2a06 100644
          'ed.date as stay_end_date',
          'a.check_in as stay_check_in',
 diff --git a/client/src/components/Planner/useTransportForm.ts b/client/src/components/Planner/useTransportForm.ts
-index ec13573..4ea4397 100644
+index ec13573..8be896c 100644
 --- a/client/src/components/Planner/useTransportForm.ts
 +++ b/client/src/components/Planner/useTransportForm.ts
 @@ -1,4 +1,5 @@
 -import { useState } from 'react';
 +import { useEffect, useRef, useState } from 'react';
-+import { rmpFollowDay, rmpFollowStops, rmpFollowWaypoints } from '../../rmp/transportDates'; // RMP (P7 R2, P8 R1)
++import { rmpFollowDay, rmpFollowStops, rmpFollowWaypoints, rmpHoldsEnd } from '../../rmp/transportDates'; // RMP (P7 R2, P8 R1, P9 R3)
  
  import type { Day, Reservation } from '../../types';
  import { usesStationRoute } from '../../utils/flightLegs';
-@@ -62,6 +63,12 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
+@@ -62,6 +63,19 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
    const [isSaving, setIsSaving] = useState(false);
  
    const set = (field: keyof F, value: string | number) => setForm((prev) => ({ ...prev, [field]: value }));
 +  // RMP (P7 R2, Fable 3): an empty return or arrival day follows the pickup or departure day once that is picked.
-+  useEffect(() => setForm((prev) => (rmpFollowDay(prev.start_day_id, prev.end_day_id) === prev.end_day_id ? prev : { ...prev, end_day_id: prev.start_day_id })), [form.start_day_id]);
++  // RMP (P9 R3, Sol 2 / Opus 2): a saved Rental whose return opened blank to hold a date the plan has no day for keeps it
++  // blank until the pickup day is changed.
++  const rmpHeldStart = useRef<string | number | null>(null);
++  useEffect(() => {
++    if (rmpHeldStart.current != null && String(form.start_day_id) === String(rmpHeldStart.current)) return;
++    rmpHeldStart.current = null;
++    setForm((prev) => (rmpFollowDay(prev.start_day_id, prev.end_day_id) === prev.end_day_id ? prev : { ...prev, end_day_id: prev.start_day_id }));
++  }, [form.start_day_id]);
 +  useEffect(() => setWaypoints((prev) => rmpFollowWaypoints(prev)), [waypoints[0]?.depDayId]);
 +  // RMP (P8 R1, Opus 2): a stop's departure day follows its arrival day while it was following it.
 +  const rmpPrevRows = useRef<WaypointForm[] | null>(null);
@@ -545,7 +552,7 @@ index ec13573..4ea4397 100644
  
    /** Swaps a stop with its neighbour. Purely local: `sequence` is derived on save. */
    const moveCarStop = (index: number, delta: number): void => {
-@@ -90,6 +97,7 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
+@@ -90,10 +104,13 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
     * seeds the travellers, the files and the mode itself.
     */
    const seed = (src: Reservation | null, days: Day[], opts: TransportSeedOptions<F>) => {
@@ -553,6 +560,13 @@ index ec13573..4ea4397 100644
      if (src) {
        const meta = readTransportMeta(src);
        const type = transportTypeOf(src.type, opts.fallbackType);
+-      setForm({ ...transportFieldsFrom(src, days, type), ...opts.extraFields?.(src, meta) } as F);
++      const fields = { ...transportFieldsFrom(src, days, type), ...opts.extraFields?.(src, meta) } as F;
++      rmpHeldStart.current = type !== 'flight' && rmpHoldsEnd(src, days) ? fields.start_day_id : null; // RMP (P9 R3)
++      setForm(fields);
+       applyRoute(seedTransportRoute(src, meta, type, days, opts));
+     } else {
+       setForm({ ...emptyForm, start_day_id: opts.dayId, end_day_id: opts.dayId });
 diff --git a/client/src/components/Planner/LocationSelect.tsx b/client/src/components/Planner/LocationSelect.tsx
 index aea9e5d..856b2c6 100644
 --- a/client/src/components/Planner/LocationSelect.tsx

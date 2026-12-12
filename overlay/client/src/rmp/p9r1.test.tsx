@@ -12,7 +12,7 @@ import DayDetailPanel from '../components/Planner/DayDetailPanel'
 import { MRouteStopCard } from '../mobile/screens/trip/sheets/MBookingFields'
 import { cardWhen } from '../mobile/screens/trip/tabs/transportsModel'
 import { useTripStore } from '../store/tripStore'
-import { RMP_AFTER_PLAN, rmpBookingDayLabel, rmpFollowDay, rmpFollowWaypoints, rmpFormEndDate, rmpNightHint, rmpTransportFormMissing } from './transportDates'
+import { RMP_AFTER_PLAN, rmpBookingDayLabel, rmpFollowDay, rmpHoldsEnd, rmpFollowWaypoints, rmpFormEndDate, rmpNightHint, rmpTransportFormMissing } from './transportDates'
 import { RmpNightHint } from './transportHints'
 
 const days = [5, 6, 7, 8, 9].map((d, i) => buildDay({ id: 5 + i, date: `2026-11-0${d}`, day_number: i + 1 }))
@@ -27,7 +27,7 @@ function opened(r: Reservation, shell: Shell) {
   const type = transportTypeOf(r.type, 'flight')
   const form = transportFieldsFrom(r, days, type)
   const route = seedTransportRoute(r, readTransportMeta(r), type, days, { isEdit: true, stopDaysFromEndpoints: SHELLS[shell].stop })
-  return { form: { ...form, end_day_id: rmpFollowDay(form.start_day_id, form.end_day_id) }, waypoints: rmpFollowWaypoints(route.waypoints), trainWaypoints: route.trainWaypoints, fromPick: route.fromPick, toPick: route.toPick, carStops: route.carStops }
+  return { form: { ...form, end_day_id: type !== 'flight' && rmpHoldsEnd(r, days) ? form.end_day_id : rmpFollowDay(form.start_day_id, form.end_day_id) }, waypoints: rmpFollowWaypoints(route.waypoints), trainWaypoints: route.trainWaypoints, fromPick: route.fromPick, toPick: route.toPick, carStops: route.carStops }
 }
 const saveOpts = (r: Reservation, shell: Shell): TransportPayloadOptions => ({ reservation: r, prefill: null, budgetEnabled: false, anchorOnStations: SHELLS[shell].anchor, ...(shell === 'desktop' ? { url: '' } : {}) })
 const dateOf = (p: { endpoints?: unknown }, role: string) => ((p.endpoints ?? []) as { role: string; local_date: string | null }[]).find(e => e.role === role)?.local_date

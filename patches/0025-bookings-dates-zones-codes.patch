@@ -619,36 +619,23 @@ index 14c75e5..798d243 100644
          className="text-content transition-colors hover:border-content-faint" style={{ ...field, cursor: 'pointer' }}>
          {chosen.length > 0 ? (
 diff --git a/client/src/components/Planner/DayDetailPanel.tsx b/client/src/components/Planner/DayDetailPanel.tsx
-index cc66b64..c0c4b14 100644
+index cc66b64..724d142 100644
 --- a/client/src/components/Planner/DayDetailPanel.tsx
 +++ b/client/src/components/Planner/DayDetailPanel.tsx
 @@ -1,3 +1,4 @@
-+import { rmpBookingCardTags, rmpBookingNextDay, rmpEndDayMark, rmpEndOnDay } from '../../rmp/bookingClock' // RMP
++import { rmpDaySpanText } from '../../rmp/bookingClock' // RMP
  import React, { useEffect, useRef, useId, type ReactNode, type Ref } from 'react'
  import { X, CloudRain, Wind, Droplets, Sunrise, Sunset, Hotel, Calendar, MapPin, LogIn, LogOut, Pencil, ChevronsDown, ChevronsUp, ArrowRight, Check, Moon, type LucideIcon } from 'lucide-react'
  import type { WeatherResult } from '@trek/shared'
-@@ -406,7 +407,10 @@ function DayReservations({ day, days, assignments, reservations, is12h, onOpen }
-           const tone = toneOf(r)
-           const status = tone === 'transit' ? null : tone === 'confirmed' ? t('reservations.confirmed') : t('reservations.pending')
-           const { time: startTime } = splitReservationDateTime(r.reservation_time)
--          const { time: endTime } = splitReservationDateTime(r.reservation_end_time)
-+          // RMP: an end on no day's sheet (Tue 04:00 after the last night) stays in Bookings (P9 R2, Sol 2).
-+          const { time: endTime0 } = splitReservationDateTime(r.reservation_end_time)
-+          const endTime = endTime0 && (r.end_day_id != null || rmpEndOnDay(r.reservation_end_time, day.id)) ? endTime0 : null
-+          const endMark = endTime ? rmpEndDayMark(r.reservation_time, r.reservation_end_time, r.end_day_id ?? r.day_id) : ''
-           const row = 'flex min-w-0 items-center gap-2.5 rounded-[10px] border border-edge-faint px-2 py-1.5'
-           const content = (
-             <>
-@@ -417,8 +421,10 @@ function DayReservations({ day, days, assignments, reservations, is12h, onOpen }
+@@ -417,8 +418,9 @@ function DayReservations({ day, days, assignments, reservations, is12h, onOpen }
                </span>
                {(startTime || endTime) && (
                  <TimePill>
 -                  {startTime ? formatClockTime(startTime, is12h) : ''}
 -                  {endTime ? ` – ${formatClockTime(endTime, is12h)}` : ''}
-+                  {/* RMP: each clock's zone, as on every other surface (P6 R2, Opus N9) */}
-+                  {/* RMP: each clock's "+1" on the night after the day, start and end alike, before its zone (P9 R1, Opus 4; P9 R2, Opus 5) */}
-+                  {startTime ? formatClockTime(startTime, is12h) + (/^\d{4}-\d{2}-\d{2}T/.test(String(r.reservation_time ?? '')) && rmpBookingNextDay(r.reservation_time, startTime, day.id) ? ' +1' : '') + (rmpBookingCardTags(r)[0] ? ` ${rmpBookingCardTags(r)[0]}` : '') : ''}
-+                  {endTime ? ` – ${formatClockTime(endTime, is12h)}${endMark ? ` ${endMark}` : ''}${rmpBookingCardTags(r)[1] ? ` ${rmpBookingCardTags(r)[1]}` : ''}` : ''}
++                  {/* RMP: each clock's zone (P6 R2, Opus N9), "+1" on each clock of the night after the day (P9 R1/R2, Opus 4, 5), an
++                      end on no day's sheet left to Bookings with a pointer (P9 R2, Sol 2; P9 R3, Opus 4): rmpDaySpanText, as the phone day sheet */}
++                  {rmpDaySpanText(r, day.id, c => formatClockTime(c, is12h))}
                  </TimePill>
                )}
                {status && (
