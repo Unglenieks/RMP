@@ -54,8 +54,16 @@ describe('Valhalla answer → OSRM shape', () => {
     expect(fromValhallaRoute({ hello: 'world' }, q)).toMatchObject({ code: 'RouterUnavailable' });
     expect(fromValhallaRoute({ code: 'NoRoute', message: 'No path' }, q)).toMatchObject({ code: 'NoRoute' });
   });
-  it('an empty answer is NoRoute; Valhalla\'s "no path" 400 is NoRoute too; a refusal is RouterUnavailable', () => {
-    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'NoRoute' });
+  it('an Ok with no routes is RouterUnavailable (P9, Sol 2); Valhalla\'s "no path" 400 is NoRoute; a refusal is RouterUnavailable', () => {
+    // P9 (Sol 2): an Ok with no routes is no answer; Valhalla's own no-road answer stays NoRoute.
+    const line = { type: 'LineString', coordinates: [[-122.6, 45.59], [-122.82, 45.86]] };
+    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    expect(fromValhallaRoute({ code: 'NoRoute' }, q)).toMatchObject({ code: 'NoRoute' });
+    // A geometry object that is not a LineString, and a null waypoint beside a good route.
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: { type: 'Polygon', coordinates: line.coordinates } }] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    const withNull = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }], waypoints: [null, { location: [-122.82, 45.86] }] }, q) as { code: string; waypoints: { location: number[] }[] };
+    expect(withNull.code).toBe('Ok');
+    expect(withNull.waypoints.map((w) => w.location)).toEqual([[-122.6, 45.59], [-122.82, 45.86]]);
     expect(fromValhallaError(400, { error_code: 442, error: 'No path could be found for input' })).toMatchObject({ status: 200, body: { code: 'NoRoute' } });
     expect(fromValhallaError(400, { error_code: 120, error: 'Insufficient locations' })).toMatchObject({ status: 400, body: { code: 'InvalidQuery' } });
     expect(fromValhallaError(503, {})).toMatchObject({ status: 503, body: { code: 'RouterUnavailable' } });
@@ -131,7 +139,14 @@ describe('a question over the location limit', () => {
       expect(fromValhallaRoute({ code: 'Ok', routes }, q)).toMatchObject({ code: 'RouterUnavailable' });
     }
     expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }] }, q)).toMatchObject({ code: 'Ok' });
-    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'NoRoute' });
+    // P9 (Sol 2): an Ok with no routes is no answer; Valhalla's own no-road answer stays NoRoute.
+    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    expect(fromValhallaRoute({ code: 'NoRoute' }, q)).toMatchObject({ code: 'NoRoute' });
+    // A geometry object that is not a LineString, and a null waypoint beside a good route.
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: { type: 'Polygon', coordinates: line.coordinates } }] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    const withNull = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }], waypoints: [null, { location: [-122.82, 45.86] }] }, q) as { code: string; waypoints: { location: number[] }[] };
+    expect(withNull.code).toBe('Ok');
+    expect(withNull.waypoints.map((w) => w.location)).toEqual([[-122.6, 45.59], [-122.82, 45.86]]);
     // P8 R2 (Sol 6): a null member, an encoded line of one point ("??"), coordinates that are not pairs.
     const leg = [{ distance: 100, duration: 20 }];
     expect(fromValhallaRoute({ code: 'Ok', routes: [null] }, q)).toMatchObject({ code: 'RouterUnavailable' });
@@ -165,6 +180,16 @@ describe('the proxy service', () => {
     expect(calls).toEqual(['http://10.33.0.71:8002/route']);
     const b = await svc.route(1, 'driving', coords, query);
     expect(b.cached).toBe(true); expect(calls).toHaveLength(1);
+  });
+  // P9 (Sol 2): malformed successes are a 503 and never enter the cache: asked again, the router is asked again.
+  it('answers a malformed success 503 and does not cache it', async () => {
+    for (const body of [{ code: 'Ok', routes: [] }, { code: 'Ok', routes: [null] }, { code: 'Ok', routes: [{ ...ok.routes[0], geometry: { type: 'Polygon', coordinates: ok.routes[0].geometry.coordinates } }] }]) {
+      const { calls, f } = fetcher(() => json(200, body));
+      const svc = new RmpRouterService(new RateLimitService(), f, { RMP_ROUTER_URL: 'http://10.33.0.71:8002/' } as NodeJS.ProcessEnv);
+      expect(await svc.route(1, 'driving', coords, query)).toMatchObject({ status: 503, body: { code: 'RouterUnavailable' } });
+      const again = await svc.route(1, 'driving', coords, query);
+      expect(again.status).toBe(503); expect(again.cached).toBeFalsy(); expect(calls).toHaveLength(2);
+    }
   });
   it('maps an unreachable router to 503 with Retry-After, a slow one to 504, and a refusal to 503', async () => {
     const down = new RmpRouterService(new RateLimitService(), async () => { throw new TypeError('fetch failed'); }, { RMP_ROUTER_URL: 'http://10.33.0.71:8002' } as NodeJS.ProcessEnv);

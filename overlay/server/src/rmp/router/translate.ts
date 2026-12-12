@@ -104,7 +104,8 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
   if (routes.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) return { code: 'RouterUnavailable', message: 'The router answered with a route that is not one' };
   if (a.code && a.code !== 'Ok') return { code: String(a.code), message: String(a.message ?? '') };
   if (!a.code && !Array.isArray(a.routes)) return { code: 'RouterUnavailable', message: 'The router answered without a code or routes' };
-  if (!routes.length) return { code: 'NoRoute', message: 'No route found between the points' };
+  // An "Ok" with no routes is no answer (P9, Sol 2); a real no-road answer comes as Valhalla's 442/171 or its own code.
+  if (!routes.length) return a.code === 'Ok' ? { code: 'RouterUnavailable', message: 'The router answered Ok without a route' } : { code: 'NoRoute', message: 'No route found between the points' };
   // A 200 "Ok" whose route is not a route (an empty object, legs missing or not numbers, no line when one was asked for) is
   // the router failing, not a zero-mile drive: unavailable, so the proxy neither answers nor caches it (P8 R1, Sol 6).
   const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
@@ -116,7 +117,8 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
     if (q.overview !== 'false') {
       // A line of at least two finite coordinate pairs, read as the planner will read it (an encoded "??" decodes to one
       // point at 0,0; P8 R2, Sol 6).
-      const g = r.geometry as { coordinates?: unknown[] } | string | undefined;
+      const g = r.geometry as { type?: unknown; coordinates?: unknown[] } | string | undefined;
+      if (g && typeof g === 'object' && g.type !== 'LineString') return false; // a Polygon label with valid pairs is no line (P9, Sol 2)
       const coords: unknown[] = typeof g === 'string' ? (() => { try { return decodePolyline6(g); } catch { return []; } })() : Array.isArray(g?.coordinates) ? g!.coordinates! : [];
       const pair = (c: unknown) => Array.isArray(c) && c.length >= 2 && finite(c[0]) && finite(c[1]) && Math.abs(c[0] as number) <= 180 && Math.abs(c[1] as number) <= 90;
       const distinct = new Set(coords.filter(pair).map((c) => String(c)));
@@ -146,7 +148,9 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
       ...(l.annotation ? { annotation: l.annotation } : {}),
     })),
   }));
-  const waypoints = Array.isArray(a.waypoints)
+  // Waypoints read against the requested points: one per point, a missing or malformed one is the point asked (P9, Sol 2:
+  // a null waypoint threw).
+  const waypoints = Array.isArray(a.waypoints) && a.waypoints.length === q.points.length && (a.waypoints as unknown[]).every((w) => w && typeof w === 'object' && !Array.isArray(w))
     ? (a.waypoints as Record<string, unknown>[]).map((w, i) => ({
         name: String(w.name ?? ''),
         location: Array.isArray(w.location) && w.location.length >= 2 ? [Number(w.location[0]), Number(w.location[1])] : [q.points[i]?.[1], q.points[i]?.[0]],
