@@ -106,8 +106,8 @@ export function rmpTransportDates(days: readonly DayLike[], reservation: Saved |
     // An end with no filing id of its own takes the pickup's only when its date is a plan day (a same-day legacy booking); a
     // date the plan has no day for (Wed after the plan) stays unfiled, so its picker opens blank and an explicit Monday
     // means Monday (P9 R3, Sol 2 / Opus 2: it opened on the pickup's Monday and picking Monday kept Wednesday).
-    // (A Flight keeps the pickup fallback: its arrival row follows its departure, and its row seed keeps the date.)
-    to: reservation ? rmpCivilDayId(days, reservation.end_day_id ?? (reservation.type !== 'flight' && isDate(saved.to.date) && !dayOn(days, saved.to.date) ? null : reservation.day_id), saved.to.date, saved.to.time) : '',
+    // A Flight's arrival too (P9 R4, Sol 1): its row opens blank and holds the date (rmpFollowWaypoints leaves it).
+    to: reservation ? rmpCivilDayId(days, reservation.end_day_id ?? (isDate(saved.to.date) && !dayOn(days, saved.to.date) ? null : reservation.day_id), saved.to.date, saved.to.time) : '',
   }
   // A dated end filed on no day whose date the plan has no day for (before the plan, or past the day after it): its picker
   // opens blank, not on TREK's nearest day, and keeps that date until the chief picks a day (P9 R2, Sol 1 / Opus 2: a
@@ -202,7 +202,11 @@ export function rmpFollowWaypoints<W extends { arrDayId: string | number; depDay
   const out = wps.map((w, i) => {
     if (i === 0) return w
     const last = i === wps.length - 1
-    const arr = w.arrDayId === '' ? start : w.arrDayId, dep = !last && w.depDayId === '' ? arr : w.depDayId
+    // A row whose blank arrival holds a saved date the plan has no day for (rmpArr seeded on '') keeps it until a day is
+    // picked (P9 R4, Sol 1: a Wednesday arrival followed the Monday departure, and an explicit Monday kept Wednesday).
+    const held = (w as { rmpArr?: RmpRowSeed }).rmpArr
+    const holds = w.arrDayId === '' && !!held && String(held.dayId) === '' && isDate(held.date)
+    const arr = w.arrDayId === '' && !holds ? start : w.arrDayId, dep = !last && w.depDayId === '' && !holds ? arr : w.depDayId
     if (arr === w.arrDayId && dep === w.depDayId) return w
     changed = true
     return { ...w, arrDayId: arr, depDayId: dep }
@@ -308,8 +312,15 @@ export function rmpSeedFlightWaypoints(rows: WaypointForm[], src: Reservation, d
     const last = i === out.length - 1
     const depEnd = civil?.[i]?.dep, arrEnd = i > 0 ? civil?.[i - 1]?.arr : null
     // With legs, the legs decide (their civil reading, else TREK's seed); without, each outer end its saved civil date.
-    const dep = !last ? (depEnd ? rmpCivilDayId(days, w.depDayId === '' ? (i === 0 ? src.day_id : null) : w.depDayId, depEnd.date, depEnd.time) || w.depDayId : i === 0 && !civil ? (t.seeded.from || w.depDayId) : w.depDayId) : w.depDayId
-    const arr = i > 0 ? (arrEnd ? rmpCivilDayId(days, w.arrDayId === '' ? (last ? src.end_day_id ?? src.day_id : null) : w.arrDayId, arrEnd.date, arrEnd.time) || w.arrDayId : last && !civil ? (t.seeded.to || w.arrDayId) : w.arrDayId) : w.arrDayId
+    let dep = !last ? (depEnd ? rmpCivilDayId(days, w.depDayId === '' ? (i === 0 ? src.day_id : null) : w.depDayId, depEnd.date, depEnd.time) || w.depDayId : i === 0 && !civil ? (t.seeded.from || w.depDayId) : w.depDayId) : w.depDayId
+    let arr = i > 0 ? (arrEnd ? rmpCivilDayId(days, w.arrDayId === '' ? (last ? src.end_day_id ?? (isDate(arrEnd.date) && !dayOn(days, arrEnd.date) ? null : src.day_id) : null) : w.arrDayId, arrEnd.date, arrEnd.time) || w.arrDayId : last && !civil ? (t.seeded.to || w.arrDayId) : w.arrDayId) : w.arrDayId
+    // A leg end stored with its civil date but no filing id (an agent's or API's flight; P9 R4, Opus 6) opens on its civil
+    // date's day, not on TREK's fallback (the departure day): the form then reads it as saved.
+    const unfiled = (stored: unknown, date: string | null | undefined) => legs.length > 0 && stored == null && isDate(date) ? dayOn(days, date)?.id : undefined
+    const depU = !last ? unfiled(legs[i]?.dep_day_id, legs[i]?.dep_date as string | undefined) : undefined
+    const arrU = i > 0 ? unfiled(legs[i - 1]?.arr_day_id, legs[i - 1]?.arr_date as string | undefined) : undefined
+    if (depU != null) dep = depU
+    if (arrU != null) arr = arrU
     // Each end keeps the civil date it was saved with beside its picker (a Tuesday after the plan's last day opens on
     // "After the plan"; another date the plan has no day for opens on the day it is filed on and is still itself; P8 R2,
     // Sol 1 / P9 R1).
@@ -560,23 +571,26 @@ export function rmpFollowStops<W extends { arrDayId: string | number; depDayId: 
  *  named by its CIVIL date's plan day (a Monday 03:30 return filed on Sunday's rally night reads "Monday"); a civil date
  *  the plan has no day for reads as itself ("Tue, Nov 10 (after the plan)"), not as the day it is filed on; a booking
  *  with one clock is one day, never "Monday → Sunday"; a day without a date keeps its own name (#2590). */
-export function rmpBookingDayLabel<D extends DayLike>(days: readonly D[], span: { start?: D | null; end?: D | null }, startDate: string | null | undefined, endDate: string | null | undefined, dayName: (d: D) => string): { label: string; range: boolean; datesOnly?: boolean } | null {
+export function rmpBookingDayLabel<D extends DayLike>(days: readonly D[], span: { start?: D | null; end?: D | null }, startDate: string | null | undefined, endDate: string | null | undefined, dayName: (d: D) => string, clocks?: { start?: string | null; end?: string | null }): { label: string; range: boolean; datesOnly?: boolean } | null {
   const dated = days.map(d => d.date).filter(isDate).sort()
   // A booking filed on no day whose start the plan has no day for (both ends after the plan, P9 R1 Sol 3 / Neon 2) is
   // named by its dates against the plan's; otherwise TREK's own line stands (a dated booking not yet filed on its day).
   if (!span.start && !(isDate(startDate) && dated.length && !dayOn(days, startDate))) return null
-  const outside = (date: string) => `${rmpShortDate(date)} (${dated.length && date > dated[dated.length - 1] ? 'after the plan' : dated.length && date < dated[0] ? 'before the plan' : 'no day of the plan'})`
+  // A 00:00-03:59 clock on the date after a plan day is that day's night: "Tue, Nov 10 (on Mon, Nov 9's sheet)", as the
+  // editor says it (P9 R4, Opus 7: a 01:30 pickup read "(after the plan)").
+  const nightOf = (date: string, clock: string | null | undefined) => (isClock(clock) && isAfterMidnight(clock) ? dayOn(days, shift(date, -1)) : undefined)
+  const outside = (date: string, clock?: string | null) => nightOf(date, clock)?.date ? `${rmpShortDate(date)} (on ${rmpShortDate(nightOf(date, clock)!.date!)}'s sheet)` : `${rmpShortDate(date)} (${dated.length && date > dated[dated.length - 1] ? 'after the plan' : dated.length && date < dated[0] ? 'before the plan' : 'no day of the plan'})`
   // The name for an end: its civil date's plan day, or the date itself when the plan has none; the filed day otherwise.
-  const nameOf = (date: string | null | undefined, filed: D | null | undefined): { key: string; name: string; dated?: boolean } => {
+  const nameOf = (date: string | null | undefined, filed: D | null | undefined, clock?: string | null): { key: string; name: string; dated?: boolean } => {
     if (isDate(date) && (!filed || (filed.date && date !== filed.date))) {
       const d = dayOn(days, date) as D | undefined
-      return d ? { key: `d${d.id}`, name: dayName(d) } : { key: date, name: outside(date), dated: true }
+      return d ? { key: `d${d.id}`, name: dayName(d) } : { key: date, name: outside(date, clock), dated: true }
     }
     return filed ? { key: `d${filed.id}`, name: dayName(filed) } : { key: '', name: '' }
   }
   const realEnd = !!endDate || (!!span.end && span.end.id !== span.start?.id)
-  const a = nameOf(startDate, span.start)
-  const b = realEnd ? nameOf(endDate, span.end ?? span.start) : a
+  const a = nameOf(startDate, span.start, clocks?.start)
+  const b = realEnd ? nameOf(endDate, span.end ?? span.start, clocks?.end) : a
   if (!b.name) return { label: a.name, range: false, datesOnly: !!a.dated }
   const range = b.key !== a.key
   // datesOnly: every name is a date already ("Tue, Nov 10 (after the plan)"): the card's date line would say it again
