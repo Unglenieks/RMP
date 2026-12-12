@@ -1406,6 +1406,33 @@ def leg_order_problems(r: dict) -> list[str]:
     return out
 
 
+def rental_order_problem(r: dict) -> str | None:
+    """P9 R2 (Sol 3, Opus 1): a Rental car returned before its pickup, by instants: each clock in its endpoint's zone when
+    both are known (the app's rmpRentalOrderProblem); otherwise by the wall clocks, flagged only past the widest gap the
+    zones could explain (3 h), so a 10:59 PT pickup and an 11:45 MT return need the zones to be caught."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    if str(r.get('type') or '').lower() != 'car':
+        return None
+    st, en = str(r.get('reservation_time') or ''), str(r.get('reservation_end_time') or '')
+    pat = r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}'
+    if not (re.match(pat, st) and re.match(pat, en)):
+        return None
+    eps = r.get('endpoints') or []
+    zf = next((e.get('timezone') for e in eps if e.get('role') == 'from' and e.get('timezone')), None)
+    zt = next((e.get('timezone') for e in eps if e.get('role') == 'to' and e.get('timezone')), None)
+    a, b = _dt.datetime.fromisoformat(st[:16]), _dt.datetime.fromisoformat(en[:16])
+    try:
+        if zf or zt:
+            a, b = a.replace(tzinfo=ZoneInfo(zf or zt)), b.replace(tzinfo=ZoneInfo(zt or zf))
+            bad = b < a
+        else:
+            bad = (b - a) < _dt.timedelta(hours=-3)
+    except Exception:
+        return None
+    return f"returned before its pickup ({st[:16]} → {en[:16]}): fix the return day (a return after midnight is on the next day)" if bad else None
+
+
 def leg_filing_problems(r: dict, id_of: dict) -> list[str]:
     """P9 R1 (Sol 3, Neon 2): a multi-leg Flight's legs filed off the 04:00 rule the server files the booking's ends by: each
     leg end with a civil date and clock (dep_date/dep_time, arr_date/arr_time) belongs on its rally day (rally_day_of),
@@ -2803,6 +2830,9 @@ def cmd_check(api: Api, args) -> None:
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
         for msg in leg_filing_problems(r, {d.get('date'): d['id'] for d in b.get('days', [])}):
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
+        _ro = rental_order_problem(r)
+        if _ro:
+            print(f"  ⚠ rental: '{(r.get('title') or '')[:50]}' {_ro}")
         # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
         # airport named for it, or the booking's linked place (P6 R2, Sol 2: "MSP 13:10 (CT), arrival ABE 15:30" has none
         # for its arrival, whatever the separator). A typed Flight/Rental's own endpoint zones come first (P7).

@@ -562,6 +562,12 @@ check('leg filing: Tue 03:15 on Monday, Tue 09:00 on no day', rmp.leg_filing_pro
       (rmp.leg_filing_problems(_lf(9, '03:15'), _lfids), rmp.leg_filing_problems(_lf(None, '09:00'), _lfids)))
 check('leg filing: Tue 09:00 left on Monday is flagged', len(rmp.leg_filing_problems(_lf(9, '09:00'), _lfids)) == 1 and 'no day' in rmp.leg_filing_problems(_lf(9, '09:00'), _lfids)[0],
       rmp.leg_filing_problems(_lf(9, '09:00'), _lfids))
+# P9 R2 (Sol 3, Opus 1): a Rental returned before its pickup, by instants in each end's zone.
+_car = lambda st, en, zf=None, zt=None: {'type': 'car', 'reservation_time': st, 'reservation_end_time': en, 'endpoints': [{'role': 'from', 'timezone': zf}, {'role': 'to', 'timezone': zt}]}
+check('rental order: 10:59 PT → 11:45 MT the same day is flagged with zones', rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T11:45', 'America/Los_Angeles', 'America/Boise')) is not None)
+check('rental order: 10:59 PT → 12:30 MT passes', rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T12:30', 'America/Los_Angeles', 'America/Boise')) is None)
+check('rental order: Mon 21:00 → Mon 03:30 is flagged without zones', rmp.rental_order_problem(_car('2026-11-09T21:00', '2026-11-09T03:30')) is not None)
+check('rental order: Mon 21:00 → Tue 03:30 passes; a partial record is not judged', rmp.rental_order_problem(_car('2026-11-09T21:00', '2026-11-10T03:30')) is None and rmp.rental_order_problem(_car('2026-11-09T21:00', '03:30')) is None)
 class _Put:
     def __init__(self): self.puts = []
     def call(self, m, p, b=None, **_): self.puts.append(b)
