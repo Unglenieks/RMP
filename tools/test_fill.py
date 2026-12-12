@@ -580,6 +580,12 @@ check('rental zones read from the export', rmp.booking_end_zones(_Ics(), 1) == {
 # P9 R3 (Opus 5): a leftover workaround track venue at a stage pin that has its own line is named.
 _tb = {'places': [{'id': 5, 'name': 'Bataram', 'lat': 47.1, 'lng': -70.2, 'route_geometry': '[[47.1,-70.2]]'}, {'id': 68, 'name': 'Bataram track · SS5/12 (organiser KMZ)', 'lat': 47.1, 'lng': -70.2, 'route_geometry': '[[47.1,-70.2]]'}],
        'days': [{'assignments': [{'place_id': 5}]}]}
+# P9 R4 (Opus 6): check --fix writes the leg filing ids its warning computes; (Opus 7) the rental line names the zones.
+_fx = rmp.fixed_leg_ids(_lf(9, '09:00'), _lfids)
+check('fixed_leg_ids: a Tue 09:00 leg end left on Monday is set to no day', _fx is not None and _fx['legs'][1]['arr_day_id'] is None and _fx['legs'][1]['dep_day_id'] == 9, _fx)
+check('fixed_leg_ids: nothing to fix', rmp.fixed_leg_ids(_lf(None, '09:00'), _lfids) is None)
+check('rental line names its zones', '(= 10:45 PST)' in (rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T11:45', 'America/Los_Angeles', 'America/Boise')) or ''),
+      rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T11:45', 'America/Los_Angeles', 'America/Boise')))
 check('duplicate workaround track venue named', len(rmp.duplicate_track_venues(_tb)) == 1 and '#68' in rmp.duplicate_track_venues(_tb)[0], rmp.duplicate_track_venues(_tb))
 check('no duplicate when the venue is the only line', rmp.duplicate_track_venues({**_tb, 'places': [dict(_tb['places'][0], route_geometry=None), _tb['places'][1]]}) == [])
 class _Put:

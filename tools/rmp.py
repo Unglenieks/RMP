@@ -1442,6 +1442,34 @@ def duplicate_track_venues(b: dict) -> list[str]:
     return out
 
 
+def fixed_leg_ids(r: dict, id_of: dict) -> dict | None:
+    """P9 R4 (Opus 6): the booking's metadata with each leg end's filing id set by the 04:00 rule from its civil date and
+    clock (what leg_filing_problems checks), or None when nothing changes. `check --fix` writes it: an agent's or API's
+    flight saved with dates and no ids could not be repaired by an unchanged Update, which keeps the stored schedule."""
+    meta = r.get('metadata') or {}
+    try:
+        for _ in range(2):
+            if isinstance(meta, str):
+                meta = json.loads(meta or '{}')
+    except ValueError:
+        return None
+    legs = meta.get('legs') if isinstance(meta, dict) else None
+    if str(r.get('type') or '').lower() != 'flight' or not isinstance(legs, list) or len(legs) < 2:
+        return None
+    changed, out = False, []
+    for leg in legs:
+        leg = dict(leg)
+        for side in ('dep', 'arr'):
+            date, time = str(leg.get(f'{side}_date') or ''), str(leg.get(f'{side}_time') or '')
+            if re.fullmatch(r'\d{4}-\d{2}-\d{2}', date) and re.match(r'\d{2}:\d{2}', time):
+                want = rally_day_of(f"{date}T{time[:5]}", id_of)
+                if leg.get(f'{side}_day_id') != want:
+                    leg[f'{side}_day_id'] = want
+                    changed = True
+        out.append(leg)
+    return {**meta, 'legs': out} if changed else None
+
+
 def rental_order_problem(r: dict, zones: dict | None = None) -> str | None:
     """P9 R2 (Sol 3, Opus 1): a Rental car returned before its pickup, by instants: each clock in its endpoint's zone when
     both are known (the app's rmpRentalOrderProblem); otherwise by the wall clocks, flagged only past the widest gap the
@@ -1469,7 +1497,14 @@ def rental_order_problem(r: dict, zones: dict | None = None) -> str | None:
             bad = (b - a) < _dt.timedelta(hours=-3)
     except Exception:
         return None
-    return f"returned before its pickup ({st[:16]} → {en[:16]}): fix the return day (a return after midnight is on the next day)" if bad else None
+    if not bad:
+        return None
+    # With the zones, each clock in its own and the return in the pickup's (P9 R4, Opus 7): "10:59 PST → 11:45 MST (= 10:45 PST)".
+    if a.tzinfo is not None:
+        when = f"{st[:10]} {a.strftime('%H:%M %Z')} → {en[:10]} {b.strftime('%H:%M %Z')} (= {b.astimezone(a.tzinfo).strftime('%H:%M %Z')})"
+    else:
+        when = f"{st[:16]} → {en[:16]}"
+    return f"returned before its pickup ({when}): fix the return day (a return after midnight is on the next day)"
 
 
 def leg_filing_problems(r: dict, id_of: dict) -> list[str]:
@@ -1495,7 +1530,7 @@ def leg_filing_problems(r: dict, id_of: dict) -> list[str]:
                 continue
             want, have = rally_day_of(f"{date}T{time[:5]}", id_of), leg.get(f'{side}_day_id')
             if have != want:
-                out.append(f"leg {i + 1} {word} {date} {time[:5]} is filed on day {have}, the 04:00 rule says {want if want is not None else 'no day'}: open and Update it")
+                out.append(f"leg {i + 1} {word} {date} {time[:5]} is filed on day {have}, the 04:00 rule says {want if want is not None else 'no day'}: rmp check TRIP --fix writes it")
     return out
 
 
@@ -2868,7 +2903,13 @@ def cmd_check(api: Api, args) -> None:
                 print(f"  ⚠ people: '{(r.get('title') or '')[:50]}' has no travelers: the plan can't tell who {who_does} (its drives and the map treat it as nobody's)")
         for msg in leg_order_problems(r):
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
-        for msg in leg_filing_problems(r, {d.get('date'): d['id'] for d in b.get('days', [])}):
+        _ids = {d.get('date'): d['id'] for d in b.get('days', [])}
+        _fixed = fixed_leg_ids(r, _ids) if getattr(args, 'fix', False) else None
+        if _fixed is not None:
+            api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}", {'metadata': _fixed})
+            print(f"  fixed the leg filing days of '{(r.get('title') or '')[:50]}' (04:00 rule)")
+            r = {**r, 'metadata': _fixed}
+        for msg in leg_filing_problems(r, _ids):
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
         _ro = rental_order_problem(r, _rental_zones)
         if _ro:
