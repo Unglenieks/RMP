@@ -42,7 +42,9 @@ export function rmpRangeTags(r: CellRow, date: string): [string, string] | null 
  *  ("0320 +1–0350 +1"; P6 R3, Fable F5). */
 // A range whose end falls after midnight carries +1 on its end clock when its start doesn't already say so (P6 R3, Fable F5):
 // "2330–0115 +1"; a wake row "0245 +1–0315" says it once.
-const endPlusOne = (r: CellRow): string => ((r.endNextDay ?? isNextDay(r.end)) && !(r.nextDay ?? isNextDay(r.time)) ? ' +1' : '')
+// P9 R2 (Opus 5): both clocks of a range inside the rally night carry it ("0100 +1–0345 +1"), as the share page, the
+// popover and the planner write them; it was said once and read as a return on the night's own date.
+const endPlusOne = (r: CellRow): string => ((r.endNextDay ?? isNextDay(r.end)) ? ' +1' : '')
 
 export function rmpTimeCell(r: CellRow, date: string, fallBack: boolean, eventZone: string | null): CellPart[] {
   if (!r.time) return []

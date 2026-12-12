@@ -22,6 +22,19 @@ export function rmpBookingNextDay(raw: string | null | undefined, clock: string 
   return isAfterMidnight(clock)
 }
 
+/** RMP (P9 R2, Sol 2): whether a one-day row's end clock belongs on this plan day's sheet. A dated end whose rally day (its
+ *  date, or the date before for 00:00-03:59) is after the day is on no day's sheet (Tue 04:00 after a Monday 19:30
+ *  departure; a rental returned Tue 08:00): the day views show the start only and the end lives in Bookings. A 03:59 end
+ *  stays on the night with "+1"; an end with no date, or a day with no date, keeps TREK's row. */
+export function rmpEndOnDay(raw: string | null | undefined, dayId: number | null | undefined): boolean {
+  const own = dateOf(raw), day = rmpDayDate(dayId)
+  if (!own || !day) return true
+  const clock = /T(\d{2}:\d{2})/.exec(String(raw ?? ''))?.[1] ?? null
+  if (!clock) return own <= day
+  const rally = isAfterMidnight(clock) ? new Date(Date.parse(`${own}T12:00:00Z`) - 86400000).toISOString().slice(0, 10) : own
+  return rally <= day
+}
+
 /** The minutes a booking orders by on its plan day. */
 export function rmpBookingKey(raw: string | null | undefined, minutes: number | null, dayId: number | null | undefined): number | null {
   if (minutes == null) return null

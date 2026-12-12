@@ -154,6 +154,7 @@ const travelerIds = (r: Any): number[] => (r.travelers || []).map((p: Any) => p.
  *  `dayRows` only what the booking writes. */
 export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[]) => string, dayRows: readonly RmpZoneRow[] = [], placeById: Map<number, Any> = new Map(), allDays?: Any[]): Row[] {
   const next = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+  const prev = (d: string) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - 1); return x.toISOString().slice(0, 10) }
   // Minutes on the plan day by the clock's own date: the next date is after midnight (+1); the plan day's own date
   // before 04:00 is early that morning.
   const keyOf = (iso: string) => {
@@ -171,6 +172,10 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     const endDay = r.end_day_id ?? r.day_id
     const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || Number(endDay) === Number(r.day_id ?? endDay)
     const startHere = /T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)
+    // A one-day row's end whose rally day (04:00 rule) is after this day is on no day's sheet: the row prints its start
+    // only, the Bookings appendix the whole itinerary (P9 R2, Sol 2: "1930 PT–0400 +1 ET", "0800 +1 MT" on Monday).
+    const rallyOf = (iso: string) => ((minutesOf(iso.slice(11, 16)) ?? 0) < RMP_DAY_CUTOFF_MINUTES ? prev(iso.slice(0, 10)) : iso.slice(0, 10))
+    const endShown = /T\d\d:\d\d/.test(en) && (!day.date || rallyOf(en) <= String(day.date))
     const endHere = (!oneDay || !/T\d\d:\d\d/.test(st)) && /T\d\d:\d\d/.test(en) && filedOn(endDay, en)
     // The booking's own linked place's zone: the plan's venue by place_id (the reservations payload carries no coordinates;
     // P6 R2, Fable F1), else coordinates when an API gives them.
@@ -193,9 +198,9 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     const out: Row[] = []
     if (startHere) {
       const k = keyOf(st)
-      out.push({ ...base, where: whereAt(oneDay ? 'both' : 'from'), time: st.slice(11, 16), end: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(11, 16) : null, what: titled + (oneDay ? '' : ' · starts'),
+      out.push({ ...base, where: whereAt(oneDay ? 'both' : 'from'), time: st.slice(11, 16), end: oneDay && endShown ? en.slice(11, 16) : null, what: titled + (oneDay ? '' : ' · starts'),
         order: 2e6 + Number(r.id || 0), zone: zz.start, endZone: oneDay ? zz.end : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && zz.endUnknown,
-        endNextDay: oneDay && /T\d\d:\d\d/.test(en) ? en.slice(0, 10) > String(day.date) : undefined })
+        endNextDay: oneDay && endShown ? en.slice(0, 10) > String(day.date) : undefined })
     }
     if (endHere) {
       const k = keyOf(en)
