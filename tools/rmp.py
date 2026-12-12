@@ -419,6 +419,26 @@ def stop_zones(api, tid) -> dict[int, str]:
     return out
 
 
+def booking_end_zones(api, tid) -> dict[tuple[int, str], str]:
+    """Each rental hand-over's zone as the server resolved it for the calendar (DTSTART;TZID=… on UID
+    trek-pickup-<id> / trek-dropoff-<id>), keyed (id, 'pickup'|'dropoff'): the editors save a rental's ends with coordinates
+    only (timezone null), and the export knows their zones (P9 R3, Sol 3 / Opus 3). Empty when the export can't be read."""
+    try:
+        ics = api.call('GET', f'/trips/{tid}/export.ics', raw=True)
+    except SystemExit:
+        return {}
+    if not isinstance(ics, str):
+        return {}
+    ics = ics.replace('\r\n ', '').replace('\n ', '')
+    out = {}
+    for ev in ics.split('BEGIN:VEVENT')[1:]:
+        u = re.search(r'^UID:trek-(pickup|dropoff)-(\d+)@', ev, re.M)
+        z = re.search(r'^DTSTART;TZID=([^:\r\n]+):', ev, re.M)
+        if u and z:
+            out[(int(u.group(2)), u.group(1))] = z.group(1)
+    return out
+
+
 _ABBR = {'EST': -5, 'EDT': -4, 'CST': -6, 'CDT': -5, 'MST': -7, 'MDT': -6, 'PST': -8, 'PDT': -7, 'AKST': -9, 'AKDT': -8}
 
 
@@ -1406,7 +1426,23 @@ def leg_order_problems(r: dict) -> list[str]:
     return out
 
 
-def rental_order_problem(r: dict) -> str | None:
+def duplicate_track_venues(b: dict) -> list[str]:
+    """P9 R3 (Opus 5): a leftover workaround venue (an imported "… track" place no day uses) that still carries a line at the
+    pin of a stage that now has its own: the map draws both. Name it so the chief can delete it."""
+    pl = [p for p in b.get('places', []) if p.get('lat') is not None and p.get('lng') is not None]
+    used = {a.get('place_id') for d in b.get('days', []) for a in d.get('assignments', [])}
+    at = lambda p, q: abs(float(p['lat']) - float(q['lat'])) < 1e-7 and abs(float(p['lng']) - float(q['lng'])) < 1e-7
+    out = []
+    for p in pl:
+        if not (p.get('route_geometry') and p['id'] in used):
+            continue
+        for q in pl:
+            if q['id'] != p['id'] and q['id'] not in used and q.get('route_geometry') and at(p, q):
+                out.append(f"'{q['name']}' (#{q['id']}) is used by no day and duplicates the line of '{p['name']}' (#{p['id']}), which has its own: delete #{q['id']} (the map draws both)")
+    return out
+
+
+def rental_order_problem(r: dict, zones: dict | None = None) -> str | None:
     """P9 R2 (Sol 3, Opus 1): a Rental car returned before its pickup, by instants: each clock in its endpoint's zone when
     both are known (the app's rmpRentalOrderProblem); otherwise by the wall clocks, flagged only past the widest gap the
     zones could explain (3 h), so a 10:59 PT pickup and an 11:45 MT return need the zones to be caught."""
@@ -1421,6 +1457,9 @@ def rental_order_problem(r: dict) -> str | None:
     eps = r.get('endpoints') or []
     zf = next((e.get('timezone') for e in eps if e.get('role') == 'from' and e.get('timezone')), None)
     zt = next((e.get('timezone') for e in eps if e.get('role') == 'to' and e.get('timezone')), None)
+    # Coordinate-only ends (as the editors save them): the zones the calendar export resolved (booking_end_zones).
+    zf = zf or (zones or {}).get((r.get('id'), 'pickup'))
+    zt = zt or (zones or {}).get((r.get('id'), 'dropoff'))
     a, b = _dt.datetime.fromisoformat(st[:16]), _dt.datetime.fromisoformat(en[:16])
     try:
         if zf or zt:
@@ -2811,6 +2850,7 @@ def cmd_check(api: Api, args) -> None:
     # airport code; "MQT (ET) → Mystery" names none for its arrival, and "UIN" is not an airport the app knows (P5 R4–R5, Neon 3).
     # A plan that names people somewhere (row participants or booking travelers) tells "nobody" from "everyone".
     _named = any(a.get('participants') for d in b.get('days', []) for a in d.get('assignments', [])) or any(x.get('travelers') for x in b.get('reservations', []))
+    _rental_zones = booking_end_zones(api, t['id']) if any(str(x.get('type') or '').lower() == 'car' for x in b.get('reservations', [])) else {}
     for r in b.get('reservations', []):
         if r.get('accommodation_id') is not None:
             continue
@@ -2830,7 +2870,7 @@ def cmd_check(api: Api, args) -> None:
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
         for msg in leg_filing_problems(r, {d.get('date'): d['id'] for d in b.get('days', [])}):
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
-        _ro = rental_order_problem(r)
+        _ro = rental_order_problem(r, _rental_zones)
         if _ro:
             print(f"  ⚠ rental: '{(r.get('title') or '')[:50]}' {_ro}")
         # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
@@ -2875,6 +2915,8 @@ def cmd_check(api: Api, args) -> None:
         else:
             print(f"  ⚠ track: '{p['name']}' has no line of its own; {names} at the same pin have one, and none is clearly this stage's"
                   f" (drives run via the pin, marked est.): pick the one that is this stage's line and run rmp track TRIP '{p['name']}' --from-venue ID --remove-source")
+    for msg in duplicate_track_venues(b):
+        print(f"  ⚠ track: {msg}")
     # A stage line saved finish → start: its drives run via the pin until it is reversed (P6 R1, Opus N2).
     for p in _pl:
         try:

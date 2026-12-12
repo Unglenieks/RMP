@@ -568,6 +568,20 @@ check('rental order: 10:59 PT → 11:45 MT the same day is flagged with zones', 
 check('rental order: 10:59 PT → 12:30 MT passes', rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T12:30', 'America/Los_Angeles', 'America/Boise')) is None)
 check('rental order: Mon 21:00 → Mon 03:30 is flagged without zones', rmp.rental_order_problem(_car('2026-11-09T21:00', '2026-11-09T03:30')) is not None)
 check('rental order: Mon 21:00 → Tue 03:30 passes; a partial record is not judged', rmp.rental_order_problem(_car('2026-11-09T21:00', '2026-11-10T03:30')) is None and rmp.rental_order_problem(_car('2026-11-09T21:00', '03:30')) is None)
+# P9 R3 (Sol 3, Opus 3): coordinate-only ends (timezone null, as the editors save them) take the export's zones.
+_car0 = dict(_car('2026-11-09T10:59', '2026-11-09T11:45'), id=77)
+check('rental order: zone-less ends are judged by the export zones', rmp.rental_order_problem(_car0) is None
+      and rmp.rental_order_problem(_car0, {(77, 'pickup'): 'America/Los_Angeles', (77, 'dropoff'): 'America/Boise'}) is not None)
+class _Ics:
+    def call(self, m, p, b=None, raw=False, **_):
+        return ('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:trek-pickup-77@trek\r\nDTSTART;TZID=America/Los_Angeles:20261109T105900\r\nEND:VEVENT\r\n'
+                'BEGIN:VEVENT\r\nUID:trek-dropoff-77@trek\r\nDTSTART;TZID=America/Boise:20261109T114500\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n')
+check('rental zones read from the export', rmp.booking_end_zones(_Ics(), 1) == {(77, 'pickup'): 'America/Los_Angeles', (77, 'dropoff'): 'America/Boise'}, rmp.booking_end_zones(_Ics(), 1))
+# P9 R3 (Opus 5): a leftover workaround track venue at a stage pin that has its own line is named.
+_tb = {'places': [{'id': 5, 'name': 'Bataram', 'lat': 47.1, 'lng': -70.2, 'route_geometry': '[[47.1,-70.2]]'}, {'id': 68, 'name': 'Bataram track · SS5/12 (organiser KMZ)', 'lat': 47.1, 'lng': -70.2, 'route_geometry': '[[47.1,-70.2]]'}],
+       'days': [{'assignments': [{'place_id': 5}]}]}
+check('duplicate workaround track venue named', len(rmp.duplicate_track_venues(_tb)) == 1 and '#68' in rmp.duplicate_track_venues(_tb)[0], rmp.duplicate_track_venues(_tb))
+check('no duplicate when the venue is the only line', rmp.duplicate_track_venues({**_tb, 'places': [dict(_tb['places'][0], route_geometry=None), _tb['places'][1]]}) == [])
 class _Put:
     def __init__(self): self.puts = []
     def call(self, m, p, b=None, **_): self.puts.append(b)
@@ -1453,7 +1467,7 @@ _b11['places'][0]['route_geometry'] = _b11['places'][1]['route_geometry']
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rmp.cmd_check(_CheckFake(_b11), SimpleNamespace(trip='1', fix=False, plan=None))
-check('no track warning once the stage has its own line', '⚠ track:' not in out.getvalue(), out.getvalue())
+check('once the stage has its own line: no "no line" warning, and the leftover #2 is named as a duplicate (P9 R3, Opus 5)', 'has no line of its own' not in out.getvalue() and "'SS7 track (organiser KMZ)' (#2) is used by no day and duplicates" in out.getvalue(), out.getvalue())
 
 # P6 R1 (Astra 1, Sol 2): "to" separates a flight's ends like the arrow; an unknown arrival is flagged either way.
 _b12 = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT to MSP (CT)', 'location': '', 'travelers': []},
