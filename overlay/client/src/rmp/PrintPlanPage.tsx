@@ -3,14 +3,14 @@
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
 // routing for ETAs, which the app's own route lines already use. No server changes.
 import { useEffect, useMemo, useState } from 'react'
-import { rmpBookingZonesAt, rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
+import { rmpDayHasBothTags, rmpIsFallBackNight } from '@trek/shared' // RMP
 import { rmpTimeCell } from './printClock'
 import { useParams, useSearchParams } from 'react-router'
 import { apiClient, tripsApi } from '../api/client'
 import { useAuthStore } from '../store/authStore'
 import { useTranslation } from '../i18n'
 import {
-  type Any, VENUE_TYPES, RESOURCE_TYPES, carNumber, cToF, dayHeadZone, dayRows, fmtDate, fmtDuration,
+  type Any, VENUE_TYPES, RESOURCE_TYPES, appendixBooking, carNumber, cToF, dayHeadZone, dayRows, fmtDate, fmtDuration,
   keyValues, nameResolver, num, placeHours, placeNotes, placeType, placeZone, zoneChange, zoneShort,
 } from './printModel'
 import { rmpTrackKm } from './stageTrack'
@@ -21,6 +21,8 @@ import { useMemoState } from './memoState'
 import { RMP_TRAVEL_RADIUS_KM, eventCentre, isTravelDay, km, pt } from './overviewDays'
 import { rmpGatedFetch } from './routeGate'
 import './print.css'
+import { rmpRouterBase } from './routerClient' // RMP (P7 R1)
+import { rmpTransportWhere } from './transportText' // RMP (P7 R1)
 
 const OSRM = 'https://routing.openstreetmap.de/routed-car/route/v1/driving'
 
@@ -37,7 +39,7 @@ async function drive(a: Any, b: Any): Promise<Eta> {
   if (a?.lat == null || b?.lat == null) return null
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      const r = await rmpGatedFetch(`${OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`)
+      const r = await rmpGatedFetch(`${rmpRouterBase('driving') ?? OSRM}/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`) // RMP: the server's own router when it has one (P7 R1, Neon 8)
       const j = await r.json()
       if (j?.code === 'NoRoute') return 'none'
       const route = j?.routes?.[0]
@@ -223,7 +225,7 @@ export default function PrintPlanPage() {
   const who = nameResolver(members, assignedIds)
   // Each booking's resolved start/end zones, from the daily sheets' rows.
   const bookingZoneById = new Map<number, { start?: string; end?: string; endUnknown?: boolean }>()
-  for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations)) {
+  for (const d of model.days) for (const r of dayRows(d, model.placeById, who, reservations, model.days)) {
     if (!r.booking || r.resId == null) continue
     const e = bookingZoneById.get(r.resId) ?? {}
     if (r.resEnd) { if (r.zone) e.end = r.zone } else { if (r.zone) e.start = r.zone; if (r.endZone) e.end = r.endZone }
@@ -379,7 +381,7 @@ export default function PrintPlanPage() {
 
       {/* One schedule page per day */}
       {model.days.map(d => {
-        const rows = dayRows(d, model.placeById, who, reservations).filter(keepRow) // RMP: with the day's flights and other timed bookings
+        const rows = dayRows(d, model.placeById, who, reservations, model.days).filter(keepRow) // RMP: with the day's flights and other timed bookings
         // On the fall-back night written out, a tagged row shows its own CDT or CST in the time cell (Panel FT3 R7, Sol).
         // Each row's own zone decides, not only the event's (a plan with no HQ typed has none; Panel FT3 R9, Astra).
         const bothTags = rmpDayHasBothTags(rows.map(r => r.zoneText ?? r.what)) || rmpIsFallBackNight(model.zone, d.date) || rows.some(r => rmpIsFallBackNight(r.zone, d.date))
@@ -422,25 +424,16 @@ export default function PrintPlanPage() {
               : `${fmtWhen(r.reservation_time)}`
             const outDate0 = acc ? `${fmtDate(dayDate(r.accommodation_end_day_id), { weekday: 'short', month: 'short', day: 'numeric' })} ${r.accommodation_check_out || ''}`
               : fmtWhen(r.reservation_end_time)
-            // Each end in its written zone, as the calendar exports it (field test 5 B2; Panel FT3 R10, Sol).
-            // The zone the daily sheets resolved for each end (written, else its travelers' zone that day), so the
-            // appendix and the day page agree (P5 R3, Astra).
-            // A booking on no day sheet (filed outside the plan's days) gets only what it writes, each end in its place: an
-            // unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
-            // A booking on no day sheet (filed outside the plan's days, or a parking space: P6 R1, Opus N4) reads what it writes,
-            // else its own place's zone, each end in place: an unknown departure prints no zone, never the arrival's (P5 R5, Neon 2).
-            const res = bookingZoneById.get(Number(r.id)) ?? (acc ? {} : (() => { const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], placeZone: placeZone(r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : model.placeById.get(Number(r.place_id))) }, []); return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown } })())
-            const bz: (string | undefined)[] = acc ? [] : [res.start, res.end]
-            // A zone only beside a clock: a date-only pickup or return takes none (P5 R4, Astra).
-            const clocked = (when: unknown) => /T\d{2}:\d{2}/.test(String(when ?? ''))
-            const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, String(when).slice(0, 10))}` : '')
-            const outDate = `${outDate0}${res.endUnknown ? (clocked(r.reservation_end_time) ? ' ?' : '') : zAt(bz[1], r.reservation_end_time)}`
+            // Each end's zone as the day sheets read it, else by the same rule for a booking on no sheet; the title, tags and
+            // codes from the print model (appendixBooking; P7 R2, Sol 4 / Opus 3 / Neon 3).
+            const ap = acc ? null : appendixBooking(r, bookingZoneById.get(Number(r.id)), model.placeById, trip?.start_date ?? null, model.days)
+            const outDate = `${outDate0}${ap?.toTag ?? ''}`
             return (
               <tr key={r.id}>
-                <td><b>{r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
-                <td>{inDate}{zAt(bz[0], r.reservation_time)}</td><td>{outDate}</td>
-                <td>{r.accommodation_name || r.location || r.place_name}</td>
-                <td>{r.confirmation_number}</td>
+                <td><b>{ap?.title || r.title || r.accommodation_name}</b><div className="rmp-sub">{typeLabel(r.type)}{r.status ? ` · ${r.status}` : ''}</div>{ap?.legs.map((l, i) => <div key={i} className="rmp-sub" data-rmp-leg>{`Leg ${i + 1}: ${l}`}</div>) /* RMP (P8 R1, Sol 5 / Opus 3) */}{r.notes && <div className="rmp-sub">{r.notes}</div>}</td>
+                <td>{inDate}{ap?.fromTag ?? ''}</td><td>{outDate}</td>
+                <td>{r.accommodation_name || r.location || r.place_name || rmpTransportWhere(r)}</td>
+                <td>{ap ? ap.conf : r.confirmation_number}</td>
                 <td>{who(r.travelers)}</td>
               </tr>
             )

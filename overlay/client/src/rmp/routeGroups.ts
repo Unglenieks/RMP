@@ -2,7 +2,7 @@
 // rows by the same rule, so a chip always describes the leg the map draws (Panel FT3 R10, Sol).
 // The rule itself lives in shared rally.ts, so the share page's server-side paths use it too (P5 R2, Sol).
 export { rmpRouteGroups } from '@trek/shared'
-import { rmpRouteGroups } from '@trek/shared'
+import { RMP_NOBODY, rmpRouteGroups, rmpRouteWho } from '@trek/shared'
 
 // The flight rule lives in shared rally.ts (the feed uses it too); test_fill.py checks it against fill's transport_match.
 export { rmpIsFlightLike } from '@trek/shared'
@@ -10,6 +10,13 @@ export { rmpIsFlightLike } from '@trek/shared'
 /** The people a booking takes (its travelers), as ids. */
 export const rmpTravelerIds = (r: { travelers?: { user_id?: number; id?: number }[] } | null | undefined): number[] =>
   (r?.travelers || []).map(t => Number(t.user_id ?? t.id)).filter(Number.isFinite)
+
+/** A booking's people for its drives and zone anchors: a typed Flight or Rental car with no travelers is nobody's
+ *  (shared rmpRouteWho; P8 R1, Opus 7). */
+/** A typed Flight or Rental car nobody is on: it joins no drive (P8 R2, Opus 1). */
+export const rmpIsNobodys = (r: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined): boolean => rmpRouteWhoOf(r)[0] === RMP_NOBODY
+
+export const rmpRouteWhoOf = (r: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined): number[] => rmpRouteWho(r?.type, rmpTravelerIds(r))
 
 /** Two consecutive venues no one drives between on one plan day (over 1,300 km apart in a straight line): the route
  *  breaks there instead of drawing a cross-country road, whatever the bookings say (P5 R1, Neon). */
@@ -182,6 +189,32 @@ export function rmpGroupLegPairs(rows: readonly { kind: string; who: number[]; l
     for (let k = 1; k < stops.length; k++) if (!out.some(p => p[0] === stops[k - 1].i && p[1] === stops[k].i)) out.push([stops[k - 1].i, stops[k].i])
   }
   return out
+}
+
+/** RMP (P6 R3, Opus N10): one leg per edge out of a row, however many groups share it, the row's legs in the day's order of
+ *  their destinations (two legs to the same destination at the same pin are one). */
+export function rmpAddLeg<L extends { seg: { to?: [number, number] }; toId?: number }>(legs: Record<number, L[]>, fromId: number, leg: L, order?: Map<number, number>): void {
+  const list = (legs[fromId] ??= [])
+  // The same destination: by row id when both legs name one, else by where the segment ends (a placeholder may lack the id).
+  const same = (x: L) => (x.toId != null && leg.toId != null) ? x.toId === leg.toId : (x.seg.to?.[0] === leg.seg.to?.[0] && x.seg.to?.[1] === leg.seg.to?.[1])
+  if (list.some(same)) return
+  list.push(leg)
+  if (order) list.sort((x, y) => (x.toId != null ? order.get(x.toId) ?? 1e9 : 1e9) - (y.toId != null ? order.get(y.toId) ?? 1e9 : 1e9))
+}
+
+/** RMP (P6 R3, Opus N11): whether the router can be reached at all right now: one tiny request, remembered for a minute,
+ *  so a day of failed legs says "router unreachable" instead of "no road" on the desktop too. */
+let routerProbe: { at: number; down: boolean } | null = null
+export async function rmpRouterUnreachable(): Promise<boolean> {
+  if (routerProbe && Date.now() - routerProbe.at < 60_000) return routerProbe.down
+  let down = false
+  try {
+    const { rmpRouterProbeUrl } = await import('./routerClient')
+    const r = await fetch(rmpRouterProbeUrl(), { method: 'GET', signal: AbortSignal.timeout(4000) })
+    down = r.status >= 500 || r.status === 429
+  } catch { down = true }
+  routerProbe = { at: Date.now(), down }
+  return down
 }
 
 /** A leg's chip named for where it goes, where a row has legs into two groups ("→ TC3 SS3 · 46 min"; P6 R2, Opus M1). */

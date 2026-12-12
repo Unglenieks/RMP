@@ -4,7 +4,7 @@
 //   node --experimental-strip-types tools/test_zones.mts
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingEndUnknown, rmpBookingZonesKnown, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpOneInstantZone, rmpClockConflict, rmpBoundZones, rmpFlightBreaks, rmpIsFlightLike, rmpBookingZonesOnDays, rmpPlanDayOf, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
+import { rmpRowMixedZones, zonesFromText, rmpClockTags, rmpWrittenOffsetFor, rmpWrittenOffsetToUse, rmpDayHasBothTags, rmpExplicitOffset, rmpExplicitOffsets, rmpInstantKey, rmpIsFallBackNight, rmpRowEndUtc, rmpRowStartUtc, rmpRowZones, rmpBookingEndWritten, rmpBookingEndUnknown, rmpBookingZonesKnown, rmpBookingZonesAt, rmpDayAnchors, rmpOnDay, rmpOneInstantZone, rmpClockConflict, rmpBoundZones, rmpFlightBreaks, rmpIsFlightLike, rmpBookingZonesOnDays, rmpPlanDayOf, rmpSameZone, rmpLinkedPlaceIsOrigin, rmpBookingZones, type RmpZoneRow } from '../overlay/shared/src/rmp/rally.ts'
 
 const CT = 'America/Chicago', ET = 'America/New_York'
 const place = (minutes: number, text: string, zone: string): RmpZoneRow => ({ minutes, text, placeZone: zone, hasPlace: true })
@@ -139,7 +139,7 @@ assert.match(feed, /^\+.*rmpWrittenOffsetFor\(text, /m, 'the calendar feed expor
 assert.match(feed, /^\+.*rmpWrittenOffsetToUse\(/m, 'only in the repeated hour')
 assert.match(feed, /^\+.*const writtenZones = /m, 'the feed reads a booking\'s zones from its title, else its location')
 assert.match(feed, /^\+.*uid\(r\.id, 'res-end'\)/m, 'a date-only booking with a timed end gets its own end event in the feed (P5 R2, Astra)')
-assert.match(feed, /^\+.*rmpRowMixedZones\(zoneRows, day\.date\)/m, 'the feed marks a row read in two zones')
+assert.match(feed, /^\+.*rmpRowMixedZones\(\[\.\.\.zoneRows, \.\.\.rmpAnchors\], day\.date\)/m, 'the feed marks a row read in two zones, with the bookings\' anchors (P8 R1, Sol 3)')
 assert.match(feed, /^\+.*const rmpEndZone = /m, 'a booking end with no zone is read at its own day and travelers (P5 R3, Astra)')
 assert.match(feed, /^\+.*!rmpZonesOf\(r\)\.endUnknown\) out \+= dtLine\('DTEND'/m, 'the feed exports no guessed arrival: DTEND only when the shared result knows the arrival')
 // P5 R4 (Astra): one written zone covers both ends of a loan or a dispatch, not a flight's arrival.
@@ -263,6 +263,23 @@ assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone 
   assert.equal(rmpIsFlightLike({ type: 'other', title: 'FR 3080 to the stage' }), false, 'a Forest Road is not a flight (P6 R2, Fable F2)'); assert.equal(rmpIsFlightLike({ type: 'other', title: 'UA 5 to PDX' }), true)
 }
 
+// P7 (Astra 1, Sol 1): each end of a flight resolves its zone only from its own evidence.
+{
+  const DET = 'America/Detroit'
+  const K = (t: string, l = '') => rmpBookingZonesKnown(t, l, 'other'), U = (t: string, l = '') => rmpBookingEndUnknown(t, l, 'other')
+  assert.deepEqual(K('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)'), [DET, CT], '(a) a lone zone after the arrival clause is the arrival\'s')
+  assert.deepEqual(K('DL 4150 MQT 06:00 lands MSP 06:25 (CT)'), [DET, CT]); assert.deepEqual(K('DL 4150 MQT 06:00, arr. MSP 06:25 (CT)'), [DET, CT])
+  assert.deepEqual(K('DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25'), [ET, null], '(b) Detroit and New York are one zone: the arrival has no basis'); assert.equal(U('DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25'), true)
+  assert.deepEqual(K('DL 4150 MQT 06:00 America/New_York'), [DET, null], '(b) two IANA names of one zone are one end')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'MSP Terminal 1'), [CT, null], '(c) a repeated origin in the location gives the arrival nothing'); assert.equal(U('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'MSP Terminal 1'), true)
+  assert.deepEqual(K('DL 1712 PDX 05:55 (PT) → MSP 11:25 (CT)', 'MSP Terminal 1'), ['America/Los_Angeles', CT], '(c) the arrival code repeated in the location stays the arrival')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Lehigh Valley International Airport (ABE, ET)'), [CT, ET], '(d) an arrival zone written in the location is honoured when the title splits')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'Lehigh Valley International Airport (ABE, ET)'), [CT, ET], '(d) with an arrival clause too')
+  assert.deepEqual(K('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Minneapolis–St Paul (MSP, Central)'), [CT, null], 'a location naming the departure airport lends the departure only')
+  assert.deepEqual(rmpBookingZonesAt({ id: 1, type: 'other', title: 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', location: '', who: [], startMin: 13 * 60 + 10, endMin: 15 * 60 + 30, placeZone: DET }, [], '2026-11-09'), { start: CT, end: DET, endUnknown: false }, '(e) a linked venue is the arrival\'s basis')
+  assert.ok(rmpSameZone('America/Detroit', 'America/New_York') && rmpSameZone('America/Toronto', 'America/New_York') && !rmpSameZone('America/Chicago', 'America/New_York') && !rmpSameZone('America/Phoenix', 'America/Denver'))
+}
+
 // P6 R2 (Sol 1): each clock of a cross-day booking on its own day (rmpBookingZonesOnDays, the feed's and the cards' rule).
 {
   const PT = 'America/Los_Angeles'
@@ -284,4 +301,18 @@ assert.match(feed, /^\+.*rmpBookingEndWritten\(/m, 'the feed reads the end zone 
   assert.deepEqual(rmpRowZones([nw(20 * 60 + 30, text, [7, 9, 11, 12])], '2026-11-05'), [ET])
   assert.deepEqual(rmpRowMixedZones([nw(18 * 60 + 30, text, [7, 9, 11, 12])], '2026-11-05'), [[]], 'not a split')
 }
+// P7 R1 (Astra 1): each field splits on its own; (Sol 3): a linked origin venue is no arrival evidence.
+{
+  const DET = 'America/Detroit'
+  assert.deepEqual(rmpBookingZonesKnown('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'Marquette → Minneapolis', 'other'), [DET, CT], 'paired fields: a clause in the title with an arrow in the location keeps both ends')
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', '', 'other', 'Sawyer/MQT'), true, 'the departure airport as a venue is the origin')
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 3911 MSP 13:10 (CT) → MQT 15:30', '', 'other', 'RRC shop (MQT)'), false, 'the destination venue is not the origin')
+  // P7 R2 (Sol 3): each field on its own, as tools/rmp.py linked_place_is_origin (test_fill.py has the same three rows).
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'Sawyer International Airport (MQT)', 'other', 'Sawyer International Airport (MQT)'), true, 'the origin repeated in Location')
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 3911 MSP 13:10 (CT) → Unlisted Field 15:30', 'RRC shop, Marquette', 'other', 'RRC shop'), false, 'a genuine linked destination')
+  assert.equal(rmpLinkedPlaceIsOrigin('DL 3911 MSP 13:10 (CT) → MQT 15:30', 'Sawyer (MQT)', 'other', 'Sawyer (MQT)'), false, 'an arrival code in an unsplit Location')
+  const at = rmpBookingZonesAt({ title: 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', location: '', type: 'other', startMin: 360, endMin: 385, who: [], placeZone: DET, placeName: 'Sawyer/MQT' }, [], '2026-11-06')
+  assert.deepEqual(at, { start: ET, end: null, endUnknown: true }, 'a flight linked to its origin keeps an unknown arrival')
+}
+
 console.log('zones: all checks passed')

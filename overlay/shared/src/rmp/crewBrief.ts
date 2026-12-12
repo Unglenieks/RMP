@@ -23,7 +23,7 @@ export function rmpPublicName(name: string | null | undefined): string {
 
 /** A booking's type in the app's words, for the calendar feed (TREK writes its ids: "tour", "hotel"). */
 const TYPE_LABELS: Record<string, string> = {
-  hotel: 'Lodging', tour: 'Entry, permits & tickets', event: 'Event', car: 'Car', parking: 'Parking', other: 'Other',
+  hotel: 'Lodging', tour: 'Entry, permits & tickets', event: 'Event', car: 'Rental car', parking: 'Parking', other: 'Other',
   flight: 'Flight', train: 'Train', bus: 'Bus', ferry: 'Ferry', restaurant: 'Restaurant', taxi: 'Taxi',
 }
 export function rmpBookingTypeLabel(type: string | null | undefined): string {

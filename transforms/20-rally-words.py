@@ -284,7 +284,7 @@ replace(EN + 'notif.ts', [("'notif.trip_invite.title': 'Trip Invitation'", "'not
 replace(EN + 'settings.ts', [("RMP opens straight in the trip running today, or the next one coming up. That is the same trip the dashboard features.",
                               "RMP opens straight in the plan running today, or the next one coming up: the same plan the dashboard features.")])
 # Panel FT3 R10 (Sol, Astra, Opus): parking reads as parking; the checklist, dashboard and settings labels a chief meets.
-replace(EN + 'reservations.ts', [("'reservations.span.pickup': 'Pickup'", "'reservations.span.pickup': 'Until'"),
+replace(EN + 'reservations.ts', [  # P7 R1 (Neon 2): span.pickup stays "Pickup": a rental car's pickup day read "Until" (the FT3 R10 rename served parking's end day, which TREK words as a pickup too)
                                  ("'reservations.span.dropOff': 'Drop-off'", "'reservations.span.dropOff': 'From'"),
                                  ("'reservations.type.restaurant': 'Restaurant'", "'reservations.type.restaurant': 'Meal booking'")])
 replace(EN + 'todo.ts', [("'todo.filter.overdue': 'Overdue'", "'todo.filter.overdue': 'Late'"),
@@ -318,4 +318,19 @@ replace(EN + 'share.ts', [("'share.optTravelOnly': 'Travel & lodging only'", "'s
 # P5 R4 (Neon 7): the phone's Places tab and panel are the plan's venues, as on the dashboard.
 replace(EN + 'trip.ts', [("'trip.mobilePlaces': 'Places'", "'trip.mobilePlaces': 'Venues'")])
 replace(EN + 'planner.ts', [("'planner.places': 'Places'", "'planner.places': 'Venues'")])
-print(f'rally words: {count} strings')
+# P7 R1 (Sol 6, Astra 4, Fable F3/F6/F7/F8, Neon 5/9): Flight and Rental car are the two transport types RMP offers; the
+# words around them say so, the examples are this crew's, and the save toast says booking.
+replace(EN + 'reservations.ts', [("'reservations.type.car': 'Car'", "'reservations.type.car': 'Rental car'"),
+                                 ("'reservations.toast.updated': 'Reservation updated'", "'reservations.toast.updated': 'Booking updated'"),
+                                 ("'reservations.searchLocation': 'Search station, port, address…'", "'reservations.searchLocation': 'Search airport, venue, address…'")])
+replace(EN + 'trip.ts', [("'trip.toast.reservationUpdated': 'Reservation updated'", "'trip.toast.reservationUpdated': 'Booking updated'")])
+replace(EN + 'transport.ts', [("'transport.addTransport': 'Add transport'", "'transport.addTransport': 'Add flight or rental car'"),
+                              ("'transport.modalTitle.create': 'Add transport'", "'transport.modalTitle.create': 'Add flight or rental car'"),
+                              ("'transport.modalTitle.edit': 'Edit transport'", "'transport.modalTitle.edit': 'Edit flight or rental car'")])
+replace(EN + 'mobileTrip.ts', [("'mobileTrip.addTransportShort': 'Transport'", "'mobileTrip.addTransportShort': 'Flight or rental'")])
+replace(EN + 'airport.ts', [("'airport.searchPlaceholder': 'Airport code or city (e.g. FRA)'", "'airport.searchPlaceholder': 'Airport code or city (e.g. MQT)'")])
+# P7 R2 (Sol 7, Neon 4): a parking space's last day reads "Until", not a rental's "Pickup" (span.pickup is the rental's
+# word again since P7 R1); the share page's Flight and Rental car section is named for them (Fable 4).
+replace(EN + 'reservations.ts', [("'reservations.span.end': 'End',", "'reservations.span.end': 'End',\n  'reservations.span.until': 'Until',")])
+replace(EN + 'trip.ts', [("'trip.tabs.transports': 'Transports'", "'trip.tabs.transports': 'Flights & rentals'")])
+print(f'rally words: {count} strings')  # after every replace (P7 R2, Neon 6: it printed before the last ones)

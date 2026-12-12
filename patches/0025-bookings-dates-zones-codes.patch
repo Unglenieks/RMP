@@ -1,5 +1,5 @@
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index f04a6b5..62a973f 100644
+index f04a6b5..96a4afc 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
 @@ -1,4 +1,5 @@
@@ -56,6 +56,19 @@ index f04a6b5..62a973f 100644
          : null;
      }
  
+@@ -899,6 +910,12 @@ export class ReservationsService {
+     nextEndDayId = await this.resolvedOrNull('days', nextEndDayId);
+     const nextPlaceId = await this.resolvedOrNull('places', place_id !== undefined ? (place_id || null) : (current.place_id ?? null));
+     const nextAssignmentId = await this.resolvedOrNull('day_assignments', assignment_id !== undefined ? (assignment_id || null) : (current.assignment_id ?? null));
++    // RMP: a form save of a stand-alone dated booking files it by its own date and clock (rally night included), as create
++    // does, not by a day the form posted (P7 R2, Fable 2 / Sol 5: a Monday 03:15 return saved under Monday, a 05:15 one
++    // under Sunday). One linked to a plan row keeps that row's day; a day-only move (no time sent) is left as it was, and an
++    // explicit null still clears.
++    if (resolvedType !== 'hotel' && !nextAssignmentId && day_id !== null && reservation_time !== undefined && rmpHasDate(nextReservationTime)) nextDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationTime as string));
++    if (resolvedType !== 'hotel' && !nextAssignmentId && end_day_id !== null && reservation_end_time !== undefined && rmpHasDate(nextReservationEndTime)) nextEndDayId = await this.resolvedOrNull('days', await this.resolveDayIdFromTime(tripId, nextReservationEndTime as string));
+ 
+     // RS41. The `PlacesRepository.updatePlace`/PL11 precedent: the four
+     // legacy `COALESCE(?, col)` keep-if-null columns (`title`/`status`/
 diff --git a/server/tests/unit/nest/reservations.service.test.ts b/server/tests/unit/nest/reservations.service.test.ts
 index 10239e1..3be6474 100644
 --- a/server/tests/unit/nest/reservations.service.test.ts
@@ -86,17 +99,55 @@ index 10239e1..3be6474 100644
  
      it('RESV-SVC-004: auto-creates the accommodation for a hotel with create_accommodation', async () => {
 diff --git a/client/src/components/Planner/ReservationModal.tsx b/client/src/components/Planner/ReservationModal.tsx
-index 87e0811..23292c3 100644
+index 87e0811..a26b9ee 100644
 --- a/client/src/components/Planner/ReservationModal.tsx
 +++ b/client/src/components/Planner/ReservationModal.tsx
 @@ -1,4 +1,6 @@
  import { useEffect, useRef, useMemo, useId } from 'react'
 +import { rmpCrewMembers } from '../../rmp/notePeople' // RMP
-+import { rmpBookingZoneHint } from '../../rmp/bookingClock' // RMP
++import { rmpBookingZoneHint, rmpOwnPlaceName, rmpOwnPlaceZone } from '../../rmp/bookingClock' // RMP
  import { useParams } from 'react-router'
  import { useTripStore } from '../../store/tripStore'
  import { useTripAddonEnabled } from '../../store/tripAddonsStore'
-@@ -264,7 +266,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+@@ -31,6 +33,8 @@ import { useBookingExpenseIntent } from './useBookingExpenseIntent'
+ import { useBookingFileAttach } from './useBookingFileAttach'
+ import { useBookingFollowUp } from './useBookingFollowUp'
+ import StayPinStatus from './StayPinStatus'
++import { TRANSPORT_TYPE_OPTIONS } from './transportEndpoints' // RMP: Flight and Rental car in the chooser (P7 R1)
++import { rmpTransportTypeShown } from '../../rmp/hidden' // RMP (P7 R1)
+ 
+ const EMPTY_FORM = {
+   title: '', type: 'other', status: 'pending',
+@@ -57,6 +61,8 @@ interface ReservationModalProps {
+   accommodations?: Accommodation[]
+   defaultAssignmentId?: number | null
+   onOpenExpense?: (req: BookingExpenseRequest) => void
++  /** RMP (P7 R1): Flight or Rental car picked in the chooser: the transport form takes over. */
++  onPickTransport?: (type: string) => void
+   // Pre-fill a brand-new booking from a parsed import item (review-before-save).
+   // Distinct from `reservation`: the form is populated but stays in create mode.
+   prefill?: BookingReviewDraft | null
+@@ -64,7 +70,7 @@ interface ReservationModalProps {
+   tripMembers?: TripMember[]
+ }
+ 
+-export function ReservationModal({ isOpen, onClose, onSave, reservation, days, places, assignments, selectedDayId, files = [], onFileUpload, onFileDelete, accommodations = [], defaultAssignmentId = null, onOpenExpense, prefill = null, tripMembers = [] }: ReservationModalProps) {
++export function ReservationModal({ onPickTransport, isOpen, onClose, onSave, reservation, days, places, assignments, selectedDayId, files = [], onFileUpload, onFileDelete, accommodations = [], defaultAssignmentId = null, onOpenExpense, prefill = null, tripMembers = [] }: ReservationModalProps) {
+   const { id: tripId } = useParams<{ id: string }>()
+   const toast = useToast()
+   const { t, locale } = useTranslation()
+@@ -201,8 +207,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+           <PillSelect
+             label={t('reservations.bookingType')}
+             value={form.type}
+-            onChange={value => set('type', value)}
+-            options={TYPE_OPTIONS.map(o => ({
++            onChange={value => (onPickTransport && rmpTransportTypeShown(value) ? onPickTransport(value) : set('type', value))} /* RMP (P7 R1) */
++            options={[...TYPE_OPTIONS, ...(onPickTransport && !reservation ? TRANSPORT_TYPE_OPTIONS.filter(o => rmpTransportTypeShown(o.value)) : [])].map(o => ({
+               value: o.value,
+               label: t(o.labelKey),
+               icon: <o.Icon size={14} style={{ color: typeInfo(o.value).color }} />,
+@@ -264,7 +270,8 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
                <CustomDatePicker
                  value={startDate}
                  onChange={setStartDate}
@@ -106,7 +157,7 @@ index 87e0811..23292c3 100644
                  max={tripDateRange.max}
                />
              </EditorField>
-@@ -278,7 +281,6 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+@@ -278,7 +285,6 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
                <CustomDatePicker
                  value={form.end_date}
                  onChange={d => set('end_date', d || '')}
@@ -114,15 +165,15 @@ index 87e0811..23292c3 100644
                  max={tripDateRange.max}
                />
              </EditorField>
-@@ -312,6 +314,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+@@ -312,6 +318,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
            <EditorField label={t('reservations.locationAddress')}>
              <AddressInput value={form.location} onChange={v => set('location', v)}
                placeholder={t('reservations.locationPlaceholder')} className={INPUT} />
-+            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type)}</div>}
++            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type, rmpOwnPlaceZone({ place_id: form.place_id ? Number(form.place_id) : null }), rmpOwnPlaceName({ place_id: form.place_id ? Number(form.place_id) : null }))}</div>}
            </EditorField>
          </div>
        )}
-@@ -385,7 +388,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
+@@ -385,7 +392,7 @@ export function ReservationModal({ isOpen, onClose, onSave, reservation, days, p
              placeholder={t('reservations.confirmationPlaceholder')} className={INPUT} />
          </EditorField>
          <EditorField label={t('reservations.travelers.label')}>
@@ -132,7 +183,7 @@ index 87e0811..23292c3 100644
        </div>
  
 diff --git a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
-index 93576f0..910a713 100644
+index 93576f0..627d167 100644
 --- a/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MReservationSheet.tsx
 @@ -10,6 +10,8 @@ import CustomTimePicker from '../../../../components/shared/CustomTimePicker'
@@ -140,11 +191,20 @@ index 93576f0..910a713 100644
  import MBookingFilesCosts from './MBookingFilesCosts'
  import { expenseRequestAfterSave, travelerIdsOf, filesNeedConnection } from '../../../../components/Planner/bookingFormModel'
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
-+import { rmpBookingZoneHint } from '../../../../rmp/bookingClock' // RMP
++import { rmpBookingZoneHint, rmpOwnPlaceName, rmpOwnPlaceZone } from '../../../../rmp/bookingClock' // RMP
  import { useBookingFollowUp } from '../../../../components/Planner/useBookingFollowUp'
  import { useBookingExpenseIntent } from '../../../../components/Planner/useBookingExpenseIntent'
  import {
-@@ -144,7 +146,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -21,6 +23,8 @@ import { buildAssignmentOptions } from '../../../../components/Planner/assignmen
+ import type { BookingExpenseRequest } from '../../../../components/Planner/BookingCostsSection.types'
+ import type { TripPlanner } from '../MTripShell'
+ import { stayPlaces } from '../../../../utils/stayPlaces'
++import { TRANSPORT_TYPE_OPTIONS } from '../../../../components/Planner/transportEndpoints' // RMP (P7 R1)
++import { rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP (P7 R1)
+ 
+ export interface MReservationSheetProps {
+   planner: TripPlanner
+@@ -144,7 +148,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
  
    // Restrict non-hotel booking dates to the trip's span (#1662); hotels already
    // constrain to trip days via their day dropdowns.
@@ -153,7 +213,21 @@ index 93576f0..910a713 100644
    const tripMaxDate = dateBounds.max
  
    const handleClose = () => {
-@@ -233,7 +235,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -196,11 +200,11 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+         {/* BOOKING TYPE */}
+         <Eyebrow className="mb-[6px] mt-2 uppercase">{t('reservations.bookingType')}</Eyebrow>
+         <div className="flex flex-wrap gap-[6px]">
+-          {TYPE_OPTIONS.map(({ value, labelKey, Icon }) => (
++          {[...TYPE_OPTIONS, ...(!editingReservation && !reservationPrefill ? TRANSPORT_TYPE_OPTIONS.filter(o => rmpTransportTypeShown(o.value)) : [])].map(({ value, labelKey, Icon }) => (
+             <button
+               key={value}
+               type="button"
+-              onClick={() => set('type', value)}
++              onClick={() => (rmpTransportTypeShown(value) ? planner.rmpOpenTransportOfType(value) : set('type', value))}
+               aria-pressed={form.type === value}
+               className={`flex items-center gap-[5px] rounded-full px-[11px] py-[6px] text-[0.71875rem] font-semibold ${
+                 form.type === value
+@@ -233,7 +237,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
                  <SheetDateField
                    value={startDate}
                    onChange={setStartDate}
@@ -162,7 +236,7 @@ index 93576f0..910a713 100644
                    max={tripMaxDate}
                  />
                </div>
-@@ -248,7 +250,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -248,7 +252,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
              <div className="mt-2 flex gap-2">
                <div className="min-w-0 flex-[1.2]">
                  <Eyebrow className="mb-[5px] uppercase">{t('reservations.endDate')}</Eyebrow>
@@ -171,15 +245,15 @@ index 93576f0..910a713 100644
                </div>
                <div className="min-w-0 flex-1">
                  <Eyebrow className="mb-[5px] uppercase">{t('reservations.endTime')}</Eyebrow>
-@@ -286,6 +288,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -286,6 +290,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
                placeholder={t('reservations.locationPlaceholder')}
                className={FIELD_CLS}
              />
-+            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type)}</div>}
++            {form.type === 'other' && <div className="mt-1 text-[11px] text-content-faint" data-rmp-zone-hint>{rmpBookingZoneHint(form.title, form.location, form.reservation_time, form.type, rmpOwnPlaceZone({ place_id: form.place_id ? Number(form.place_id) : null }), rmpOwnPlaceName({ place_id: form.place_id ? Number(form.place_id) : null }))}</div>}
            </>
          )}
  
-@@ -380,7 +383,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
+@@ -380,7 +385,7 @@ export default function MReservationSheet({ planner, onOpenExpense }: MReservati
          <MBookingNotes t={t} value={form.notes} onChange={value => set('notes', value)} />
  
          {/* TRAVELERS */}
@@ -222,7 +296,7 @@ index 0f5cfb8..89c2389 100644
  }
  
 diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
-index cc170bd..25925f3 100644
+index cc170bd..68fd4e4 100644
 --- a/client/src/components/Planner/bookings/bookingFacts.ts
 +++ b/client/src/components/Planner/bookings/bookingFacts.ts
 @@ -3,6 +3,7 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
@@ -233,7 +307,36 @@ index cc170bd..25925f3 100644
  
  export interface FactsContext {
    t: (key: string, params?: Record<string, string | number>) => string
-@@ -91,8 +92,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -56,7 +57,9 @@ export function linkedDayDate(
+ ): string | null {
+   // RMP: the booking's own date wins over its day's: a 00:30 pickup filed under Friday's rally day is on Saturday.
+   const first = booking.start || start.date
+-  const last = end && end.id !== start.id ? booking.end || end.date : null
++  // RMP: and its own end date when that is another civil day, though both ends file on one rally day (a red-eye landing
++  // at 03:15 on Monday, filed on Sunday; P8 R1, Sol 4).
++  const last = (end && end.id !== start.id ? booking.end || end.date : null) ?? (booking.end && booking.end !== first ? booking.end : null)
+   const dates = [first, last !== first ? last : null].filter(Boolean) as string[]
+   return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
+ }
+@@ -73,8 +76,15 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+ 
+   let day: BookingFacts['day'] = null
+   if (span.start) {
+-    const range = !!span.end && span.end.id !== span.start.id
+-    const label = range ? `${dayName(span.start)} → ${dayName(span.end!)}` : dayName(span.start)
++    // RMP: the days are named by the civil dates the dates beside them give (a Monday 03:30 return filed on Sunday's rally
++    // night reads "→ Monday", not "→ Sunday" over "Nov 9"; P8 R1, Opus 6).
++    // Only between dated days: a day without a date keeps its own name (#2590).
++    const civilDay = (date: string | null | undefined, fallback: Day | undefined) => (date && (!fallback || fallback.date) && c.days.find(d => d.date === date)) || fallback
++    // A booking with one clock and no linked span is one day: its civil day, never "Monday → Sunday" (P8 R2, Sol 3).
++    const realEnd = !!endDt.date || (!!span.end && span.end.id !== span.start.id)
++    const startDay = civilDay(startDt.date, span.start) as Day, endDay = realEnd ? civilDay(endDt.date, span.end ?? (endDt.date && endDt.date !== startDt.date ? undefined : span.start)) : startDay
++    const range = !!endDay && endDay.id !== startDay.id
++    const label = range ? `${dayName(startDay)} → ${dayName(endDay!)}` : dayName(startDay)
+     day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
+   } else if (startDt.date) {
+     const range = !!endDt.date && endDt.date !== startDt.date
+@@ -91,8 +101,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
    // A stay backed by an accommodation says its times as check-in and check-out;
    // the time stamped on the booking itself is not what the traveller goes by.
    const stayBacked = isHotel && !!(r.accommodation_start_day_id || r.accommodation_end_day_id)
@@ -245,10 +348,41 @@ index cc170bd..25925f3 100644
  
    const hasEndpoints = !!from && !!to
 diff --git a/client/src/pages/sharedTrip/SharedBookingsView.tsx b/client/src/pages/sharedTrip/SharedBookingsView.tsx
-index 3b065b8..9189a88 100644
+index 3b065b8..db78bbc 100644
 --- a/client/src/pages/sharedTrip/SharedBookingsView.tsx
 +++ b/client/src/pages/sharedTrip/SharedBookingsView.tsx
-@@ -79,6 +79,9 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+@@ -1,4 +1,4 @@
+-import { Ticket, Train } from 'lucide-react'
++import { Plane, Ticket } from 'lucide-react' // RMP: Flights & rentals, not trains (P7 R2, Fable 4)
+ import type { Day, Reservation } from '../../types'
+ import { fs } from '../../components/shared/DialogShell'
+ import { SoftPill } from '../../components/Planner/planParts'
+@@ -12,6 +12,7 @@ import { getFlightLegs, getTrainLegs, usesStationRoute } from '../../utils/fligh
+ import { EmptySection, SectionTitle } from './SharedChrome'
+ import { SharedBookingDetails } from './SharedBookingDetails'
+ import { legFacts } from './sharedTripModel'
++import { legClockLines } from '../../rmp/printModel' // RMP (P8 R2, Sol 4)
+ 
+ interface SharedBookingsViewProps {
+   reservations: Reservation[]
+@@ -34,7 +35,7 @@ export function SharedBookingsView({ reservations, days, tripCurrency }: SharedB
+     <div className="flex flex-col gap-8">
+       {transports.length > 0 && (
+         <section>
+-          <SectionTitle icon={<Train size={16} strokeWidth={2} />} title={t('trip.tabs.transports')}><CountPill>{transports.length}</CountPill></SectionTitle>
++          <SectionTitle icon={<Plane size={16} strokeWidth={2} />} title={t('trip.tabs.transports')}><CountPill>{transports.length}</CountPill></SectionTitle>
+           <CardGrid list={transports} days={days} tripCurrency={tripCurrency} />
+         </section>
+       )}
+@@ -63,6 +64,7 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+   const tone = toneOf(r)
+   const platform = t('reservations.meta.platform')
+   const legs = r.type === 'flight' ? getFlightLegs(r) : usesStationRoute(r.type) ? getTrainLegs(r) : []
++  const rmpLegLines = r.type === 'flight' ? legClockLines(r, days) : [] // RMP: each leg's dates, clocks and zones, as on paper (P8 R2, Sol 4)
+   return (
+     <article aria-label={displayTitle(r)} className="flex flex-col overflow-hidden rounded-2xl border border-edge-faint bg-surface-card shadow-sm">
+       <div className="flex items-center gap-2 border-b border-edge-faint px-3 py-2.5" style={{ background: toneTint(tone) }}>
+@@ -79,19 +81,22 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
          {((r as { rmp_people?: string[] }).rmp_people?.length ?? 0) > 0 && (
            <div className="text-content-muted" style={fs(12, 'body')}>{(r as { rmp_people?: string[] }).rmp_people!.join(', ')}</div>
          )}
@@ -258,7 +392,13 @@ index 3b065b8..9189a88 100644
          <RouteBox type={r.type} facts={facts} />
          {legs.length > 1 ? (
            // A stopover booking lists each leg with its own carrier, number and route.
-@@ -91,7 +94,7 @@ function SharedBookingCard({ r, days, tripCurrency }: { r: Reservation; days: Da
+           <Block label={t('transit.itinerary')}>
+             <div className={`${BOX} flex flex-col gap-1 px-[10px] py-2`}>
+               {legs.map((leg, i) => (
+-                <div key={i} className="font-medium text-content-secondary" style={fs(12, 'body')}>{legFacts(leg, platform).join(' ')}</div>
++                <div key={i} className="font-medium text-content-secondary" style={fs(12, 'body')}>{legFacts(leg, platform).join(' ')}{rmpLegLines[i] ? ` · ${rmpLegLines[i]}` : ''}</div>
+               ))}
+             </div>
            </Block>
          ) : facts.cells.length > 0 && (
            <div className="grid grid-cols-3 gap-2">
@@ -300,18 +440,39 @@ index b1b57fe..243cf70 100644
        planner.toast.error(t('reservations.toast.updateError'))
      }
 diff --git a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
-index 79e3c6e..3eaaa04 100644
+index 79e3c6e..237350a 100644
 --- a/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
 +++ b/client/src/mobile/screens/trip/tabs/MBookingsTab.tsx
-@@ -16,6 +16,7 @@ import { orderedEndpoints, seatCells } from '../../../../utils/flightLegs'
+@@ -9,13 +9,18 @@ import { CardActions, CardDeleteSheet, CardFiles, CardNotes, CardTitleButton, Ca
+ import { CardGrid, Field, ReservationPluginSlots, SectionHeader, StatusDot, TabScroller, TravelerAvatars, TravelerFilterRow } from './tabChrome'
+ import { STATUS_COLOR, type MTabScreenProps } from './tabModel'
+ import { cardWhen, parseTransportMeta, timeRange } from './transportsModel'
+-import { BOOKING_TYPE_COLOR, hotelStayTimes } from '../../../../components/Planner/bookings/bookingsModel'
++import { BOOKING_TYPE_COLOR, TRANSPORT_TYPE_COLOR, hotelStayTimes } from '../../../../components/Planner/bookings/bookingsModel'
+ import { listSections, useReservationListFilter } from '../../../../components/Planner/bookings/useReservationListFilter'
+ import { useReservationCard } from '../../../../components/Planner/bookings/useReservationCard'
+ import { orderedEndpoints, seatCells } from '../../../../utils/flightLegs'
  import { filesFor } from '../../../../utils/reservationFiles'
  import { getNavigationTargets, openNavigationTarget } from '../../../../components/Planner/placeNavigation'
  import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP
++import { rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP (P7 R1)
++import { rmpIsTransportBooking } from '../../../../rmp/transportIntent' // RMP (P7 R2)
++import { rmpTransportWhere } from '../../../../rmp/transportText' // RMP (P7 R2)
++import { rmpBookingCodes } from '@trek/shared' // RMP (P8 R2)
  
  /**
   * Tab 2 — Buchungen. Real `planner.reservations` filtered to the non-transport
-@@ -39,7 +40,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
+@@ -27,7 +32,7 @@ import { NavigationMenu } from '../../../../components/shared/NavigationMenu'
+  */
+ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
+   const { t, reservations, days } = planner
+-  const allBookings = reservations.filter(r => !planner.TRANSPORT_TYPES.has(r.type))
++  const allBookings = reservations.filter(r => !planner.TRANSPORT_TYPES.has(r.type) || rmpTransportTypeShown(r.type)) // RMP: Flight and Rental car live here too (P7 R1, Sol 6)
+   const {
+     travelerFilter, groups, showTravelerFilter, toggleTravelerFilter, clearTravelerFilter, collapsed, toggleSection: toggle,
+   } = useReservationListFilter(allBookings, days, planner.tripMembers.length)
+@@ -39,7 +44,7 @@ export default function MBookingsTab({ planner, shell }: MTabScreenProps) {
      <TabScroller wide="full">
        {showTravelerFilter && (
          <TravelerFilterRow
@@ -320,6 +481,40 @@ index 79e3c6e..3eaaa04 100644
            active={travelerFilter}
            onToggle={toggleTravelerFilter}
            onClear={clearTravelerFilter}
+@@ -95,7 +100,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+ 
+   const meta = parseTransportMeta(res)
+   const TypeIcon = RES_ICONS[res.type as keyof typeof RES_ICONS] || RES_ICONS.other
+-  const typeColor = BOOKING_TYPE_COLOR[res.type] || '#6b7280'
++  const typeColor = BOOKING_TYPE_COLOR[res.type] || TRANSPORT_TYPE_COLOR[res.type] || '#6b7280' // RMP: a Flight or Rental car in its own colour (P7 R2, Neon 1)
+   const confirmed = res.status === 'confirmed'
+   const dotColor = confirmed ? STATUS_COLOR.confirmed : STATUS_COLOR.pending
+   const tint = confirmed ? 'rgba(47,163,122,.10)' : 'rgba(232,161,58,.12)'
+@@ -136,6 +141,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+ 
+   const openEdit = () => {
+     if (!canEdit) return
++    if (rmpIsTransportBooking(res)) { planner.rmpEditTransport(res); return } // RMP: a Flight or Rental car is edited in its own form (P7 R2, Neon 1 / Fable 1)
+     planner.setEditingReservation(res)
+     planner.setShowReservationModal(true)
+   }
+@@ -160,7 +166,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+             dayDate={dayDate}
+             dayRange={dayRange}
+             timeValue={timeValue}
+-            code={res.confirmation_number}
++            code={rmpBookingCodes(res.confirmation_number, res.metadata) ?? res.confirmation_number /* RMP: each leg's code too (P8 R2, Neon 3) */}
+             card={card}
+             onOpen={onView}
+             t={t}
+@@ -179,6 +185,7 @@ function BookingCard({ res, planner, canEdit, compact, onView }: {
+           </button>
+ 
+           <CardLocation location={res.location} />
++          {rmpIsTransportBooking(res) && rmpTransportWhere(res) && <div dir="auto" data-rmp-route className="mt-2 truncate text-[0.71875rem] font-semibold text-m-ink">{rmpTransportWhere(res)}</div> /* RMP: a Flight's airports, a rental's pickup → return (P7 R2, Neon 1) */}
+ 
+           {res.notes?.trim() && (
+             <button type="button" onClick={onView} className="block w-full text-start">
 diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
 index 1bc8c45..4dc6d43 100644
 --- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
@@ -429,7 +624,7 @@ index cc66b64..f23750e 100644
                )}
                {status && (
 diff --git a/client/src/components/shared/Toast.tsx b/client/src/components/shared/Toast.tsx
-index 0fede71..1ed3661 100644
+index 0fede71..3e308fd 100644
 --- a/client/src/components/shared/Toast.tsx
 +++ b/client/src/components/shared/Toast.tsx
 @@ -4,7 +4,7 @@ import { useToastQueue, type ToastType } from './useToastQueue'
@@ -441,21 +636,31 @@ index 0fede71..1ed3661 100644
    }
  }
  
-@@ -80,6 +80,13 @@ export function ToastContainer() {
+@@ -50,6 +50,9 @@ export function ToastContainer() {
+         .dark .nomad-toast span { color: rgba(255, 255, 255, 0.9) !important; }
+         .nomad-toast-close { color: rgba(0, 0, 0, 0.4); }
+         .dark .nomad-toast-close { color: rgba(255, 255, 255, 0.4); }
++        /* RMP: the action button ("Undo") in each theme's own colours (P6 R3, Neon 3) */
++        .nomad-toast-action { background: rgba(0, 0, 0, 0.08); color: rgba(0, 0, 0, 0.85); }
++        .dark .nomad-toast-action { background: rgba(255, 255, 255, 0.14); color: rgba(255, 255, 255, 0.95); }
+       `}</style>
+       <div style={{
+         position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
+@@ -80,6 +83,13 @@ export function ToastContainer() {
              }}>
                {toast.message}
              </span>
 +            {/* RMP: an action on the toast ("Undo"), pressed once; it closes the toast (P6 R2, Sol 6). */}
 +            {toast.action && (
 +              <button type="button" onClick={() => { toast.action!.onClick(); removeToast(toast.id) }} className="nomad-toast-action"
-+                style={{ background: 'rgba(255,255,255,0.14)', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.95)', borderRadius: 8, padding: '4px 10px', fontWeight: 600, fontSize: 'calc(12px * var(--fs-scale-body, 1))', fontFamily: 'var(--font-system)', flexShrink: 0 }}>
++                style={{ border: 'none', cursor: 'pointer', borderRadius: 8, padding: '4px 10px', fontWeight: 600, fontSize: 'calc(12px * var(--fs-scale-body, 1))', fontFamily: 'var(--font-system)', flexShrink: 0 }}>
 +                {toast.action.label}
 +              </button>
 +            )}
              <button type="button"
                onClick={() => removeToast(toast.id)}
                className="nomad-toast-close"
-@@ -105,13 +112,13 @@ export function ToastContainer() {
+@@ -105,13 +115,13 @@ export function ToastContainer() {
  // dependencies, and a fresh object per render re-ran those effects on every keystroke.
  export const useToast = () =>
    useMemo(() => {
@@ -497,3 +702,18 @@ index 410f6fc..83194cd 100644
        toastHaptic(type);
  
        if (duration > 0) {
+diff --git a/client/src/components/Planner/bookings/useBookingActions.tsx b/client/src/components/Planner/bookings/useBookingActions.tsx
+index 84d20a0..e72ff7d 100644
+--- a/client/src/components/Planner/bookings/useBookingActions.tsx
++++ b/client/src/components/Planner/bookings/useBookingActions.tsx
+@@ -25,8 +25,9 @@ export function useBookingActions(tripId: number, onDelete: (id: number) => unkn
+   const toggleStatus = (r: Reservation) => {
+     // RMP: a one-tap change says what it did; a confirmed booking flipped to pending went unnoticed (field test 2, F3).
+     const next = r.status === 'confirmed' ? t('reservations.pending') : t('reservations.confirmed')
++    // RMP: with an Undo that puts it back, as on the phone (P6 R3, Sol 6).
+     toggleReservationStatus(tripId, r.id)
+-      .then(() => toast.success(`${r.title || 'Booking'}: ${next}. Tap the dot again to undo.`))
++      .then(() => toast.success(`${r.title || 'Booking'}: ${next}.`, 6000, { label: 'Undo', onClick: () => { void toggleReservationStatus(tripId, r.id) } }))
+       .catch(() => toast.error(t('reservations.toast.updateError')))
+   }
+ 

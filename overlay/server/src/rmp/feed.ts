@@ -5,7 +5,7 @@
 // the upstream calendar service, so the patch stays a hook (P5 R1, Opus F10).
 import type { EntityManager } from '@mikro-orm/core';
 import { rmpBriefShared, rmpTripPeople } from './people';
-import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpOnDay, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
+import { rallyClock, rmpBookingZonesOnDays, rmpDayAnchors, rmpLegCivil, rmpMeta, rmpWithLegs, rmpOnDay, rmpStructuredZones, type RmpBookingZones, type RmpLegEnd, type RmpDayBooking, type RmpZoneRow } from '@trek/shared';
 
 
 type Conn = { execute: (sql: string, params?: unknown[], method?: 'all' | 'get' | 'run') => Promise<unknown> };
@@ -89,11 +89,58 @@ export interface RmpFeedZoneCtx {
   bookingIds: Map<number, number[]>;
   stopRowsOfDay: (dayId: number) => RmpZoneRow[];
   ownPlace: string | null;
+  /** The booking's own linked place's name: a venue that is the flight's origin is no arrival evidence (P7 R1, Sol 3). */
+  ownPlaceName?: string | null;
+  /** A typed Flight/Rental's endpoints when the booking rows don't carry them (the calendar service loads them per trip). */
+  endpointsOf?: (reservationId: number) => RmpEndpoint[] | undefined;
+  /** The zone at coordinates (tz-lookup), for an endpoint that has coordinates but no zone of its own. */
+  zoneOf?: (lat: number, lng: number) => string | null;
+}
+type RmpEndpoint = { role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; sequence?: number | null };
+
+/** The booking with a typed Flight/Rental's own endpoint zones (P7: structured fields win over the text). Its endpoint
+ *  rows, else the stored departure/arrival zone metadata of a booking saved without them (P7 R1, Astra 2); the metadata is
+ *  read from the full row in `ctx.bookings` when the caller passed a projection. */
+export function rmpTypedBooking<B extends RmpDayBooking>(b: B, ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'> & { days?: RmpFeedZoneCtx['days'] }): B {
+  const full = (ctx.bookings.find((x) => Number(x.id) === Number(b.id)) ?? b) as B & { endpoints?: RmpEndpoint[] | null; metadata?: unknown };
+  const endpoints = (b as B & { endpoints?: RmpEndpoint[] | null }).endpoints ?? full.endpoints ?? ctx.endpointsOf?.(Number(b.id)) ?? [];
+  const metadata = (b as B & { metadata?: unknown }).metadata ?? full.metadata;
+  const [fromZone, toZone] = rmpStructuredZones({ endpoints, metadata }, ctx.zoneOf ?? (() => null));
+  // A multi-leg flight anchors its people leg by leg (P8 R1, Opus 5).
+  const legged = ctx.days ? rmpWithLegs({ ...b, metadata, endpoints } as B & { metadata?: unknown }, (id) => ctx.days!.find((d) => Number(d.id) === id)?.date ?? null, ctx.zoneOf ?? (() => null)) : b;
+  return fromZone || toZone ? { ...legged, fromZone, toZone } : legged;
 }
 
-export function rmpBookingFeedZones(r: RmpDayBooking, ctx: RmpFeedZoneCtx): RmpBookingZones {
+/** Every booking of the plan with its structured zones: the anchors of the note-zone rule read these, so a place-less
+ *  reminder after a typed flight is read where the flight landed its people (P7 R1, Sol 2). */
+export function rmpTypedBookings<B extends RmpDayBooking>(bookings: readonly B[], ctx: Pick<RmpFeedZoneCtx, 'bookings' | 'endpointsOf' | 'zoneOf'> & { days?: RmpFeedZoneCtx['days'] }): B[] {
+  return bookings.map((b) => rmpTypedBooking(b, ctx));
+}
+
+export function rmpBookingFeedZones(r: RmpDayBooking & { placeName?: string | null }, ctx: RmpFeedZoneCtx): RmpBookingZones {
   const who = ctx.bookingIds.get(Number(r.id)) ?? [];
   const days = ctx.days.filter((d): d is { id: number; date: string } => !!d.date);
-  return rmpBookingZonesOnDays({ id: Number(r.id), title: r.title, location: r.location, type: r.type, who, placeZone: ctx.ownPlace, reservation_time: r.reservation_time, reservation_end_time: r.reservation_end_time },
-    days, (day) => [...ctx.stopRowsOfDay(Number(day.id)), ...rmpDayBookingAnchors(ctx.bookings, day.date, ctx.bookingIds)]);
+  const b = rmpTypedBooking(r, ctx);
+  const all = rmpTypedBookings(ctx.bookings, ctx);
+  return rmpBookingZonesOnDays({ id: Number(b.id), title: b.title, location: b.location, type: b.type, who, placeZone: ctx.ownPlace, placeName: r.placeName ?? ctx.ownPlaceName ?? null, reservation_time: b.reservation_time, reservation_end_time: b.reservation_end_time, fromZone: b.fromZone, toZone: b.toZone },
+    days, (day) => [...ctx.stopRowsOfDay(Number(day.id)), ...rmpDayBookingAnchors(all, day.date, ctx.bookingIds)]);
+}
+
+/** One leg of a multi-leg flight as the feed emits it: each end's civil date, clock and zone. */
+export type RmpLegClock = RmpLegEnd;
+
+/** The feed's per-leg events read THE shared civil-leg reader (rmpLegCivil in shared rally.ts; P8 R1, Sol 1): the same dates
+ *  the editor seeds, the day plan's leg rows show and the printout lists. Null for a leg without a dated departure clock:
+ *  the booking then keeps its single event. */
+export function rmpLegClocks(
+  legs: readonly Record<string, unknown>[],
+  endpoints: readonly { sequence?: number | null; role?: string | null; timezone?: string | null; lat?: number | null; lng?: number | null; local_date?: string | null; local_time?: string | null }[],
+  metadata: unknown,
+  dayDate: (dayId: number) => string | undefined,
+  zoneOf: (lat: number, lng: number) => string | null,
+): { dep: RmpLegClock; arr: RmpLegClock | null }[] | null {
+  const meta = { ...rmpMeta(metadata), legs };
+  const civil = rmpLegCivil({ type: 'flight', metadata: meta, endpoints }, dayDate, zoneOf);
+  if (!civil || civil.some((l) => !l.dep)) return null;
+  return civil.map((l) => ({ dep: l.dep as RmpLegClock, arr: l.arr }));
 }

@@ -558,6 +558,11 @@ class _Put:
     def call(self, m, p, b=None, **_): self.puts.append(b)
 _p = _Put(); rmp.refile_bookings(_p, 1, [bad[5], bad[6]])
 check('refile clears both links', all(x['day_id'] is None and x.get('end_day_id', 'x') is None for x in _p.puts), _p.puts)
+# P7 R2 (Opus 5, Sol 5): check names the end that is filed wrong, with its own date.
+_bw = {'days': [{'id': 1, 'date': '2026-11-06'}, {'id': 3, 'date': '2026-11-08'}, {'id': 4, 'date': '2026-11-09'}],
+       'reservations': [{'id': 12, 'type': 'car', 'title': 'Hertz', 'reservation_time': '2026-11-06T10:30', 'reservation_end_time': '2026-11-09T03:15', 'day_id': 1, 'end_day_id': 4}]}
+_wl = rmp.wrong_day_line(rmp.misfiled_bookings(_bw)[0], _bw)
+check('WRONG DAY names the misfiled return, not the pickup date', 'ends 2026-11-09 03:15 (rally day 2026-11-08) but is filed under 2026-11-09' in _wl and 'starts' not in _wl, _wl)
 
 # Arriving 02:10 CST on the fall-back night after 30 min + 10 buffer is leaving 01:30, flagged (Panel FT3 R3, Sol).
 _x, _y = stop('00:50', lodge, 'Late service', who=(2,)), stop('02:10', shop, 'Arrive', who=(2,))
@@ -926,6 +931,14 @@ for d in b['days']:
 api, res, err = run_err(b, drive_fn=_drive)
 check('B5: deleted ⚙ rows are not added again', res['added'] == 0 and res['dismissed'] == len(_del) and len(_del) >= 3 and 'DISMISSED' in err, (res, err))
 check('B5: a run with nothing changed writes nothing (memory included)', getattr(api, 'writes', 0) == 0, (getattr(api, 'writes', 0), api.added))
+# P8 R1 (Opus 10): a ⚙ row an older fill wrote at another time is rewritten in place: it keeps its id (the calendar event).
+_b10 = copy.deepcopy(b)
+_aut = next(n for d in _b10['days'] for n in d['notes_items'] if n['text'].startswith(AUTO) and n.get('time'))
+_aut_id, _aut_time = _aut['id'], _aut['time']
+_aut['time'] = '00:01' if _aut_time != '00:01' else '00:02'
+api, res, err = run_err(_b10, drive_fn=_drive)
+_back = next((n for d in _b10['days'] for n in d['notes_items'] if n['id'] == _aut_id), None)
+check('a ⚙ row at an older time is rewritten in place with its id', res.get('updated', 0) >= 1 and _back is not None and _back['time'] == _aut_time and res['added'] == 0, (res, _back))
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rmp.cmd_check(Fake(b), SimpleNamespace(trip='1', fix=False, plan=None))
@@ -1373,6 +1386,10 @@ check('Crew 3 gets no Friday ⚙ bed from the walk-around row (CHECK instead)', 
 check('no CHECK for crew up early from home (Boise tow crew on Thursday)', not any(c.startswith('2026-11-05') for c in res['check']), res['check'])
 check('a Friday bed for Crew 3 (room from Saturday) is reported', any(c.startswith('2026-11-06') and 'no stay booked that night' in c and 'no ⚙ bed written' in c for c in res['check']), (res['check'], err[-600:]))
 check('the report is printed as CHECK', 'CHECK: 2026-11-06' in err, err[-600:])
+# P7 R2 (Sol 6): the Friday meal that assumes Crew 3 is there carries the same diagnostic on the row, people unchanged.
+_fri_meals = [r for r in auto_people(b, _fri['id']) if any(r[1].startswith(m) for m in ('Breakfast', 'Lunch', 'Dinner')) and 10 in r[2]]
+check('a Friday meal naming Crew 3 says no stay is booked that night', _fri_meals and all('no stay booked that night' in r[1] for r in _fri_meals), auto_people(b, _fri['id']))
+check('the flag is not part of the row\'s identity for dismissal', rmp.memory_line('2026-11-06', '18:30', AUTO + ' Dinner' + rmp.PRESENCE_FLAG.format(name='Crew 3'), [10]) == rmp.memory_line('2026-11-06', '18:30', AUTO + ' Dinner', [10]), '')
 # P5 R5 (Fable F2): check repeats the last fill's CHECK lines, under the stored report, until the next fill.
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
@@ -1390,7 +1407,11 @@ check('rmp.py AIRPORT_ZONE zones match rally.ts', _tsz == dict(rmp.AIRPORT_ZONE)
 for _t, _l, _exp in [('DL 4150 MQT to MSP (CT)', '', (True, True)), ('DL 4150 MQT TO MSP (CT)', '', (True, True)), ('DL 4150 · flight to Minneapolis · MQT → MSP (CT)', '', (True, True)),
                      ('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', '', (True, False)), ('DL 2387 08:15 (CT)', '', (True, False)), ('DL 1 MSP 13:10 (CT)', '', (True, False)),
                      ('DL 4150 MQT MSP', '', (True, True)), ('DL 1 08:00 (CT) MQT 10:30', '', (True, True)), ('DL 4150', 'Marquette Sawyer (MQT, Eastern) → Minneapolis–St Paul (MSP, Central)', (True, True)),
-                     ('Flight MSP to Marquette', '', (True, False)), ('DL 3911 Minneapolis 13:10 to Marquette 15:30', '', (False, False)), ('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', (False, True)), ('Flight out of MSP 13:10 (CT)', 'MSP to UIN', (True, False))]:
+                     ('Flight MSP to Marquette', '', (True, False)), ('DL 3911 Minneapolis 13:10 to Marquette 15:30', '', (False, False)), ('UA 5 UIN 13:10 → MQT 16:40 (ET)', '', (False, True)), ('Flight out of MSP 13:10 (CT)', 'MSP to UIN', (True, False)),
+                     # P7 (Astra 1, Sol 1): per-end evidence
+                     ('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', '', (True, True)), ('DL 4150 MQT 06:00 (ET), arrives Unlisted Field 06:25', '', (True, False)), ('DL 4150 MQT 06:00 America/New_York', '', (True, False)),
+                     ('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'MSP Terminal 1', (True, False)), ('DL 1712 PDX 05:55 (PT) → MSP 11:25 (CT)', 'MSP Terminal 1', (True, True)),
+                     ('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Lehigh Valley International Airport (ABE, ET)', (True, True)), ('DL 3911 MSP 13:10 (CT) → ABE 15:30', 'Minneapolis–St Paul (MSP, Central)', (True, False))]:
     check(f'flight_ends {_t!r} {_l!r}', rmp.flight_ends(_t, _l) == _exp, (rmp.flight_ends(_t, _l), _exp))
 check('_ANY_ZONE: abbreviations only in capitals, names in any case (Neon 1)', [m.group(0) for m in rmp._ANY_ZONE.finditer('est. Mt view 20:30 ET (ct) (Eastern) eastern time')] == ['ET', '(Eastern)', 'eastern time'], [m.group(0) for m in rmp._ANY_ZONE.finditer('est. Mt view 20:30 ET (ct) (Eastern) eastern time')])
 check('clock conflict seen despite "est." in the text', rmp.clock_conflict('Pre-event call 20:30 ET / 18:30 MT, est. 1 h, Mt view room', '2026-11-05', 21 * 60 + 30) is not None, '')
@@ -1440,6 +1461,16 @@ v = out.getvalue()
 check('check accepts "MQT TO MSP (CT)" and the arrow after prose', 'DL 4150' not in v, v)
 check('check flags a separator-free arrival with no zone basis', "'DL 3911 MSP 13:10 (CT), arrival ABE 15:30' names no zone or airport for its arrival:" in v, v)
 check('a linked venue is a zone basis', 'DL 2387' not in v, v)
+_b12c = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'location': 'MSP Terminal 1', 'travelers': []},
+                               {'id': 2, 'type': 'other', 'title': 'DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'location': '', 'travelers': []},
+                               {'id': 3, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT) → ABE 15:30', 'location': 'Lehigh Valley International Airport (ABE, ET)', 'travelers': []}])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b12c), SimpleNamespace(trip='1', fix=False, plan=None))
+v = out.getvalue()
+check('check warns about a repeated origin with no arrival basis (P7, Sol 1c)', "'DL 3911 MSP 13:10 (CT), arrival ABE 15:30' names no zone or airport for its arrival:" in v, v)
+check('check accepts an arrival clause and a located arrival tag (P7, Astra 1a, Sol 1d)', 'DL 4150' not in v and '→ ABE' not in v, v)
+check('same_zone: Detroit and New York are one zone, Chicago is not', rmp.same_zone('America/Detroit', 'America/New_York') and not rmp.same_zone('America/Chicago', 'America/New_York'), '')
 check('check leaves a tow between three-letter places alone', 'Tow RRC' not in v, v)
 
 # P6 R1 (Opus N1, Sol 5): at a pin two stages share, the suggestion names the stage's own line, or none.
@@ -1487,3 +1518,40 @@ check('check warns about the clock conflict', "⚠ clock: 2026-11-05 'Pre-event 
 
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)
+
+# P7: a typed Flight's or Rental's own endpoint zones win over its text (the app's rmpStructuredZones).
+check('endpoint_ends: a typed flight with two zoned endpoints has both ends', rmp.endpoint_ends({'type': 'flight', 'endpoints': [{'role': 'from', 'timezone': 'America/Detroit'}, {'role': 'to', 'lat': 44.88, 'lng': -93.22}]}) == (True, True), '')
+check('endpoint_ends: an endpoint with neither zone nor coordinates says nothing', rmp.endpoint_ends({'type': 'flight', 'endpoints': [{'role': 'from', 'timezone': 'America/Detroit'}, {'role': 'to', 'name': 'Unlisted Field'}]}) == (True, None), '')
+check('endpoint_ends: a text-typed booking has no endpoint ends', rmp.endpoint_ends({'type': 'other', 'title': 'DL 4150 MQT → MSP'}) == (None, None), '')
+check('endpoint_ends: metadata zones count', rmp.endpoint_ends({'type': 'car', 'metadata': {'departure_timezone': 'America/Chicago', 'arrival_timezone': 'America/Detroit'}}) == (True, True), '')
+_b13 = dict(_b, reservations=[{'id': 1, 'type': 'flight', 'title': 'DL 3911', 'location': '', 'travelers': [{'user_id': 1}],
+                               'endpoints': [{'role': 'from', 'code': 'MSP', 'timezone': 'America/Chicago'}, {'role': 'to', 'code': 'ABE', 'lat': 40.65, 'lng': -75.44}]},
+                              {'id': 2, 'type': 'flight', 'title': 'DL 4150', 'location': '', 'travelers': [],
+                               'endpoints': [{'role': 'from', 'code': 'MQT', 'timezone': 'America/Detroit'}, {'role': 'to', 'name': 'Unlisted Field'}]}])
+with contextlib.redirect_stdout(io.StringIO()) as _out13:
+    rmp.cmd_check(_CheckFake(_b13), SimpleNamespace(trip='1', fix=False, plan=None))
+_o13 = _out13.getvalue()
+check('check: a typed flight with zoned endpoints gets no zone warning (P7)', "'DL 3911' names no zone" not in _o13, _o13)
+check('check: a typed flight whose arrival endpoint has no zone basis is flagged for its arrival (P7)', "'DL 4150' names no zone or airport for its arrival" in _o13, _o13)
+check('check: a flight with no travelers is flagged (F1)', "'DL 4150' has no travelers" in _o13 and "'DL 3911' has no travelers" not in _o13, _o13)
+
+# P7 R1 (Astra 1): each field splits on its own: an arrow in the location must not stop the title's arrival clause.
+check('flight_ends: arrival clause in the title with an arrow in the location keeps both ends', rmp.flight_ends('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'Marquette → Minneapolis') == (True, True), str(rmp.flight_ends('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', 'Marquette → Minneapolis')))
+check('flight_ends: the same title with an empty location is unchanged', rmp.flight_ends('DL 4150 MQT 06:00, arrives MSP 06:25 (CT)', '') == (True, True), '')
+# P7 R1 (Sol 3): a linked venue that is the flight's origin is no arrival evidence.
+check('linked_place_is_origin: the departure airport\'s venue', rmp.linked_place_is_origin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', '', 'Sawyer/MQT') is True, '')
+check('linked_place_is_origin: a Marquette venue for a flight out of Marquette', rmp.linked_place_is_origin('DL 4150 Marquette 06:00 (ET), arrives Unlisted Field 06:25', '', 'Marquette Sawyer International') is True, '')
+check('linked_place_is_origin: the destination\'s venue is not the origin', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT), arrival ABE 15:30', '', 'RRC shop (MQT)') is False and rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → MQT 15:30', '', 'RRC shop (MQT)') is False, '')
+# P7 R2 (Sol 3): each field on its own: the origin repeated in Location is still the origin; a genuine destination is not.
+check('linked_place_is_origin: the origin repeated in Location', rmp.linked_place_is_origin('DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'Sawyer International Airport (MQT)', 'Sawyer International Airport (MQT)') is True, '')
+check('linked_place_is_origin: a genuine linked destination', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → Unlisted Field 15:30', 'RRC shop, Marquette', 'RRC shop') is False, '')
+check('linked_place_is_origin: an arrival code in an unsplit Location', rmp.linked_place_is_origin('DL 3911 MSP 13:10 (CT) → MQT 15:30', 'Sawyer (MQT)', 'Sawyer (MQT)') is False, '')
+_b14 = dict(_b, places=[{'id': 9, 'name': 'Sawyer/MQT', 'lat': 46.35, 'lng': -87.4}, {'id': 10, 'name': 'RRC shop (MQT)', 'lat': 46.55, 'lng': -87.4}],
+            reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25', 'location': '', 'travelers': [], 'place_id': 9},
+                          {'id': 2, 'type': 'other', 'title': 'DL 3911 MSP 13:10 (CT), arrival ABE 15:30', 'location': '', 'travelers': [], 'place_id': 10}])
+with contextlib.redirect_stdout(io.StringIO()) as _out14:
+    rmp.cmd_check(_CheckFake(_b14), SimpleNamespace(trip='1', fix=False, plan=None))
+_o14 = _out14.getvalue()
+check('check: a flight linked to its origin airport is still asked for its arrival (Sol 3)', "'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25' names no zone or airport for its arrival" in _o14, _o14)
+check('check: a flight linked to its destination venue is not asked (Sol 3)', "'DL 3911" not in _o14, _o14)
+check('check: a typed flight with no endpoints gets the form advice (Fable F5)', 'pick its airports' in (lambda: (contextlib.redirect_stdout(_o := io.StringIO()).__enter__(), rmp.cmd_check(_CheckFake(dict(_b, reservations=[{'id': 3, 'type': 'flight', 'title': 'DL 1712', 'location': '', 'travelers': [{'user_id': 1}], 'endpoints': []}])), SimpleNamespace(trip='1', fix=False, plan=None)), _o.getvalue())[-1])(), '')
