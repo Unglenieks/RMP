@@ -1406,6 +1406,33 @@ def leg_order_problems(r: dict) -> list[str]:
     return out
 
 
+def leg_filing_problems(r: dict, id_of: dict) -> list[str]:
+    """P9 R1 (Sol 3, Neon 2): a multi-leg Flight's legs filed off the 04:00 rule the server files the booking's ends by: each
+    leg end with a civil date and clock (dep_date/dep_time, arr_date/arr_time) belongs on its rally day (rally_day_of),
+    and an end the plan has no day for (Tuesday 09:00 after the last day) on none. The last leg's arrival therefore
+    agrees with the booking's end_day_id once the server has filed it."""
+    try:
+        meta = r.get('metadata') or {}
+        for _ in range(2):
+            if isinstance(meta, str):
+                meta = json.loads(meta or '{}')
+        legs = meta.get('legs') if isinstance(meta, dict) else None
+    except Exception:
+        return []
+    if str(r.get('type') or '').lower() != 'flight' or not isinstance(legs, list) or len(legs) < 2:
+        return []
+    out = []
+    for i, leg in enumerate(legs):
+        for side, word in (('dep', 'departure'), ('arr', 'arrival')):
+            date, time = str(leg.get(f'{side}_date') or ''), str(leg.get(f'{side}_time') or '')
+            if not (re.fullmatch(r'\d{4}-\d{2}-\d{2}', date) and re.match(r'\d{2}:\d{2}', time)):
+                continue
+            want, have = rally_day_of(f"{date}T{time[:5]}", id_of), leg.get(f'{side}_day_id')
+            if have != want:
+                out.append(f"leg {i + 1} {word} {date} {time[:5]} is filed on day {have}, the 04:00 rule says {want if want is not None else 'no day'}: open and Update it")
+    return out
+
+
 def is_transport_text(match: re.Pattern, text: str) -> bool:
     """Whether an Other booking's text reads as a flight, train, bus or ferry: fill-rules transport_match (a word, or an
     airline code and number) or a pair of known airports."""
@@ -2773,6 +2800,8 @@ def cmd_check(api: Api, args) -> None:
                 who_does = 'drives it' if str(r.get('type') or '').lower() == 'car' else 'flies'
                 print(f"  ⚠ people: '{(r.get('title') or '')[:50]}' has no travelers: the plan can't tell who {who_does} (its drives and the map treat it as nobody's)")
         for msg in leg_order_problems(r):
+            print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
+        for msg in leg_filing_problems(r, {d.get('date'): d['id'] for d in b.get('days', [])}):
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
         # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
         # airport named for it, or the booking's linked place (P6 R2, Sol 2: "MSP 13:10 (CT), arrival ABE 15:30" has none

@@ -553,6 +553,15 @@ bad = {r['id']: r for r in rmp.misfiled_bookings(_b)}
 _b2 = {'days': [{'id': 1, 'date': '2026-11-03'}], 'reservations': [{'id': 12, 'type': 'other', 'reservation_time': '2026-11-04T01:30', 'day_id': None}]}
 check('in-trip booking on no day is filed', [r['_rally_day'] for r in rmp.misfiled_bookings(_b2)] == [1], rmp.misfiled_bookings(_b2))
 check('off-trip booking with stale start and end links is repaired', 5 in bad and 6 in bad and bad[6]['_clear_end'], sorted(bad))
+# P9 R1 (Sol 3, Neon 2): a connection's legs follow the server's 04:00 filing: Tue 03:15 on Monday's night, Tue 09:00 on no day.
+_lfids = {'2026-11-08': 8, '2026-11-09': 9}
+_lf = lambda arr_day, arr_time: {'type': 'flight', 'metadata': {'legs': [
+    {'from': 'MQT', 'to': 'MSP', 'dep_date': '2026-11-09', 'dep_time': '22:00', 'dep_day_id': 9, 'arr_date': '2026-11-09', 'arr_time': '23:10', 'arr_day_id': 9},
+    {'from': 'MSP', 'to': 'PDX', 'dep_date': '2026-11-10', 'dep_time': '00:50', 'dep_day_id': 9, 'arr_date': '2026-11-10', 'arr_time': arr_time, 'arr_day_id': arr_day}]}}
+check('leg filing: Tue 03:15 on Monday, Tue 09:00 on no day', rmp.leg_filing_problems(_lf(9, '03:15'), _lfids) == [] and rmp.leg_filing_problems(_lf(None, '09:00'), _lfids) == [],
+      (rmp.leg_filing_problems(_lf(9, '03:15'), _lfids), rmp.leg_filing_problems(_lf(None, '09:00'), _lfids)))
+check('leg filing: Tue 09:00 left on Monday is flagged', len(rmp.leg_filing_problems(_lf(9, '09:00'), _lfids)) == 1 and 'no day' in rmp.leg_filing_problems(_lf(9, '09:00'), _lfids)[0],
+      rmp.leg_filing_problems(_lf(9, '09:00'), _lfids))
 class _Put:
     def __init__(self): self.puts = []
     def call(self, m, p, b=None, **_): self.puts.append(b)
