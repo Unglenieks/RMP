@@ -16,7 +16,7 @@ import { useTripStore } from '../store/tripStore'
 import { rmpEndOnDay } from './bookingClock'
 import { bookingRows } from './printModel'
 import { rmpTimeCell } from './printClock'
-import { RMP_AFTER_PLAN, rmpFollowDay, rmpFollowWaypoints, rmpFormEndDate, rmpNightHint, rmpTransportFormMissing } from './transportDates'
+import { RMP_AFTER_PLAN, rmpFollowDay, rmpHoldsEnd, rmpFollowWaypoints, rmpFormEndDate, rmpNightHint, rmpTransportFormMissing } from './transportDates'
 
 const days = [5, 6, 7, 8, 9].map((d, i) => buildDay({ id: 5 + i, date: `2026-11-0${d}`, day_number: i + 1 }))
 const THU = 5, MON = 9
@@ -30,7 +30,7 @@ function opened(r: Reservation, shell: Shell) {
   const type = transportTypeOf(r.type, 'flight')
   const form = transportFieldsFrom(r, days, type)
   const route = seedTransportRoute(r, readTransportMeta(r), type, days, { isEdit: true, stopDaysFromEndpoints: SHELLS[shell].stop })
-  return { form: { ...form, end_day_id: rmpFollowDay(form.start_day_id, form.end_day_id) }, waypoints: rmpFollowWaypoints(route.waypoints), trainWaypoints: route.trainWaypoints, fromPick: route.fromPick, toPick: route.toPick, carStops: route.carStops }
+  return { form: { ...form, end_day_id: type !== 'flight' && rmpHoldsEnd(r, days) ? form.end_day_id : rmpFollowDay(form.start_day_id, form.end_day_id) }, waypoints: rmpFollowWaypoints(route.waypoints), trainWaypoints: route.trainWaypoints, fromPick: route.fromPick, toPick: route.toPick, carStops: route.carStops }
 }
 const saveOpts = (r: Reservation, shell: Shell): TransportPayloadOptions => ({ reservation: r, prefill: null, budgetEnabled: false, anchorOnStations: SHELLS[shell].anchor, ...(shell === 'desktop' ? { url: '' } : {}) })
 const dateOf = (p: { endpoints?: unknown }, role: string) => ((p.endpoints ?? []) as { role: string; local_date: string | null }[]).find(e => e.role === role)?.local_date
@@ -119,8 +119,8 @@ describe('an end on no day\'s sheet leaves the day views; 03:59 stays on the nig
     expect(a.container.textContent).toContain('19:30 – 03:59 +1')
     a.unmount()
     const b = render(<TransportRow {...base} res={flight('04:00') as unknown as TransportEntry} />)
-    expect(b.container.textContent).toContain('19:30')
-    expect(b.container.textContent).not.toContain('04:00')
+    expect(b.container.textContent).toContain('19:30 → Tue 04:00 (in Bookings)') // the pointer, not a range (P9 R3, Opus 4)
+    expect(b.container.textContent).not.toContain('– 04:00')
   })
 })
 
@@ -137,7 +137,8 @@ describe('the desktop day popover (P9 R2, Sol 2 / Opus 5)', () => {
     const r = buildReservation({ id: 92, type: 'flight', title: 'Home', status: 'confirmed', day_id: MON, end_day_id: null as never, reservation_time: '2026-11-09T19:30', reservation_end_time: '2026-11-10T04:00', endpoints: [] as never })
     render(<DayDetailPanel {...dayDetailProps} day={mon} days={[mon]} reservations={[r]} />)
     await screen.findByText('Home')
-    expect(screen.getByText(/19:30/).textContent).not.toContain('04:00')
+    expect(screen.getByText(/19:30/).textContent).not.toContain('– 04:00')
+    expect(screen.getByText(/19:30/).textContent).toContain('→ Tue 04:00 (in Bookings)')
   })
 })
 

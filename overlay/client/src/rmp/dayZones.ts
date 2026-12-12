@@ -1,7 +1,7 @@
 // RMP: each row's zone on a plan day and the zone tags beside its clocks, for the day's order (dayMerge chronoKeyOf) and
 // for the planner, phone timeline and share page (rmpTag on each merged row). Kept here, not in patch 0024, so the
 // upstream file only calls in (P5 R1, Sol: maintainability). Pure: no store writes, no module state.
-import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpLegCivil, rmpLegZones, rmpStructuredZones, zoneFromText, type RmpLegCivil } from '@trek/shared'
+import { leadingClock, rallyMinutes, rmpBookingAnchors, rmpBookingZonesAt, rmpInstantKey, rmpDayHasBothTags, rmpIsFallBackNight, rmpOccurrenceTag, rmpPlanDayOf, rmpRowClockConflicts, rmpRowMixedZones, rmpRowZones, rmpLegCivil, rmpLegZones, rmpStructuredZones, zoneFromText, type RmpLegCivil } from '@trek/shared'
 import { rmpRouteWhoOf, rmpTravelerIds } from './routeGroups'
 import type { MergedItem } from '../utils/dayMerge'
 import { rmpBookingKey, rmpDayDate, rmpOwnPlaceName, rmpOwnPlaceZone } from './bookingClock'
@@ -161,6 +161,26 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
     }
   }
   return items
+}
+
+/** RMP (P9 R3, Sol 1 / Neon 1): the plan days a multi-leg flight's leg is filed on, for the day views. A stored filing id
+ *  stands. A leg end stored with no filing id but with its civil date (dep_date/arr_date, as the forms save it) is filed by
+ *  that date and its clock (rmpPlanDayOf: a Tue 03:59 departure on Monday's night, Tue 04:00 after the plan on none), so an
+ *  unfiled Tuesday leg stays off Monday's plan. Only an end with neither (a legacy leg) falls back as TREK did: the
+ *  departure to the booking's day, the arrival to the departure's. */
+export function rmpLegDayIds(leg: Any, r: Any, days: readonly { id: number; date?: string | null }[]): { dep: number | null; arr: number | null } {
+  const filed = (id: unknown, date: unknown, time: unknown): number | null | undefined => {
+    if (id != null && id !== '') return Number(id)
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return undefined
+    const iso = typeof time === 'string' && /^\d\d:\d\d/.test(time) ? `${date}T${time.slice(0, 5)}` : null
+    const d = iso ? rmpPlanDayOf(iso, days) : days.find(x => x.date === date)
+    return d ? d.id : null
+  }
+  const d0 = filed(leg?.dep_day_id, leg?.dep_date, leg?.dep_time)
+  const dep = d0 === undefined ? (r?.day_id ?? null) : d0
+  const a0 = filed(leg?.arr_day_id, leg?.arr_date, leg?.arr_time)
+  const arr = a0 === undefined ? dep : a0
+  return { dep, arr }
 }
 
 /** A multi-leg flight's legs on their civil dates (THE shared reader, rmpLegCivil), for its leg rows in the day plan,

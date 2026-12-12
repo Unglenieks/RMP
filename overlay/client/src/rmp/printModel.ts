@@ -170,7 +170,8 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     if (r.accommodation_id != null || /^(hotel|lodging|accommodation|parking)$/.test(String(r.type)) || (!/T\d\d:\d\d/.test(st) && !/T\d\d:\d\d/.test(en))) return []
     const whoIds = travelerIds(r)
     const endDay = r.end_day_id ?? r.day_id
-    const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || Number(endDay) === Number(r.day_id ?? endDay)
+    // A booking picked up before the plan (no start day) and returned on a plan day prints its "· ends" row there (P9 R3, Neon 2).
+    const oneDay = !/T\d\d:\d\d/.test(en) || endDay == null || (r.day_id != null && Number(endDay) === Number(r.day_id))
     const startHere = /T\d\d:\d\d/.test(st) && filedOn(r.day_id, st)
     // A one-day row's end whose rally day (04:00 rule) is after this day is on no day's sheet: the row prints its start
     // only, the Bookings appendix the whole itinerary (P9 R2, Sol 2: "1930 PT–0400 +1 ET", "0800 +1 MT" on Monday).
@@ -198,7 +199,9 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     const out: Row[] = []
     if (startHere) {
       const k = keyOf(st)
-      out.push({ ...base, where: whereAt(oneDay ? 'both' : 'from'), time: st.slice(11, 16), end: oneDay && endShown ? en.slice(11, 16) : null, what: titled + (oneDay ? '' : ' · starts'),
+      // An end on no day's sheet is pointed to: "→ Tue 0400 (in Bookings)" (P9 R3, Opus 4).
+      const off = oneDay && /T\d\d:\d\d/.test(en) && !endShown ? ` → ${new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${en.slice(0, 10)}T12:00:00Z`))} ${en.slice(11, 13)}${en.slice(14, 16)} (in Bookings)` : ''
+      out.push({ ...base, where: whereAt(oneDay ? 'both' : 'from'), time: st.slice(11, 16), end: oneDay && endShown ? en.slice(11, 16) : null, what: titled + (oneDay ? off : ' · starts'),
         order: 2e6 + Number(r.id || 0), zone: zz.start, endZone: oneDay ? zz.end : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && zz.endUnknown,
         endNextDay: oneDay && endShown ? en.slice(0, 10) > String(day.date) : undefined })
     }

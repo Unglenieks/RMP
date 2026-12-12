@@ -3,6 +3,7 @@
 // next date is the end of the plan day: "+1", sorted last (Panel FT3 R5, Sol). A clock with no date keeps the rule.
 import { isAfterMidnight, rallyClock, rallyMinutes, rmpBookingEndUnknown, rmpBookingZoneSides, rmpBookingZones, rmpBookingZonesAt, rmpBookingZonesKnown, rmpBookingZonesOnDays, rmpDayAnchors, rmpIsFlightLike, rmpLegZones, rmpLinkedPlaceIsOrigin, rmpStructuredZones, rmpWithLegs, type RmpBookingZones, type RmpDayBooking, type RmpZoneRow } from '@trek/shared'
 import { useTripStore } from '../store/tripStore'
+import { splitReservationDateTime } from '../utils/formatters'
 import { placeZone } from './printModel'
 import { rmpTravelerIds } from './routeGroups'
 
@@ -209,4 +210,30 @@ export function rmpEndDayMark(startIso: string | null | undefined, endIso: strin
   if (days <= 0) return rmpBookingNextDay(endIso, clock, endDayId) ? '+1' : ''
   if (days === 1 && isAfterMidnight(clock)) return '+1'
   return new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${end}T12:00:00Z`))
+}
+
+/** RMP (P9 R3, Opus 4): the pointer a day row adds when its end is on no day's sheet: "→ Tue 04:00 (in Bookings)". `fmt`
+ *  formats a clock as the row does. Empty when the end is on the day or has no date. */
+export function rmpOffSheetEnd(raw: string | null | undefined, dayId: number | null | undefined, fmt: (clock: string) => string = c => c): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(raw ?? ''))
+  if (!m || rmpEndOnDay(raw, dayId)) return ''
+  const wd = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${m[1]}T12:00:00Z`))
+  return `→ ${wd} ${fmt(m[2])} (in Bookings)`
+}
+
+/** RMP (P9 R2 / R3, Opus 5 / Opus 1): a booking's clocks on a day list (the desktop day popover, the phone day sheet): each
+ *  dated clock on the night after the day marked "+1", then its zone tag; an end on another day marked by rmpEndDayMark
+ *  ("+1" or its weekday); an end on no day's sheet left out, with a pointer to Bookings. `fmt` formats a clock. */
+export function rmpDaySpanText(r: Parameters<typeof rmpBookingCardTags>[0] & { end_day_id?: number | null }, dayId: number, fmt: (clock: string) => string): string {
+  const clockOf = (raw: string | null | undefined) => splitReservationDateTime(raw).time // TREK's reading, a stored meridiem too
+  const st = r.reservation_time, en = r.reservation_end_time
+  const s = clockOf(st), e = clockOf(en)
+  const [ts, te] = rmpBookingCardTags(r)
+  const dated = (raw: string | null | undefined) => /^\d{4}-\d{2}-\d{2}T/.test(String(raw ?? ''))
+  const start = s ? fmt(s) + (dated(st) && rmpBookingNextDay(st, s, dayId) ? ' +1' : '') + (ts ? ` ${ts}` : '') : ''
+  const endOn = !!e && (r.end_day_id != null || rmpEndOnDay(en, dayId))
+  const mark = endOn ? rmpEndDayMark(st, en, r.end_day_id ?? r.day_id) : ''
+  const end = endOn ? `${fmt(e!)}${mark ? ` ${mark}` : ''}${te ? ` ${te}` : ''}` : ''
+  const off = e && !endOn ? rmpOffSheetEnd(en, dayId, fmt) : ''
+  return (start ? [start, end].filter(Boolean).join(' – ') : end ? `– ${end}` : '') + (off ? ` ${off}` : '')
 }
