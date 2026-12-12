@@ -296,7 +296,7 @@ index 0f5cfb8..89c2389 100644
  }
  
 diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
-index cc170bd..386e67e 100644
+index cc170bd..5ed26d2 100644
 --- a/client/src/components/Planner/bookings/bookingFacts.ts
 +++ b/client/src/components/Planner/bookings/bookingFacts.ts
 @@ -3,6 +3,8 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
@@ -329,7 +329,7 @@ index cc170bd..386e67e 100644
 -    day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
 +  // RMP: each end named by its civil date (rmp/transportDates rmpBookingDayLabel; P8 R1–R3, Opus 4 / Opus 6 / Sol 3), a
 +  // booking filed on no day included ("Tue, Nov 10 (after the plan)"; P9 R1, Sol 3 / Neon 2).
-+  const rmpDay = rmpBookingDayLabel(c.days, span, startDt.date, endDt.date, dayName)
++  const rmpDay = rmpBookingDayLabel(c.days, span, startDt.date, endDt.date, dayName, { start: startDt.time, end: endDt.time })
 +  if (rmpDay) {
 +    day = { label: rmpDay.label, date: span.start && !rmpDay.datesOnly ? linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale) : null, range: rmpDay.range }
    } else if (startDt.date) {
@@ -515,7 +515,7 @@ index 79e3c6e..237350a 100644
            {res.notes?.trim() && (
              <button type="button" onClick={onView} className="block w-full text-start">
 diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
-index 1bc8c45..0084265 100644
+index 1bc8c45..f6bdf9e 100644
 --- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
 +++ b/client/src/mobile/screens/trip/tabs/transportsModel.ts
 @@ -1,6 +1,9 @@
@@ -544,7 +544,7 @@ index 1bc8c45..0084265 100644
 +    : timeRange(startDt.time, endDt.time, locale, timeFormat)
 +  // RMP: the days named by the civil dates beside them, as on the desktop and share cards (P9, Neon 2 / Opus 4).
 +  const rmpDays = (useTripStore.getState().days || []) as Day[]
-+  const rmpDay = startDay || startDt.date ? rmpBookingDayLabel(rmpDays.length ? rmpDays : [startDay, endDay].filter((d): d is Day => !!d), { start: startDay, end: endDay }, startDt.date, endDt.date, dayLabel) : null
++  const rmpDay = startDay || startDt.date ? rmpBookingDayLabel(rmpDays.length ? rmpDays : [startDay, endDay].filter((d): d is Day => !!d), { start: startDay, end: endDay }, startDt.date, endDt.date, dayLabel, { start: startDt.time, end: endDt.time }) : null
 +  const rangeEnd = rmpDay?.range ? (endDay ?? startDay) : undefined
 +  const dayValue = rmpDay
 +    ? rmpDay.label.replace(' → ', ' – ')
@@ -732,4 +732,29 @@ index 84d20a0..e72ff7d 100644
 +      .then(() => toast.success(`${r.title || 'Booking'}: ${next}.`, 6000, { label: 'Undo', onClick: () => { void toggleReservationStatus(tripId, r.id) } }))
        .catch(() => toast.error(t('reservations.toast.updateError')))
    }
+ 
+diff --git a/client/src/components/Planner/dayDetailModel.ts b/client/src/components/Planner/dayDetailModel.ts
+index da91342..6340350 100644
+--- a/client/src/components/Planner/dayDetailModel.ts
++++ b/client/src/components/Planner/dayDetailModel.ts
+@@ -7,7 +7,7 @@ type Translate = (key: string, params?: Record<string, string | number>) => stri
+  * on one of the day's stops and the ones booked on the day itself. `pinnedAway` leaves
+  * a booking whose stop sits on another day to that stop (#2604).
+  */
+-export function dayBookings<R extends Pick<Reservation, 'type' | 'assignment_id' | 'day_id'>>(
++export function dayBookings<R extends Pick<Reservation, 'type' | 'assignment_id' | 'day_id'> & { end_day_id?: number | null }>(
+   dayId: number,
+   dayAssignments: { id: number }[],
+   reservations: R[],
+@@ -16,7 +16,10 @@ export function dayBookings<R extends Pick<Reservation, 'type' | 'assignment_id'
+   return reservations.filter((r) => {
+     if (r.type === 'hotel') return false;
+     if (r.assignment_id && dayAssignments.some((a) => a.id === r.assignment_id)) return true;
+-    return r.day_id === dayId && !pinnedAway?.(r);
++    // RMP (P9 R4, Opus 3): a booking that ends on the day it did not start on (a return, an arrival, a pickup before the
++    // plan) is listed there too, as its end (rmpDaySpanText).
++    const endsHere = r.end_day_id != null && r.end_day_id === dayId && r.day_id !== dayId;
++    return (r.day_id === dayId || endsHere) && !pinnedAway?.(r);
+   });
+ }
  

@@ -1,5 +1,5 @@
 diff --git a/client/src/utils/dayMerge.ts b/client/src/utils/dayMerge.ts
-index 33d6b74..71805dd 100644
+index 33d6b74..1622899 100644
 --- a/client/src/utils/dayMerge.ts
 +++ b/client/src/utils/dayMerge.ts
 @@ -1,4 +1,5 @@
@@ -27,7 +27,7 @@ index 33d6b74..71805dd 100644
    if (!startDayId || startDayId === endDayId) return 'single'
    if (dayId === startDayId) return 'start'
    if (dayId === endDayId) return 'end'
-@@ -193,16 +199,19 @@ export function expandFlightLegsForDay(
+@@ -193,20 +199,25 @@ export function expandFlightLegsForDay(
    if (!legs) return [r]
    const dateOf = (id: number | null): string | null => (id == null ? null : (days.find(d => d.id === id)?.date ?? null))
    const thisOrder = getDayOrder(dayId)
@@ -36,22 +36,33 @@ index 33d6b74..71805dd 100644
    legs.forEach((leg, i) => {
 -    const dep = leg.dep_day_id ?? r.day_id ?? null
 -    const arr = leg.arr_day_id ?? dep
+-    if (dep == null) return
+-    const depOrder = getDayOrder(dep)
+-    const arrOrder = getDayOrder(arr ?? dep)
 +    // RMP: each end filed by its own civil date when it has one (P9 R3, Sol 1 / Neon 1: an unfiled Tuesday leg fell back
 +    // to the booking's Monday); a leg on no plan day is off the day views, kept in Bookings.
++    // The row keeps the resolved ids, so a leg that departs before the plan (DL 975 Wed 23:00 PT → Thu 05:05 CT) is an
++    // arrival on Thursday, its phase 'end' (P9 R4, Sol 3).
 +    const ids = rmpLegDayIds(leg, r, days)
-+    const dep = ids.dep ?? ids.arr, arr = ids.arr ?? ids.dep
-     if (dep == null) return
-     const depOrder = getDayOrder(dep)
-     const arrOrder = getDayOrder(arr ?? dep)
++    const first = ids.dep ?? ids.arr, last = ids.arr ?? ids.dep
++    if (first == null) return
++    const depOrder = getDayOrder(first)
++    const arrOrder = getDayOrder(last ?? first)
      if (!(thisOrder >= depOrder && thisOrder <= arrOrder)) return
 -    const depDate = dateOf(dep)
 -    const arrDate = dateOf(arr ?? dep)
-+    const depDate = civil?.[i]?.dep?.date ?? dateOf(dep) // RMP: the leg's civil date by THE shared reader (P8 R1, Sol 1)
-+    const arrDate = civil?.[i]?.arr?.date ?? dateOf(arr ?? dep)
++    const depDate = civil?.[i]?.dep?.date ?? leg.dep_date ?? dateOf(ids.dep) // RMP: the leg's civil date by THE shared reader (P8 R1, Sol 1)
++    const arrDate = civil?.[i]?.arr?.date ?? leg.arr_date ?? dateOf(last ?? first)
      out.push({
        ...r,
-       day_id: dep,
-@@ -299,6 +308,9 @@ export function getTransportForDay(opts: {
+-      day_id: dep,
+-      end_day_id: arr ?? dep,
++      day_id: ids.dep,
++      end_day_id: last ?? first,
+       reservation_time: leg.dep_time ? (depDate ? `${depDate}T${leg.dep_time}` : leg.dep_time) : null,
+       reservation_end_time: leg.arr_time ? (arrDate ? `${arrDate}T${leg.arr_time}` : leg.arr_time) : null,
+       // Each leg carries its OWN saved position (not the booking's) so items can be
+@@ -299,6 +310,9 @@ export function getTransportForDay(opts: {
      const startDayId = r.day_id
      const endDayId = r.end_day_id ?? startDayId
  
@@ -61,7 +72,7 @@ index 33d6b74..71805dd 100644
      if (startDayId == null) return false
  
      if (endDayId !== startDayId) {
-@@ -390,13 +402,8 @@ export function chronoKeyOf(
+@@ -390,13 +404,8 @@ export function chronoKeyOf(
    dayId: number,
    getDisplayTime: DisplayTimeOf
  ): (it: MergedItem) => number | null {
@@ -77,7 +88,7 @@ index 33d6b74..71805dd 100644
  }
  
  /**
-@@ -704,6 +711,17 @@ export function getMergedItems(opts: {
+@@ -704,6 +713,17 @@ export function getMergedItems(opts: {
    dayTransports: any[]
    dayId: number
    getDisplayTime?: (r: any, dayId: number) => string | null
@@ -133,7 +144,7 @@ index 712b4fd..a041778 100644
 +  })
 +})
 diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
-index 128e30d..8634afa 100644
+index 128e30d..1812995 100644
 --- a/client/src/components/Planner/DayPlanSidebar.tsx
 +++ b/client/src/components/Planner/DayPlanSidebar.tsx
 @@ -1,5 +1,5 @@
@@ -405,7 +416,7 @@ index 128e30d..8634afa 100644
 -                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (rmpBookingNextDay(displayTime, dispTime, day.id) ? ' +1' : '') : '', // RMP: by the booking's own date
 -                                  spanPhase === 'single' && endTime ? `– ${formatTime(endTime, locale, timeFormat)}${rmpBookingNextDay(res.reservation_end_time, endTime, day.id) ? ' +1' : ''}` : '',
 +                                  dispTime ? formatTime(dispTime, locale, timeFormat) + (rmpBookingNextDay(displayTime, dispTime, day.id) ? ' +1' : '') + (item.rmpTag?.start ? ` ${item.rmpTag.start}` : '') : '', // RMP: by the booking's own date; zone tag
-+                                  spanPhase === 'single' && endTime ? rmpOffSheetEnd(res.reservation_end_time, day.id, c => formatTime(c, locale, timeFormat)) : '', // RMP: "→ Tue 04:00 (in Bookings)" (P9 R3, Opus 4)
++                                  (spanPhase === 'single' || ((res as { __leg?: unknown }).__leg && spanPhase === 'start')) && endTime ? rmpOffSheetEnd(res.reservation_end_time, day.id, c => formatTime(c, locale, timeFormat), item.rmpTag?.end ?? '') : '', // RMP: "→ Tue 04:00 MT (in Bookings)" (P9 R3, Opus 4; R4: its zone)
 +                                  spanPhase === 'single' && endTime && rmpEndOnDay(res.reservation_end_time, day.id) /* RMP (P9 R2, Sol 2) */ ? `– ${formatTime(endTime, locale, timeFormat)}${rmpBookingNextDay(res.reservation_end_time, endTime, day.id) ? ' +1' : ''}${item.rmpTag?.end ? ` ${item.rmpTag.end}` : ''}` : '',
                                  ].filter(Boolean).join(' ')
                                  // The zone a leg's time is read in. Written out it took the width
@@ -432,7 +443,7 @@ index 128e30d..8634afa 100644
                              )}
                              <RmpNotePeopleLine note={note} tripId={tripId} className="mt-0.5 text-[11px] text-content-faint" />
 diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
-index 6273a54..a6d0801 100644
+index 6273a54..44efbc3 100644
 --- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 +++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
 @@ -1,5 +1,5 @@
@@ -471,7 +482,7 @@ index 6273a54..a6d0801 100644
    res: TransportEntry
    dayId: number
    chrome: RowChrome
-@@ -274,12 +276,13 @@ export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen }: {
+@@ -274,13 +276,16 @@ export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen }: {
    const Icon = RES_ICONS[res.type as keyof typeof RES_ICONS] || Ticket
    const phase = getSpanPhase(res, dayId)
    const start = splitReservationDateTime(getDisplayTimeForDay(res, dayId)).time
@@ -483,11 +494,22 @@ index 6273a54..a6d0801 100644
      formatTime(clock.slice(0, 5), chrome.language, chrome.timeFormat) + (rmpBookingNextDay(raw, clock, dayId) ? ' +1' : '')
    const time = start
 -    ? `${bt(start, getDisplayTimeForDay(res, dayId))}${phase === 'single' && end ? ` – ${bt(end, res.reservation_end_time)}` : ''}`
-+    ? `${bt(start, getDisplayTimeForDay(res, dayId))}${rmpTag?.start ? ` ${rmpTag.start}` : ''}${phase === 'single' && end ? ` – ${bt(end, res.reservation_end_time)}${rmpTag?.end ? ` ${rmpTag.end}` : ''}` : ''}${phase === 'single' && !end ? ((o: string) => (o ? ` ${o}` : ''))(rmpOffSheetEnd(res.reservation_end_time, dayId, c => formatTime(c, chrome.language, chrome.timeFormat))) : ''}` // RMP: zone tags; "→ Tue 04:00 (in Bookings)" (P9 R3, Opus 4)
++    ? `${bt(start, getDisplayTimeForDay(res, dayId))}${rmpTag?.start ? ` ${rmpTag.start}` : ''}${phase === 'single' && end ? ` – ${bt(end, res.reservation_end_time)}${rmpTag?.end ? ` ${rmpTag.end}` : ''}` : ''}` // RMP: zone tags
      : ''
++  // RMP: "→ Tue 04:00 MT (in Bookings)" on its own line, so a 390 px row keeps its title (P9 R3, Opus 4; R4, all seats).
++  const rmpPointer = start && ((phase === 'single' && !end) || ((res as { __leg?: unknown }).__leg && phase === 'start')) ? rmpOffSheetEnd(res.reservation_end_time, dayId, c => formatTime(c, chrome.language, chrome.timeFormat), rmpTag?.end ?? '') : ''
    const sub = transportSubtitle(res, chrome.t)
    const tripId = useTripStore(st => st.trip?.id)
-@@ -513,8 +516,9 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
+ 
+@@ -304,6 +309,7 @@ export function TransportRow({ res, dayId, chrome, reorder, drag, onOpen }: {
+             <span dir="auto" className="min-w-0 truncate text-[0.875rem] font-semibold">{res.title}</span>
+             {time && <span className={TIME_CHIP}>{time}</span>}
+           </div>
++          {rmpPointer && <div data-rmp-pointer className="mt-px truncate font-geist text-[0.71875rem] text-m-muted">{rmpPointer}</div>}
+           {sub && <div className="mt-px truncate font-geist text-[0.71875rem] text-m-muted">{sub}</div>}
+           {res.type === 'flight' && tripId != null && <MPlanFlightLine tripId={tripId} reservationId={res.id} legIndex={res.__leg?.index ?? 0} />}
+         </div>
+@@ -513,8 +519,9 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
  }
  
  export function ConnRow({ seg, onTap }: { seg: RouteSegment; onTap?: (e: MouseEvent) => void }) {
@@ -499,7 +521,7 @@ index 6273a54..a6d0801 100644
    // Tap to change the leg's mode (#1281).
    const inner = <TravelLine seg={seg} />
    const cls = 'mt-[6px] flex w-full items-center gap-2 py-px text-[color:var(--m-conn)] transition-transform active:scale-[.98]'
-@@ -577,7 +581,8 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
+@@ -577,7 +584,8 @@ export function HotelConnRow({ seg, name, placement, onTap }: {
  
  // ── b5) Day-note row ─────────────────────────────────────────────────────────
  
@@ -509,7 +531,7 @@ index 6273a54..a6d0801 100644
    /** RMP: a tap opens the note's editor outside edit mode too, as a place row's pencil does (field test 3, B9). */
    tapToEdit?: boolean
    note: DayNote
-@@ -590,7 +595,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
+@@ -590,7 +598,7 @@ export function NoteRow({ note, chrome, reorder, drag, onEdit, tapToEdit = false
    const skin = noteSurface(note.color)
    // The time column is a free detail line; only a leading HH:MM is a real time.
    const { time: noteTime, detail } = splitNoteTime(note.time)
@@ -599,7 +621,7 @@ index 7895963..61cf718 100644
              {tl.canExportRoute && tl.routeTargets.length > 0 && (
                <PlanAction icon={MapIcon} label={t('mobileTrip.maps')} onClick={openMaps} />
 diff --git a/client/src/pages/sharedTrip/SharedDayCard.tsx b/client/src/pages/sharedTrip/SharedDayCard.tsx
-index 0afe1f7..55e2081 100644
+index 0afe1f7..fc426cc 100644
 --- a/client/src/pages/sharedTrip/SharedDayCard.tsx
 +++ b/client/src/pages/sharedTrip/SharedDayCard.tsx
 @@ -1,5 +1,5 @@
@@ -691,7 +713,7 @@ index 0afe1f7..55e2081 100644
      : null
    return (
      <div className="flex items-start gap-2.5 rounded-xl px-2 py-2">
-@@ -174,18 +188,19 @@ export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
+@@ -174,18 +188,20 @@ export function PlaceRow({ place, notes, number, category }: PlaceRowProps) {
    )
  }
  
@@ -701,20 +723,24 @@ index 0afe1f7..55e2081 100644
    const timeFormat = useSettingsStore(s => s.settings.time_format)
    const color = typeInfo(r.type).color
    // A leg carries its own times; the booking's span decides which of its two a day shows.
-   const phase = r.__leg ? 'single' : getSpanPhase(r, dayId)
-   const start = splitReservationDateTime(r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)).time
+-  const phase = r.__leg ? 'single' : getSpanPhase(r, dayId)
+-  const start = splitReservationDateTime(r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)).time
 -  const end = phase === 'single' ? splitReservationDateTime(r.reservation_end_time).time : null
++  // RMP: a leg's phase too: its departure on its departure day, its arrival on its arrival day (P9 R4, Opus 1 / Sol 3).
++  const phase = getSpanPhase(r, dayId)
++  const start = splitReservationDateTime(getDisplayTimeForDay(r, dayId)).time
 +  const end = phase === 'single' && rmpEndOnDay(r.reservation_end_time, dayId) ? splitReservationDateTime(r.reservation_end_time).time : null // RMP: an end on no day's sheet stays in Bookings (P9 R2, Sol 2)
    // RMP: a booking after midnight shows +1, as the rows around it do (Panel FT2 R2, Sol).
    // RMP: by the booking's own date where it has one (a first-day 01:30 is that morning; Panel FT3 R6, Astra).
-   const rawStart = r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)
+-  const rawStart = r.__leg ? r.reservation_time : getDisplayTimeForDay(r, dayId)
 -  const time = [start ? formatTime(start, locale, timeFormat) + (rmpBookingNextDay(rawStart, start, dayId) ? ' +1' : '') : '', end ? formatTime(end, locale, timeFormat) + (rmpBookingNextDay(r.reservation_end_time, end, dayId) ? ' +1' : '') : ''].filter(Boolean).join(' → ')
++  const rawStart = getDisplayTimeForDay(r, dayId)
 +  const time = [start ? formatTime(start, locale, timeFormat) + (rmpBookingNextDay(rawStart, start, dayId) ? ' +1' : '') + (tag?.start ? ` ${tag.start}` : '') : '', end ? formatTime(end, locale, timeFormat) + (rmpBookingNextDay(r.reservation_end_time, end, dayId) ? ' +1' : '') + (tag?.end ? ` ${tag.end}` : '') : ''].filter(Boolean).join(' → ') // RMP: zone tags
-+    + (phase === 'single' && !end ? ((o: string) => (o ? ` ${o}` : ''))(rmpOffSheetEnd(r.reservation_end_time, dayId, c => formatTime(c, locale, timeFormat))) : '') // RMP: "→ Tue 04:00 (in Bookings)" (P9 R3, Opus 4)
++    + ((phase === 'single' && !end) || (r.__leg && phase === 'start') ? ((o: string) => (o ? ` ${o}` : ''))(rmpOffSheetEnd(r.reservation_end_time, dayId, c => formatTime(c, locale, timeFormat), tag?.end ?? '')) : '') // RMP: "→ Tue 04:00 (in Bookings)" (P9 R3, Opus 4)
    const spanKey = spanLabelKey(r.type, phase)
    const facts = transportFacts(r, t('reservations.meta.platform'))
    return (
-@@ -211,7 +226,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
+@@ -211,7 +227,7 @@ function TransportRow({ r, dayId }: { r: SharedTransport; dayId: number }) {
   * the owner's text and wraps under the title, rendered as the planner renders it.
   * In a pill, which never wraps, a sentence ran off the edge of the card.
   */
@@ -723,7 +749,7 @@ index 0afe1f7..55e2081 100644
    const skin = noteSurface(note.color)
    const Icon = getNoteIcon(note.icon)
    const { time, detail } = splitNoteTime(note.time)
-@@ -228,7 +243,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
+@@ -228,7 +244,7 @@ function NoteRow({ note }: { note: { id: number; text: string; time?: string | n
          )}
          {(time || detail) && (
            <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
@@ -916,23 +942,41 @@ index 311ac24..36f92f0 100644
          <div className="mb-[6px] mt-3 flex items-center justify-between gap-2">
            <Eyebrow className="uppercase">{t('dayplan.noteSubtitle')}</Eyebrow>
 diff --git a/client/src/mobile/screens/trip/sheets/MDaySheet.tsx b/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
-index 8378d6b..1ab8ca9 100644
+index 8378d6b..1945790 100644
 --- a/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
 @@ -23,6 +23,7 @@ import { dayWeatherAnchor } from '../../../../utils/dayWeather'
  import type { Assignment, DayNote, Reservation } from '../../../../types'
  import { Eyebrow, INNER_CLS, StatBox, TileHeader, displayTime } from './MTripSheetUi'
  import { rmpHidden } from '../../../../rmp/hidden' // RMP
-+import { rmpDaySpanText } from '../../../../rmp/bookingClock' // RMP (P9 R3, Opus 1)
++import { rmpDaySpanText, rmpTimedNotesInOrder } from '../../../../rmp/bookingClock' // RMP (P9 R3, Opus 1; R4, Opus 3)
  
  interface DaySheetPayload {
    dayId?: number
-@@ -411,8 +412,8 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+@@ -80,7 +81,7 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+ 
+   const notes = useDayNotes(planner.tripId)
+   const dayNotes: DayNote[] = day
+-    ? [...(notes.dayNotes[String(day.id)] || [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
++    ? rmpTimedNotesInOrder([...(notes.dayNotes[String(day.id)] || [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))) // RMP (P9 R4, Opus 3)
+     : []
+ 
+   const dayReservations = useMemo(() => {
+@@ -405,14 +406,15 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+                         key={r.id}
+                         type="button"
+                         onClick={() => openReservation(r)}
+-                        className={`flex w-full items-center gap-[10px] rounded-[13px] px-[11px] py-[9px] text-start ${INNER_CLS}`}
++                        className={`flex w-full flex-wrap items-center gap-[10px] rounded-[13px] px-[11px] py-[9px] text-start ${INNER_CLS}`}
+                       >
+                         <ResIcon size={15} strokeWidth={2} className="flex-none text-m-muted" />
                          <span dir="auto" className="min-w-0 flex-1 truncate text-[0.8125rem] font-semibold">{r.title}</span>
                          {(startTime || endTime) && (
-                           <span className="flex-none font-geist text-[0.6875rem] tabular-nums text-m-muted">
+-                          <span className="flex-none font-geist text-[0.6875rem] tabular-nums text-m-muted">
 -                            {startTime ? displayTime(startTime, locale, timeFormat) : ''}
 -                            {endTime ? ` – ${displayTime(endTime, locale, timeFormat)}` : ''}
++                          // RMP: a pointer to Bookings wraps under the title, so a 390 px sheet keeps the name (P9 R4)
++                          <span className={`font-geist text-[0.6875rem] tabular-nums text-m-muted ${rmpDaySpanText(r, day.id, c => c).includes('→') ? 'basis-full ps-[25px]' : 'flex-none'}`}>
 +                            {/* RMP: zone tags, "+1" by the booking's own date and the 04:00 rule, as on the plan rows (P9 R3, Opus 1) */}
 +                            {rmpDaySpanText(r, day.id, c => displayTime(c, locale, timeFormat))}
                            </span>

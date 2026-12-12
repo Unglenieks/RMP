@@ -200,7 +200,11 @@ export function bookingRows(day: Any, reservations: Any[], names: (list?: Any[])
     if (startHere) {
       const k = keyOf(st)
       // An end on no day's sheet is pointed to: "→ Tue 0400 (in Bookings)" (P9 R3, Opus 4).
-      const off = oneDay && /T\d\d:\d\d/.test(en) && !endShown ? ` → ${new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${en.slice(0, 10)}T12:00:00Z`))} ${en.slice(11, 13)}${en.slice(14, 16)} (in Bookings)` : ''
+      // With its zone when it isn't the start's (the column is read in the page's zone; P9 R4, all seats), "?" when unknown;
+      // "(in Bookings)" only when the end is on no plan day's sheet.
+      const offTag = !/^\d{4}-\d{2}-\d{2}/.test(en) ? '' : zz.endUnknown ? ' ?' : zz.end && zz.end !== zz.start ? ` ${zoneShort(zz.end, en.slice(0, 10))}` : ''
+      const offSheet = () => !(allDays ?? []).some((d: Any) => d.date === rallyOf(en))
+      const off = oneDay && /T\d\d:\d\d/.test(en) && !endShown ? ` → ${new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${en.slice(0, 10)}T12:00:00Z`))} ${en.slice(11, 13)}${en.slice(14, 16)}${offTag}${offSheet() ? ' (in Bookings)' : ''}` : ''
       out.push({ ...base, where: whereAt(oneDay ? 'both' : 'from'), time: st.slice(11, 16), end: oneDay && endShown ? en.slice(11, 16) : null, what: titled + (oneDay ? off : ' · starts'),
         order: 2e6 + Number(r.id || 0), zone: zz.start, endZone: oneDay ? zz.end : null, sortKey: k.key, nextDay: k.nextDay, resId: Number(r.id), endUnknown: oneDay && zz.endUnknown,
         endNextDay: oneDay && endShown ? en.slice(0, 10) > String(day.date) : undefined })
@@ -330,11 +334,15 @@ export function fmtDuration(seconds?: number | null): string {
 export function appendixBooking(r: Any, resolved: { start?: string; end?: string; endUnknown?: boolean } | undefined, placeById: Map<number, Any>, fallbackDate: string | null, allDays: Any[] = []): { title: string; fromTag: string; toTag: string; conf: string | null; legs: string[] } {
   const zoneOf = (la: number, ln: number) => placeZone({ lat: la, lng: ln })
   const own = r.place_lat != null ? { lat: r.place_lat, lng: r.place_lng } : r.place_id != null ? placeById.get(Number(r.place_id)) : undefined
-  const res = resolved ?? (() => {
+  const fallback = () => {
     const [fromZone, toZone] = rmpStructuredZones(r, zoneOf)
     const z = rmpBookingZonesAt({ title: r.title, location: r.location, type: r.type, startMin: null, endMin: null, who: [], fromZone, toZone, placeZone: placeZone(own), placeName: r.place_name ?? (r.place_id != null ? placeById.get(Number(r.place_id))?.name ?? null : null) }, [])
     return { start: z.start ?? undefined, end: z.end ?? undefined, endUnknown: z.endUnknown }
-  })()
+  }
+  // The day sheets resolve only the ends they print: a booking picked up before the plan has its return resolved and no
+  // pickup, which then printed without its zone (P9 R4, Neon 1 / Opus 4). A missing end takes the booking's own.
+  const fb = !resolved || !resolved.start || (!resolved.end && !resolved.endUnknown) ? fallback() : null
+  const res = resolved && fb ? { start: resolved.start ?? fb.start, end: resolved.end ?? (resolved.endUnknown ? undefined : fb.end), endUnknown: resolved.endUnknown ?? (resolved.end ? false : fb.endUnknown) } : resolved ?? fb!
   const clocked = (when: unknown) => /(?:^|T)\d{2}:\d{2}/.test(String(when ?? ''))
   const dateOf = (when: unknown) => /^\d{4}-\d{2}-\d{2}/.test(String(when ?? '')) ? String(when).slice(0, 10) : fallbackDate ?? new Date().toISOString().slice(0, 10)
   const zAt = (z: string | undefined, when: unknown) => (z && clocked(when) ? ` ${zoneShort(z, dateOf(when))}` : '')

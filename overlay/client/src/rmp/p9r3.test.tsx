@@ -134,6 +134,6 @@ describe('a start-only row points to its end (P9 R3, Opus 4)', () => {
   })
   it('Letter: the start row carries it', () => {
     const r = { id: 74, type: 'flight', title: 'DL 1700', day_id: MON, end_day_id: null, reservation_time: '2026-11-09T19:30', reservation_end_time: '2026-11-10T04:00', travelers: [], endpoints: [] }
-    expect(bookingRows({ ...days[4], assignments: [] }, [r], () => '')[0].what).toBe('DL 1700 → Tue 0400 (in Bookings)')
+    expect(bookingRows({ ...days[4], assignments: [] }, [r], () => '')[0].what).toBe('DL 1700 → Tue 0400 ? (in Bookings)') // no arrival zone known: "?" (P9 R4)
   })
 })

@@ -212,28 +212,62 @@ export function rmpEndDayMark(startIso: string | null | undefined, endIso: strin
   return new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${end}T12:00:00Z`))
 }
 
-/** RMP (P9 R3, Opus 4): the pointer a day row adds when its end is on no day's sheet: "→ Tue 04:00 (in Bookings)". `fmt`
- *  formats a clock as the row does. Empty when the end is on the day or has no date. */
-export function rmpOffSheetEnd(raw: string | null | undefined, dayId: number | null | undefined, fmt: (clock: string) => string = c => c): string {
+/** Whether a date is one of the plan's days (the store's, else the days the share page told us). */
+const planHasDate = (date: string): boolean =>
+  ((useTripStore.getState().days || []) as { date?: string | null }[]).some(d => d.date === date) || [...known.values()].includes(date)
+
+/** RMP (P9 R3 / R4, Opus 4 / all seats): the pointer a one-day row adds when its end is not on this day's sheet: "→ Tue 04:00
+ *  MT (in Bookings)" for an end on no day's sheet, "→ Sun 05:10 CT" for one on another plan day's sheet. `fmt` formats a
+ *  clock as the row does; `tag` is the end's zone tag as the row writes it ("MT", "?"; empty when it is the day's zone).
+ *  Empty when the end is on the day or has no date. */
+export function rmpOffSheetEnd(raw: string | null | undefined, dayId: number | null | undefined, fmt: (clock: string) => string = c => c, tag = ''): string {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(raw ?? ''))
   if (!m || rmpEndOnDay(raw, dayId)) return ''
   const wd = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${m[1]}T12:00:00Z`))
-  return `→ ${wd} ${fmt(m[2])} (in Bookings)`
+  const rally = isAfterMidnight(m[2]) ? new Date(Date.parse(`${m[1]}T12:00:00Z`) - 86400000).toISOString().slice(0, 10) : m[1]
+  return `→ ${wd} ${fmt(m[2])}${tag ? ` ${tag}` : ''}${planHasDate(rally) ? '' : ' (in Bookings)'}`
 }
 
-/** RMP (P9 R2 / R3, Opus 5 / Opus 1): a booking's clocks on a day list (the desktop day popover, the phone day sheet): each
- *  dated clock on the night after the day marked "+1", then its zone tag; an end on another day marked by rmpEndDayMark
- *  ("+1" or its weekday); an end on no day's sheet left out, with a pointer to Bookings. `fmt` formats a clock. */
+/** The mark after an end clock on a day list, relative to the day shown: "+1" for the night after it, the weekday for a
+ *  later day ("Sun"), nothing on the day (P9 R4, Opus 7). A day without a date keeps rmpEndDayMark. */
+function rmpEndMarkOn(startIso: string | null | undefined, endIso: string | null | undefined, endDayId: number | null | undefined, dayId: number): string {
+  const day = rmpDayDate(dayId), end = dateOf(endIso)
+  if (!day || !end) return rmpEndDayMark(startIso, endIso, endDayId)
+  if (end <= day) return ''
+  const clock = /T(\d{2}:\d{2})/.exec(String(endIso ?? ''))?.[1] ?? null
+  const next = new Date(Date.parse(`${day}T12:00:00Z`) + 86400000).toISOString().slice(0, 10)
+  if (end === next && isAfterMidnight(clock)) return '+1'
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${end}T12:00:00Z`))
+}
+
+/** RMP (P9 R2-R4, Opus 5 / Opus 1 / Opus 3): a booking's clocks on a day list (the desktop day popover, the phone day sheet):
+ *  each dated clock on the night after the day marked "+1", then its zone tag; an end on a later day marked by its weekday;
+ *  an end on no day's sheet left out, with a pointer. On the day a booking ends but did not start (a return, an
+ *  arrival; P9 R4, Opus 3) only its end: "– 04:00 PT · return". `fmt` formats a clock. */
 export function rmpDaySpanText(r: Parameters<typeof rmpBookingCardTags>[0] & { end_day_id?: number | null }, dayId: number, fmt: (clock: string) => string): string {
   const clockOf = (raw: string | null | undefined) => splitReservationDateTime(raw).time // TREK's reading, a stored meridiem too
   const st = r.reservation_time, en = r.reservation_end_time
   const s = clockOf(st), e = clockOf(en)
   const [ts, te] = rmpBookingCardTags(r)
   const dated = (raw: string | null | undefined) => /^\d{4}-\d{2}-\d{2}T/.test(String(raw ?? ''))
+  if (r.end_day_id != null && Number(r.end_day_id) === Number(dayId) && Number(r.day_id ?? NaN) !== Number(dayId)) {
+    const word = r.type === 'flight' ? 'arrival' : r.type === 'car' ? 'return' : 'ends'
+    return e ? `– ${fmt(e)}${te ? ` ${te}` : ''} · ${word}` : ''
+  }
+  if (r.day_id != null && Number(r.day_id) !== Number(dayId)) return '' // a day the booking only spans
   const start = s ? fmt(s) + (dated(st) && rmpBookingNextDay(st, s, dayId) ? ' +1' : '') + (ts ? ` ${ts}` : '') : ''
   const endOn = !!e && (r.end_day_id != null || rmpEndOnDay(en, dayId))
-  const mark = endOn ? rmpEndDayMark(st, en, r.end_day_id ?? r.day_id) : ''
+  const mark = endOn ? rmpEndMarkOn(st, en, r.end_day_id ?? r.day_id, dayId) : ''
   const end = endOn ? `${fmt(e!)}${mark ? ` ${mark}` : ''}${te ? ` ${te}` : ''}` : ''
-  const off = e && !endOn ? rmpOffSheetEnd(en, dayId, fmt) : ''
+  const off = e && !endOn ? rmpOffSheetEnd(en, dayId, fmt, te) : ''
   return (start ? [start, end].filter(Boolean).join(' – ') : end ? `– ${end}` : '') + (off ? ` ${off}` : '')
+}
+
+/** RMP (P9 R4, Opus 3): a day's notes with the timed ones in rally-clock order (06:15 before 10:50, a 01:30 night note
+ *  last), each untimed note kept where the chief put it. */
+export function rmpTimedNotesInOrder<N extends { time?: string | null }>(notes: N[]): N[] {
+  const key = (n: N) => { const m = /^\s*(\d{1,2}):(\d{2})/.exec(String(n.time ?? '')); return m ? rallyMinutes(Number(m[1]) * 60 + Number(m[2])) : null }
+  const timed = notes.filter(n => key(n) != null).sort((a, b) => (key(a) as number) - (key(b) as number))
+  let i = 0
+  return notes.map(n => (key(n) != null ? timed[i++] : n))
 }
