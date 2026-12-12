@@ -296,7 +296,7 @@ index 0f5cfb8..89c2389 100644
  }
  
 diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
-index cc170bd..aeed5b8 100644
+index cc170bd..8755bb4 100644
 --- a/client/src/components/Planner/bookings/bookingFacts.ts
 +++ b/client/src/components/Planner/bookings/bookingFacts.ts
 @@ -3,6 +3,8 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
@@ -319,18 +319,23 @@ index cc170bd..aeed5b8 100644
    const dates = [first, last !== first ? last : null].filter(Boolean) as string[]
    return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
  }
-@@ -73,8 +77,8 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -72,10 +76,11 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+   const dayName = (d: Day) => d.title || t('dayplan.dayN', { n: d.day_number })
  
    let day: BookingFacts['day'] = null
-   if (span.start) {
+-  if (span.start) {
 -    const range = !!span.end && span.end.id !== span.start.id
 -    const label = range ? `${dayName(span.start)} → ${dayName(span.end!)}` : dayName(span.start)
-+    // RMP: each end named by its civil date (rmp/transportDates rmpBookingDayLabel; P8 R1–R3, Opus 4 / Opus 6 / Sol 3).
-+    const { label, range } = rmpBookingDayLabel(c.days, span, startDt.date, endDt.date, dayName)!
-     day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
+-    day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
++  // RMP: each end named by its civil date (rmp/transportDates rmpBookingDayLabel; P8 R1–R3, Opus 4 / Opus 6 / Sol 3), a
++  // booking filed on no day included ("Tue, Nov 10 (after the plan)"; P9 R1, Sol 3 / Neon 2).
++  const rmpDay = rmpBookingDayLabel(c.days, span, startDt.date, endDt.date, dayName)
++  if (rmpDay) {
++    day = { label: rmpDay.label, date: span.start ? linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale) : null, range: rmpDay.range }
    } else if (startDt.date) {
      const range = !!endDt.date && endDt.date !== startDt.date
-@@ -91,8 +95,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+     const label = range ? `${fmtDate(startDt.date, locale)} → ${fmtDate(endDt.date!, locale)}` : fmtDate(startDt.date, locale)
+@@ -91,8 +96,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
    // A stay backed by an accommodation says its times as check-in and check-out;
    // the time stamped on the booking itself is not what the traveller goes by.
    const stayBacked = isHotel && !!(r.accommodation_start_day_id || r.accommodation_end_day_id)
@@ -510,7 +515,7 @@ index 79e3c6e..237350a 100644
            {res.notes?.trim() && (
              <button type="button" onClick={onView} className="block w-full text-start">
 diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
-index 1bc8c45..3d0c599 100644
+index 1bc8c45..21aecbb 100644
 --- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
 +++ b/client/src/mobile/screens/trip/tabs/transportsModel.ts
 @@ -1,6 +1,9 @@
@@ -539,9 +544,9 @@ index 1bc8c45..3d0c599 100644
 +    : timeRange(startDt.time, endDt.time, locale, timeFormat)
 +  // RMP: the days named by the civil dates beside them, as on the desktop and share cards (P9, Neon 2 / Opus 4).
 +  const rmpDays = (useTripStore.getState().days || []) as Day[]
-+  const rmpDay = startDay ? rmpBookingDayLabel(rmpDays.length ? rmpDays : [startDay, ...(endDay ? [endDay] : [])], { start: startDay, end: endDay }, startDt.date, endDt.date, dayLabel) : null
++  const rmpDay = startDay || startDt.date ? rmpBookingDayLabel(rmpDays.length ? rmpDays : [startDay, endDay].filter((d): d is Day => !!d), { start: startDay, end: endDay }, startDt.date, endDt.date, dayLabel) : null
 +  const rangeEnd = rmpDay?.range ? (endDay ?? startDay) : undefined
-+  const dayValue = startDay && rmpDay
++  const dayValue = rmpDay
 +    ? rmpDay.label.replace(' → ', ' – ')
      : startDt.date
        ? fmtDate(startDt.date)
@@ -608,15 +613,15 @@ index 14c75e5..798d243 100644
          className="text-content transition-colors hover:border-content-faint" style={{ ...field, cursor: 'pointer' }}>
          {chosen.length > 0 ? (
 diff --git a/client/src/components/Planner/DayDetailPanel.tsx b/client/src/components/Planner/DayDetailPanel.tsx
-index cc66b64..f23750e 100644
+index cc66b64..6b6cfb3 100644
 --- a/client/src/components/Planner/DayDetailPanel.tsx
 +++ b/client/src/components/Planner/DayDetailPanel.tsx
 @@ -1,3 +1,4 @@
-+import { rmpBookingCardTags } from '../../rmp/bookingClock' // RMP
++import { rmpBookingCardTags, rmpEndDayMark } from '../../rmp/bookingClock' // RMP
  import React, { useEffect, useRef, useId, type ReactNode, type Ref } from 'react'
  import { X, CloudRain, Wind, Droplets, Sunrise, Sunset, Hotel, Calendar, MapPin, LogIn, LogOut, Pencil, ChevronsDown, ChevronsUp, ArrowRight, Check, Moon, type LucideIcon } from 'lucide-react'
  import type { WeatherResult } from '@trek/shared'
-@@ -417,8 +418,9 @@ function DayReservations({ day, days, assignments, reservations, is12h, onOpen }
+@@ -417,8 +418,11 @@ function DayReservations({ day, days, assignments, reservations, is12h, onOpen }
                </span>
                {(startTime || endTime) && (
                  <TimePill>
@@ -625,6 +630,8 @@ index cc66b64..f23750e 100644
 +                  {/* RMP: each clock's zone, as on every other surface (P6 R2, Opus N9) */}
 +                  {startTime ? formatClockTime(startTime, is12h) + (rmpBookingCardTags(r)[0] ? ` ${rmpBookingCardTags(r)[0]}` : '') : ''}
 +                  {endTime ? ` – ${formatClockTime(endTime, is12h)}${rmpBookingCardTags(r)[1] ? ` ${rmpBookingCardTags(r)[1]}` : ''}` : ''}
++                  {/* RMP: a next-day end says so, as on the cards (P9 R1, Opus 4) */}
++                  {endTime && rmpEndDayMark(r.reservation_time, r.reservation_end_time, r.end_day_id ?? r.day_id) ? ` ${rmpEndDayMark(r.reservation_time, r.reservation_end_time, r.end_day_id ?? r.day_id)}` : ''}
                  </TimePill>
                )}
                {status && (

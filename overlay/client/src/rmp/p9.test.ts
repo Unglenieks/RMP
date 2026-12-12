@@ -73,10 +73,10 @@ describe('"After the plan" for an end the morning after the last day (Opus 3)', 
     expect(legs.map(l => [l.dep_date, l.arr_date, l.dep_day_id, l.arr_day_id])).toEqual([['2026-11-09', '2026-11-10', MON, MON], ['2026-11-10', '2026-11-10', MON, MON]])
     expect((p.endpoints as { local_date: string }[]).map(e => e.local_date)).toEqual(['2026-11-09', '2026-11-10', '2026-11-10'])
   })
-  it('a rental returned Tuesday morning is added on Tuesday, filed on Monday', () => {
+  it('a rental returned Tuesday morning is added on Tuesday, on no day\'s sheet', () => {
     const form = { ...EMPTY_TRANSPORT_FIELDS, title: 'Hertz', type: 'car' as const, start_day_id: MON, end_day_id: RMP_AFTER_PLAN, departure_time: '10:00', arrival_time: '08:00' }
     const p = buildTransportPayload({ form, waypoints: [emptyWaypoint(), emptyWaypoint()], trainWaypoints: [], fromPick: { location: { name: 'PDX', lat: 45.59, lng: -122.6 } }, toPick: { location: { name: 'BOI', lat: 43.56, lng: -116.22 } }, carStops: [] }, days, { reservation: null, prefill: null, budgetEnabled: false, anchorOnStations: false, url: '' })
-    expect([p.reservation_time, p.reservation_end_time, p.day_id, p.end_day_id]).toEqual(['2026-11-09T10:00', '2026-11-10T08:00', MON, MON])
+    expect([p.reservation_time, p.reservation_end_time, p.day_id, p.end_day_id]).toEqual(['2026-11-09T10:00', '2026-11-10T08:00', MON, null]) // 08:00 is past the rally night: no day's sheet, as the server files it (P9 R1)
     expect((p.endpoints as { role: string; local_date: string }[]).find(e => e.role === 'to')?.local_date).toBe('2026-11-10')
   })
 })

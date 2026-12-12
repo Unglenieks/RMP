@@ -1,12 +1,12 @@
 diff --git a/client/src/components/Planner/TransportModal.tsx b/client/src/components/Planner/TransportModal.tsx
-index 5220589..984ada0 100644
+index 5220589..4b0e4db 100644
 --- a/client/src/components/Planner/TransportModal.tsx
 +++ b/client/src/components/Planner/TransportModal.tsx
 @@ -1,3 +1,8 @@
 +import { rmpHidden, rmpTransportTypeShown } from '../../rmp/hidden' // RMP: Flight and Rental only (P7); no public transit (P7 R1)
 +import { rmpCrewMembers } from '../../rmp/notePeople' // RMP: the crew, not an admin who set the plan up (P7 R1, Neon 4)
 +import { rmpTakeTransportType } from '../../rmp/transportIntent' // RMP: the type the booking chooser picked (P7 R1)
-+import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../rmp/transportDates' // RMP (P7 R2, P8 R1)
++import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpFormEndDate, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../rmp/transportDates' // RMP (P7 R2, P8 R1)
 +import { RmpNightHint } from '../../rmp/transportHints' // RMP (P7 R2)
  import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react'
  import { useParams } from 'react-router'
@@ -137,12 +137,12 @@ index 5220589..984ada0 100644
          <div className={GRID_2}>
            {dayField(isCar ? t('reservations.pickupDate') : t('reservations.date'), form.start_day_id, value => set('start_day_id', value))}
 -          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v))}
-+          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v), form.start_day_id)}
++          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v), form.start_day_id, rmpFormEndDate(days, reservation, form.start_day_id, 'from'))}
          </div>
          <div className={GRID_2}>
            {dayField(isCar ? t('reservations.returnDate') : t('reservations.endDate'), form.end_day_id, value => set('end_day_id', value))}
 -          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v))}
-+          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v), form.end_day_id)}
++          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v), form.end_day_id, rmpFormEndDate(days, reservation, form.end_day_id, 'to'))}
          </div>
        </div>
      </DialogSection>
@@ -156,14 +156,14 @@ index 5220589..984ada0 100644
  
            {form.type === 'flight' ? flightRoute() : stationRoute ? trainRoute() : plainRoute()}
 diff --git a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
-index c713bf0..ee2c458 100644
+index c713bf0..5de4fb9 100644
 --- a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 @@ -1,5 +1,10 @@
 +import { rmpHidden, rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP: Flight and Rental only (P7); no public transit (P7 R1)
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP (P7 R1, Neon 4)
 +import { rmpTakeTransportType } from '../../../../rmp/transportIntent' // RMP (P7 R1)
-+import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../../../rmp/transportDates' // RMP (P7 R2, P8 R1)
++import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpFormEndDate, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../../../rmp/transportDates' // RMP (P7 R2, P8 R1)
 +import { RmpNightHint } from '../../../../rmp/transportHints' // RMP (P7 R2)
  import { useEffect, useMemo, useState } from 'react'
 -import { ChevronDown, ChevronUp, Plus, TrainFront, TramFront, X } from 'lucide-react'
@@ -245,11 +245,12 @@ index c713bf0..ee2c458 100644
                  <div className="flex flex-col gap-[6px]">
                    {waypoints.map((wp, i) => {
                      const isFirst = i === 0
-@@ -304,14 +317,16 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -303,15 +316,17 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+                           times={wp}
                            onTimesChange={updateWp}
                            dayOptions={dayOptions}
++                          arrHint={<RmpNightHint days={days} dayId={wp.arrDayId} time={wp.arrTime} date={rmpRowCivil(days, wp, 'arr')} className="mt-1 text-[11px] text-m-muted" />/* RMP (P7 R2; P9 R1, Neon 3: the destination's too) */}
                          >
-+                          {!isFirst && <RmpNightHint days={days} dayId={wp.arrDayId} time={wp.arrTime} date={rmpRowCivil(days, wp, 'arr')} className="mt-1 text-[11px] text-m-muted" /> /* RMP (P7 R2) */}
 +                          {!isLast && <RmpNightHint days={days} dayId={wp.depDayId} time={wp.depTime} date={rmpRowCivil(days, wp, 'dep')} className="mt-1 text-[11px] text-m-muted" />}
                            <div className="mt-2 flex gap-2">
                              <div className="min-w-0 flex-[1.2]">
@@ -268,7 +269,7 @@ index c713bf0..ee2c458 100644
                    <div className="min-w-0 flex-1">
                      <Eyebrow className="mb-[5px] uppercase">{form.type === 'car' ? t('reservations.pickupTime') : t('reservations.startTime')}</Eyebrow>
                      <CustomTimePicker value={form.departure_time} onChange={v => set('departure_time', v)} />
-+                    <RmpNightHint days={days} dayId={form.start_day_id} time={form.departure_time} className="mt-1 text-[11px] text-m-muted" />
++                    <RmpNightHint days={days} dayId={form.start_day_id} time={form.departure_time} date={rmpFormEndDate(days, res, form.start_day_id, 'from')} className="mt-1 text-[11px] text-m-muted" />
                    </div>
                  </div>
  
@@ -276,7 +277,7 @@ index c713bf0..ee2c458 100644
                    <div className="min-w-0 flex-1">
                      <Eyebrow className="mb-[5px] uppercase">{form.type === 'car' ? t('reservations.returnTime') : t('reservations.endTime')}</Eyebrow>
                      <CustomTimePicker value={form.arrival_time} onChange={v => set('arrival_time', v)} />
-+                    <RmpNightHint days={days} dayId={form.end_day_id} time={form.arrival_time} className="mt-1 text-[11px] text-m-muted" />
++                    <RmpNightHint days={days} dayId={form.end_day_id} time={form.arrival_time} date={rmpFormEndDate(days, res, form.end_day_id, 'to')} className="mt-1 text-[11px] text-m-muted" />
                    </div>
                  </div>
                </>
@@ -778,3 +779,32 @@ index a97472b..f83db5e 100644
      setupFiles: ['tests/setup.ts'],
      testTimeout: 15000,
      hookTimeout: 15000,
+diff --git a/client/src/mobile/screens/trip/sheets/MBookingFields.tsx b/client/src/mobile/screens/trip/sheets/MBookingFields.tsx
+index cd6ab9c..4477665 100644
+--- a/client/src/mobile/screens/trip/sheets/MBookingFields.tsx
++++ b/client/src/mobile/screens/trip/sheets/MBookingFields.tsx
+@@ -194,6 +194,8 @@ interface MRouteStopCardProps {
+   dayOptions: { value: string | number; label: string; badge?: string }[];
+   /** Fields of the leg that leaves this stop, under its departure row. */
+   children?: ReactNode;
++  /** RMP (P9 R1, Neon 3): a line under the arrival row (the night hint), the destination's included. */
++  arrHint?: ReactNode;
+ }
+ 
+ /**
+@@ -212,6 +214,7 @@ export function MRouteStopCard({
+   onTimesChange,
+   dayOptions,
+   children,
++  arrHint,
+ }: MRouteStopCardProps) {
+   return (
+     <div className="rounded-[14px] border border-[color:var(--m-rowbr)] bg-[color:var(--m-ic)] p-[11px]">
+@@ -244,6 +247,7 @@ export function MRouteStopCard({
+           </div>
+         </div>
+       )}
++      {!isFirst && arrHint}
+       {!isLast && (
+         <>
+           <div className={`flex gap-2 ${!isFirst ? 'mt-2' : ''}`}>
