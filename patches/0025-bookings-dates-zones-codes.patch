@@ -296,18 +296,19 @@ index 0f5cfb8..89c2389 100644
  }
  
 diff --git a/client/src/components/Planner/bookings/bookingFacts.ts b/client/src/components/Planner/bookings/bookingFacts.ts
-index cc170bd..68fd4e4 100644
+index cc170bd..aeed5b8 100644
 --- a/client/src/components/Planner/bookings/bookingFacts.ts
 +++ b/client/src/components/Planner/bookings/bookingFacts.ts
-@@ -3,6 +3,7 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
+@@ -3,6 +3,8 @@ import { formatPriceText, formatTime, splitReservationDateTime } from '../../../
  import { getFlightLegs, getTrainLegs, seatCells, usesStationRoute } from '../../../utils/flightLegs'
  import { safeExternalHref } from '../../../utils/safeUrl'
  import { bookingDates, daySpan, hotelStayTimes, parseMeta, type AssignmentLookupEntry } from './bookingsModel'
 +import { rmpBookingCardTags } from '../../../rmp/bookingClock' // RMP
++import { rmpBookingDayLabel } from '../../../rmp/transportDates' // RMP (P9)
  
  export interface FactsContext {
    t: (key: string, params?: Record<string, string | number>) => string
-@@ -56,7 +57,9 @@ export function linkedDayDate(
+@@ -56,7 +58,9 @@ export function linkedDayDate(
  ): string | null {
    // RMP: the booking's own date wins over its day's: a 00:30 pickup filed under Friday's rally day is on Saturday.
    const first = booking.start || start.date
@@ -318,25 +319,18 @@ index cc170bd..68fd4e4 100644
    const dates = [first, last !== first ? last : null].filter(Boolean) as string[]
    return dates.length ? dates.map(d => fmtDate(d, locale, dates.length === 1)).join(separator) : null
  }
-@@ -73,8 +76,15 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -73,8 +77,8 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
  
    let day: BookingFacts['day'] = null
    if (span.start) {
 -    const range = !!span.end && span.end.id !== span.start.id
 -    const label = range ? `${dayName(span.start)} → ${dayName(span.end!)}` : dayName(span.start)
-+    // RMP: the days are named by the civil dates the dates beside them give (a Monday 03:30 return filed on Sunday's rally
-+    // night reads "→ Monday", not "→ Sunday" over "Nov 9"; P8 R1, Opus 6).
-+    // Only between dated days: a day without a date keeps its own name (#2590).
-+    const civilDay = (date: string | null | undefined, fallback: Day | undefined) => (date && (!fallback || fallback.date) && c.days.find(d => d.date === date)) || fallback
-+    // A booking with one clock and no linked span is one day: its civil day, never "Monday → Sunday" (P8 R2, Sol 3).
-+    const realEnd = !!endDt.date || (!!span.end && span.end.id !== span.start.id)
-+    const startDay = civilDay(startDt.date, span.start) as Day, endDay = realEnd ? civilDay(endDt.date, span.end ?? (endDt.date && endDt.date !== startDt.date ? undefined : span.start)) : startDay
-+    const range = !!endDay && endDay.id !== startDay.id
-+    const label = range ? `${dayName(startDay)} → ${dayName(endDay!)}` : dayName(startDay)
++    // RMP: each end named by its civil date (rmp/transportDates rmpBookingDayLabel; P8 R1–R3, Opus 4 / Opus 6 / Sol 3).
++    const { label, range } = rmpBookingDayLabel(c.days, span, startDt.date, endDt.date, dayName)!
      day = { label, date: linkedDayDate(span.start, span.end, { start: startDt.date, end: endDt.date }, locale), range }
    } else if (startDt.date) {
      const range = !!endDt.date && endDt.date !== startDt.date
-@@ -91,8 +101,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
+@@ -91,8 +95,9 @@ export function bookingFacts(r: Reservation, c: FactsContext): BookingFacts {
    // A stay backed by an accommodation says its times as check-in and check-out;
    // the time stamped on the booking itself is not what the traveller goes by.
    const stayBacked = isHotel && !!(r.accommodation_start_day_id || r.accommodation_end_day_id)
@@ -516,31 +510,42 @@ index 79e3c6e..237350a 100644
            {res.notes?.trim() && (
              <button type="button" onClick={onView} className="block w-full text-start">
 diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
-index 1bc8c45..4dc6d43 100644
+index 1bc8c45..3d0c599 100644
 --- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
 +++ b/client/src/mobile/screens/trip/tabs/transportsModel.ts
-@@ -1,6 +1,7 @@
+@@ -1,6 +1,9 @@
  import { formatTime, splitReservationDateTime } from '../../../../utils/formatters'
  import type { Day, Reservation, TranslationFn } from '../../../../types'
  import { linkedDayDate } from '../../../../components/Planner/bookings/bookingFacts'
 +import { rmpBookingCardTags } from '../../../../rmp/bookingClock' // RMP
++import { rmpBookingDayLabel } from '../../../../rmp/transportDates' // RMP (P9)
++import { useTripStore } from '../../../../store/tripStore' // RMP (P9)
  
  /**
   * Transport view-model — the real-data counterpart to the demo's `trsSecs`
-@@ -78,7 +79,12 @@ export function cardWhen(
+@@ -78,10 +81,18 @@ export function cardWhen(
    const fmtDate = (date: string) =>
      new Date(`${date}T00:00:00Z`).toLocaleDateString(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' })
    const dayLabel = (day: Day) => day.title || t('dayplan.dayN', { n: day.day_number })
 -  const timeValue = startDt.time ? timeRange(startDt.time, endDt.time, locale, timeFormat) : '—'
+-  const rangeEnd = startDay && endDay && endDay.id !== startDay.id ? endDay : undefined
+-  const dayValue = startDay
+-    ? `${dayLabel(startDay)}${rangeEnd ? ` – ${dayLabel(rangeEnd)}` : ''}`
 +  // RMP: each clock's zone, as on the desktop card and the share page ("06:00 ET – 06:25 CT"; P5 R2, Fable N1, Neon).
 +  const [rmpTs, rmpTe] = rmpBookingCardTags(res)
 +  // RMP: a date-only pickup with a timed return shows the return ("→ 08:15 PT"), as the desktop card does (P5 R3, Neon).
 +  const timeValue = !startDt.time ? (endDt.time ? `→ ${formatTime(endDt.time, locale, timeFormat)}${rmpTe ? ` ${rmpTe}` : ''}` : '—') : rmpTs || rmpTe
 +    ? `${formatTime(startDt.time, locale, timeFormat)}${rmpTs ? ` ${rmpTs}` : ''}${endDt.time ? ` – ${formatTime(endDt.time, locale, timeFormat)}${rmpTe ? ` ${rmpTe}` : ''}` : ''}`
 +    : timeRange(startDt.time, endDt.time, locale, timeFormat)
-   const rangeEnd = startDay && endDay && endDay.id !== startDay.id ? endDay : undefined
-   const dayValue = startDay
-     ? `${dayLabel(startDay)}${rangeEnd ? ` – ${dayLabel(rangeEnd)}` : ''}`
++  // RMP: the days named by the civil dates beside them, as on the desktop and share cards (P9, Neon 2 / Opus 4).
++  const rmpDays = (useTripStore.getState().days || []) as Day[]
++  const rmpDay = startDay ? rmpBookingDayLabel(rmpDays.length ? rmpDays : [startDay, ...(endDay ? [endDay] : [])], { start: startDay, end: endDay }, startDt.date, endDt.date, dayLabel) : null
++  const rangeEnd = rmpDay?.range ? (endDay ?? startDay) : undefined
++  const dayValue = startDay && rmpDay
++    ? rmpDay.label.replace(' → ', ' – ')
+     : startDt.date
+       ? fmtDate(startDt.date)
+       : '—'
 diff --git a/client/src/components/Planner/bookings/bookingParts.tsx b/client/src/components/Planner/bookings/bookingParts.tsx
 index dcc2aff..a334c1b 100644
 --- a/client/src/components/Planner/bookings/bookingParts.tsx

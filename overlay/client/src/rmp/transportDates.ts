@@ -69,11 +69,11 @@ export function rmpFilingDayId(days: readonly DayLike[], civilDate: string | nul
 export function rmpNightHint(days: readonly DayLike[], dayId: number | string | null | undefined, time: string | null | undefined, civilDate?: string | null): string | null {
   const d = days.find(x => x.id === Number(dayId))
   // A saved civil date the plan has no day for (Tuesday after the last rally night) is named, as it is saved (P8 R2, Sol 1).
-  const date = isDate(civilDate) ? civilDate : d?.date
+  const date = isDate(civilDate) ? civilDate : dayId === RMP_AFTER_PLAN ? rmpAfterPlanDate(days) : d?.date
   if (!isDate(date)) return null
   const filed = isClock(time) && isAfterMidnight(time) ? dayOn(days, shift(date, -1)) : undefined
   if (filed?.date) return `+1 · ${rmpShortDate(date)} · on ${rmpShortDate(filed.date)}'s sheet (rally night)`
-  return isDate(civilDate) && !dayOn(days, civilDate) ? `${rmpShortDate(civilDate)} (no day of the plan)` : null
+  return isDate(date) && !dayOn(days, date) ? `${rmpShortDate(date)} (no day of the plan)` : null
 }
 
 /** A row end's saved civil date and the picker day it opened on (rmpSeedFlightWaypoints). */
@@ -86,6 +86,7 @@ export function rmpRowCivil(days: readonly DayLike[], w: SeededRow | null | unde
   const seed = side === 'dep' ? w.rmpDep : w.rmpArr
   const id = side === 'dep' ? w.depDayId : w.arrDayId
   if (seed && String(seed.dayId) === String(id)) return seed.date
+  if (id === RMP_AFTER_PLAN) return rmpAfterPlanDate(days)
   return days.find(d => d.id === Number(id))?.date ?? null
 }
 
@@ -116,7 +117,7 @@ export function rmpTransportDates(days: readonly DayLike[], reservation: Saved |
 export function rmpLegDates(days: readonly DayLike[], dep: { dayId: string | number; time: string; date?: string | null }, arr: { dayId: string | number; time: string; date?: string | null }) {
   const dateOf = (x: { dayId: string | number; date?: string | null }) => x.date ?? days.find(d => d.id === Number(x.dayId))?.date ?? null
   const dDate = dateOf(dep), aDate = dateOf(arr)
-  const id = (x: string | number) => (x === '' || x == null ? null : Number(x))
+  const id = (x: string | number) => (x === '' || x == null ? null : x === RMP_AFTER_PLAN ? lastPlanDay(days)?.id ?? null : Number(x))
   return {
     dep_day_id: rmpFilingDayId(days, dDate, dep.time, id(dep.dayId)),
     arr_day_id: rmpFilingDayId(days, aDate, arr.time, id(arr.dayId)),
@@ -351,8 +352,9 @@ export function rmpFileTransportPayload(payload: TransportPayload, draft: Transp
     const first = rows[0], last = rows[rows.length - 1]
     const dd = (id: string | number) => days.find(d => d.id === Number(id))?.date ?? null
     const at = (id: string | number, time: string) => (!time ? null : dd(id) ? `${dd(id)}T${time}` : time)
-    out.reservation_time = at(first.depDayId, first.depTime)
-    out.reservation_end_time = at(last.arrDayId, last.arrTime)
+    const civilAt = (w: WaypointForm, side: 'dep' | 'arr', time: string) => { const d = rmpRowCivil(days, w, side); return !time ? null : d ? `${d}T${time}` : at(side === 'dep' ? w.depDayId : w.arrDayId, time) }
+    out.reservation_time = civilAt(first, 'dep', first.depTime)
+    out.reservation_end_time = civilAt(last, 'arr', last.arrTime)
     out.day_id = first.depDayId === '' ? null : Number(first.depDayId)
     out.end_day_id = last.arrDayId === '' ? null : Number(last.arrDayId)
     for (const k of ['departure_airport', 'departure_timezone']) if (!first.airport) delete meta[k]
@@ -379,6 +381,20 @@ export function rmpFileTransportPayload(payload: TransportPayload, draft: Transp
       if (e.role === 'to' && !e.local_date && (endPick === '' || endPick == null) && (seedEnd === '' || seedEnd == null)) e.local_date = t.saved.to.date
     }
   }
+  // An end picked "After the plan" (P9, Opus 3): its civil date is the day after the last plan day, and it is filed on the
+  // last day (TREK read the value as no day: NaN ids, a time without a date).
+  const after = rmpAfterPlanDate(days)
+  if (!flight && after) {
+    const sides = [[draft.form.start_day_id, draft.form.departure_time, 'reservation_time', 'from'], [draft.form.end_day_id, draft.form.arrival_time, 'reservation_end_time', 'to']] as const
+    for (const [pick, time, key, role] of sides) {
+      if (pick !== RMP_AFTER_PLAN) continue
+      out[key] = time ? `${after}T${time}` : null
+      eps.filter(e => e.role === role).forEach(e => { e.local_date = after })
+    }
+  }
+  const fixId = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : v == null ? null : lastPlanDay(days)?.id ?? null)
+  out.day_id = fixId(out.day_id)
+  out.end_day_id = fixId(out.end_day_id)
   // Each end filed by its civil date and clock (the rally night on the day before).
   const split = (iso: unknown) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(iso ?? '')); return m ? [m[1], m[2]] as const : null }
   const s0 = split(out.reservation_time), e0 = split(out.reservation_end_time)
@@ -392,9 +408,12 @@ export function rmpFileTransportPayload(payload: TransportPayload, draft: Transp
       meta.legs = legs.map((l, i) => ({ ...l, ...rmpLegDates(days, { dayId: picked[i]?.depDayId ?? '', time: picked[i]?.depTime ?? '', date: rmpRowCivil(days, picked[i], 'dep') }, { dayId: picked[i + 1]?.arrDayId ?? '', time: picked[i + 1]?.arrTime ?? '', date: rmpRowCivil(days, picked[i + 1], 'arr') }) }))
     }
     // Each end on its row's civil date (a saved Tuesday the plan has no day for stays Tuesday; P8 R2, Sol 1).
-    if (picked.length >= 2) {
-      eps.forEach((e, j) => { const w = picked[j]; const d = w ? rmpRowCivil(days, w, j === picked.length - 1 ? 'arr' : 'dep') : null; if (d) e.local_date = d })
-      const f = picked[0], l = picked[picked.length - 1]
+    // The same civil reading for a flight with its airports in metadata only (no airport picked): its rows are its
+    // anchors (P9, Sol 1: a layover clock edit on a last-night connection moved Tuesday's clocks to Monday).
+    const anchors = picked.length >= 2 ? picked : !picked.length && rows.length >= 2 ? rows : null
+    if (anchors) {
+      if (picked.length >= 2) eps.forEach((e, j) => { const w = picked[j]; const d = w ? rmpRowCivil(days, w, j === picked.length - 1 ? 'arr' : 'dep') : null; if (d) e.local_date = d })
+      const f = anchors[0], l = anchors[anchors.length - 1]
       const d0 = rmpRowCivil(days, f, 'dep'), d1 = rmpRowCivil(days, l, 'arr')
       if (d0 && f.depTime) out.reservation_time = `${d0}T${f.depTime}`
       if (d1 && l.arrTime) out.reservation_end_time = `${d1}T${l.arrTime}`
@@ -410,7 +429,7 @@ export function rmpFileTransportPayload(payload: TransportPayload, draft: Transp
       meta.legs = storedLegs.map((l, i) => {
         const w = draft.waypoints[i], n = draft.waypoints[i + 1]
         return { from: l.from, to: l.to, ...(w.airline ? { airline: w.airline } : {}), ...(w.flight_number ? { flight_number: w.flight_number } : {}), ...(w.seat ? { seat: w.seat } : {}), ...(w.confirmation_number ? { confirmation_number: w.confirmation_number } : {}),
-          ...rmpLegDates(days, { dayId: w.depDayId, time: w.depTime }, { dayId: n.arrDayId, time: n.arrTime }), dep_time: w.depTime || null, arr_time: n.arrTime || null, ...(l.day_positions ? { day_positions: l.day_positions } : {}) }
+          ...rmpLegDates(days, { dayId: w.depDayId, time: w.depTime, date: rmpRowCivil(days, w, 'dep') }, { dayId: n.arrDayId, time: n.arrTime, date: rmpRowCivil(days, n, 'arr') }), dep_time: w.depTime || null, arr_time: n.arrTime || null, ...(l.day_positions ? { day_positions: l.day_positions } : {}) }
       })
     }
   }
@@ -455,4 +474,45 @@ export function rmpFollowStops<W extends { arrDayId: string | number; depDayId: 
     return w
   })
   return changed ? out : next
+}
+
+/** RMP (P8 R1–R3, Opus 4 / Opus 6 / Sol 3 / Neon 2): the day line of a booking card, desktop, phone and share alike: each end
+ *  named by its CIVIL date's plan day (a Monday 03:30 return filed on Sunday's rally night reads "Monday"); a civil date
+ *  the plan has no day for reads as itself ("Tue, Nov 10 (after the plan)"), not as the day it is filed on; a booking
+ *  with one clock is one day, never "Monday → Sunday"; a day without a date keeps its own name (#2590). */
+export function rmpBookingDayLabel<D extends DayLike>(days: readonly D[], span: { start?: D | null; end?: D | null }, startDate: string | null | undefined, endDate: string | null | undefined, dayName: (d: D) => string): { label: string; range: boolean } | null {
+  if (!span.start) return null
+  const dated = days.map(d => d.date).filter(isDate).sort()
+  const outside = (date: string) => `${rmpShortDate(date)} (${dated.length && date > dated[dated.length - 1] ? 'after the plan' : dated.length && date < dated[0] ? 'before the plan' : 'no day of the plan'})`
+  // The name for an end: its civil date's plan day, or the date itself when the plan has none; the filed day otherwise.
+  const nameOf = (date: string | null | undefined, filed: D): { key: string; name: string } => {
+    if (isDate(date) && filed.date && date !== filed.date) {
+      const d = dayOn(days, date) as D | undefined
+      return d ? { key: `d${d.id}`, name: dayName(d) } : { key: date, name: outside(date) }
+    }
+    return { key: `d${filed.id}`, name: dayName(filed) }
+  }
+  const realEnd = !!endDate || (!!span.end && span.end.id !== span.start.id)
+  const a = nameOf(startDate, span.start)
+  const b = realEnd ? nameOf(endDate, (span.end ?? span.start) as D) : a
+  const range = b.key !== a.key
+  return { label: range ? `${a.name} → ${b.name}` : a.name, range }
+}
+
+// ---- P9 (Opus 3): an end on the day after the plan's last day ----
+
+/** The day picker value for "the day after the plan's last day": a new connection or a rental returned the morning after
+ *  the last rally night can be entered (it is filed on the last day, on its civil date). */
+export const RMP_AFTER_PLAN = 'after-plan'
+/** The civil date that value stands for: the day after the last dated plan day. */
+export function rmpAfterPlanDate(days: readonly DayLike[]): string | null {
+  const dated = days.map(d => d.date).filter(isDate).sort()
+  return dated.length ? shift(dated[dated.length - 1], 1) : null
+}
+/** The plan's last dated day (an after-the-plan end is filed on it). */
+const lastPlanDay = (days: readonly DayLike[]) => { const dated = days.filter(d => isDate(d.date)).sort((a, b) => String(a.date).localeCompare(String(b.date))); return dated[dated.length - 1] ?? null }
+/** The extra picker option, after the last day: "After the plan · Tue, Nov 10". None for a plan without dates. */
+export function rmpAfterPlanOption(days: readonly DayLike[], _locale?: string): { value: string; label: string; badge?: string }[] {
+  const d = rmpAfterPlanDate(days)
+  return d ? [{ value: RMP_AFTER_PLAN, label: 'After the plan', badge: rmpShortDate(d) }] : []
 }

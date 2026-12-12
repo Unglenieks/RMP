@@ -104,7 +104,11 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
   const { clockOf, textOf, both, rowZone, civil, mixed, dayRows, endMin, conflict } = rmpDayContext(items, dayId, getDisplayTime)
   const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
   const civilOf = (rm: number) => { const d = new Date(`${civil}T12:00:00Z`); if (rm >= 1440) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10) }
-  const multiZone = !!civil && new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => zoneShort(z as string, civil))).size > 1
+  const dayShorts = !civil ? new Set<string>() : new Set([...rowZone.entries()].filter(([it, z]) => z && clockOf(it) != null).map(([, z]) => zoneShort(z as string, civil)))
+  const multiZone = dayShorts.size > 1
+  // The one zone a single-zone day's rows are in: a booking read in another zone says so (P9, Neon 1: a 01:25 CT coffee at
+  // MSP on an all-PT Sunday showed "01:25 +1" on the plan, "CT" everywhere else).
+  const dayShort = dayShorts.size === 1 ? [...dayShorts][0] : ''
   for (const it of items) {
     it.rmpTag = undefined
     if (!civil) continue
@@ -144,7 +148,7 @@ export function rmpTagItems(items: MergedItem[], dayId: number, getDisplayTime: 
       const tagAt = (iso: string, z: string | null): string => {
         const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso)
         if (!m || !z) return ''
-        return (both && rmpOccurrenceTag(m[1], m[2], z, text)) || (multiZone || (zs && ze && zs !== ze) ? zoneShort(z, m[1]) : '')
+        return (both && rmpOccurrenceTag(m[1], m[2], z, text)) || (multiZone || (zs && ze && zs !== ze) || (dayShort && zoneShort(z, m[1]) !== dayShort) ? zoneShort(z, m[1]) : '')
       }
       // A flight-like booking whose arrival names no zone or known airport: "?" rather than the start's zone, as the
       // booking cards say (P5 R3, Opus R3-1).

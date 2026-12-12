@@ -154,7 +154,15 @@ function rmpPlanDay(r: { day_id?: number | null; reservation_time?: string | nul
 export function rmpDetailClockTags(
   res: Parameters<typeof rmpBookingCardTags>[0] & { end_day_id?: number | null; endpoints?: unknown; metadata?: unknown },
   leg?: { index: number; total: number; from?: string | null; to?: string | null; dep_day_id?: number | null; arr_day_id?: number | null; dep_time?: string | null; arr_time?: string | null; dep_date?: string | null; arr_date?: string | null } | null,
+  opts: { dated?: boolean } = {},
 ): { dep: string; arr: string } {
+  // A clock shown under its own civil date ("Mon, Nov 9 · 03:15") takes its zone only: "+1" or a weekday would count the
+  // night twice (P9, Opus 1).
+  if (opts.dated) {
+    const t = rmpDetailClockTags(res, leg)
+    const zoneOnly = (s: string) => s.replace(/ (\+1|Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/, '')
+    return { dep: zoneOnly(t.dep), arr: zoneOnly(t.arr) }
+  }
   const short = (zone: string | null | undefined, iso: string | null | undefined): string => {
     if (!zone) return ''
     const d = dateOf(iso) ?? new Date().toISOString().slice(0, 10)

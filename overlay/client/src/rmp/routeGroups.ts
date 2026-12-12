@@ -16,6 +16,17 @@ export const rmpTravelerIds = (r: { travelers?: { user_id?: number; id?: number 
 /** A typed Flight or Rental car nobody is on: it joins no drive (P8 R2, Opus 1). */
 export const rmpIsNobodys = (r: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined): boolean => rmpRouteWhoOf(r)[0] === RMP_NOBODY
 
+/** Whether a day's rows name people anywhere (a stop's participants or a booking's travelers). A day that names nobody keeps
+ *  every booking everyone's; on a day that does, a Flight or Rental car nobody is on is no drive's end. One rule for the
+ *  phone's legs (planTimelineModel) and the map's runs (dayRoutePlan) (P9, Opus 2 / Opus 5). */
+export function rmpDayNamesPeople(rows: readonly { participants?: unknown[] | null; travelers?: unknown[] | null }[]): boolean {
+  return rows.some(r => (r.participants || []).length > 0 || (r.travelers || []).length > 0)
+}
+/** A booking's route ends for the day: none for a Flight or Rental car nobody is on, on a day that names people. */
+export function rmpRouteEnds<E>(res: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined, namesPeople: boolean, ends: () => { from: E | null; to: E | null }): { from: E | null; to: E | null } {
+  return namesPeople && rmpIsNobodys(res) ? { from: null, to: null } : ends()
+}
+
 export const rmpRouteWhoOf = (r: { type?: string | null; travelers?: { user_id?: number; id?: number }[] } | null | undefined): number[] => rmpRouteWho(r?.type, rmpTravelerIds(r))
 
 /** Two consecutive venues no one drives between on one plan day (over 1,300 km apart in a straight line): the route

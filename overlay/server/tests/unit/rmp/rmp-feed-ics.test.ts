@@ -197,3 +197,18 @@ describe('emitted feed: the P8 R1 shapes (Sol 1, 2, 3 / Opus 1, 5)', () => {
     expect(ev).toContain('Times differ by group');
   });
 });
+
+describe('emitted feed: the metadata-only connection after the last plan day, as the editor saves it (P9, Sol 1)', () => {
+  it('each leg arrives after it departs and the connection leaves after the first leg lands', async () => {
+    const { trip, day } = weekend();
+    const mon = day['2026-11-09'].id;
+    const r = createReservation(testDb, trip.id, { title: 'Red-eye home MD-only (last night)', type: 'flight', day_id: mon });
+    setRes(r.id, { reservation_time: '2026-11-09T19:30', reservation_end_time: '2026-11-10T03:15', end_day_id: mon, metadata: JSON.stringify({ airline: 'Delta', flight_number: 'DL 1700', departure_airport: 'PDX', arrival_airport: 'MQT', departure_timezone: 'America/Los_Angeles', arrival_timezone: 'America/Detroit', legs: [
+      { from: 'PDX', to: 'MSP', airline: 'Delta', flight_number: 'DL 1700', dep_day_id: mon, dep_time: '19:30', arr_day_id: mon, arr_time: '01:05', dep_date: '2026-11-09', arr_date: '2026-11-10' },
+      { from: 'MSP', to: 'MQT', airline: 'Delta', flight_number: 'DL 3900', dep_day_id: mon, dep_time: '01:50', arr_day_id: mon, arr_time: '03:15', dep_date: '2026-11-10', arr_date: '2026-11-10' }] }) });
+    const evs = await events(trip.id);
+    const l1 = byUid(evs, `trek-res-leg1-${r.id}`), l2 = byUid(evs, `trek-res-leg2-${r.id}`);
+    expect([line(l1, 'DTSTART'), line(l1, 'DTEND')]).toEqual(['DTSTART;TZID=America/Los_Angeles:20261109T193000', 'DTEND;TZID=America/Chicago:20261110T010500']);
+    expect([line(l2, 'DTSTART'), line(l2, 'DTEND')]).toEqual(['DTSTART;TZID=America/Chicago:20261110T015000', 'DTEND;TZID=America/Detroit:20261110T031500']);
+  });
+});

@@ -712,11 +712,11 @@ index 0766390..c0595d4 100644
          // check-out red, a stay in between quiet.
          const state = isCheckOut && !isCheckIn ? t('day.checkOut') : isCheckIn ? t('day.checkIn') : null;
 diff --git a/client/src/mobile/screens/trip/plan/planTimelineModel.ts b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
-index d5eced2..d55c91f 100644
+index d5eced2..21dc71e 100644
 --- a/client/src/mobile/screens/trip/plan/planTimelineModel.ts
 +++ b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
 @@ -1,3 +1,4 @@
-+import { rmpGroupLegPairs, rmpIsNobodys, rmpLegTo, rmpRouteWhoOf, rmpTravelerIds } from '../../../../rmp/routeGroups' // RMP
++import { rmpDayNamesPeople, rmpGroupLegPairs, rmpLegTo, rmpRouteEnds, rmpRouteWhoOf, rmpTravelerIds } from '../../../../rmp/routeGroups' // RMP
  import {
    TRANSPORT_TYPES, chronoKeyOf, getAssignmentReservations, getDisplayTimeForDay, getSpanPhase, getTransportRouteEndpoints,
    hidesOnMiddleDay, parseTimeToMinutes,
@@ -753,20 +753,21 @@ index d5eced2..d55c91f 100644
    // The day's first waypoint, a stop or a booking's departure: the hotel leg runs into it.
    let first: { assignmentId?: number } | null = null
 +  // RMP: whether the day names people anywhere; a day that names nobody keeps every booking everyone's (P8 R2, Opus 1).
-+  const rmpNamesPeople = base.some(r => (r.kind === 'place' && ((r.assignment.participants || []) as unknown[]).length > 0) || ((r.kind === 'transport' || r.kind === 'transit') && ((r.res as { travelers?: unknown[] }).travelers || []).length > 0))
++  const rmpNamesPeople = rmpDayNamesPeople(base.map(r => (r.kind === 'place' ? r.assignment as { participants?: unknown[] } : r.kind === 'transport' || r.kind === 'transit' ? r.res as { travelers?: unknown[] } : {})))
    let prev: Origin | null = null
    for (let i = 0; i < base.length; i++) {
      const row = base[i]
-@@ -200,7 +205,8 @@ export function buildPlanTimeline(opts: PlanRowsOptions): { rows: PlanRow[]; boo
+@@ -200,8 +205,9 @@ export function buildPlanTimeline(opts: PlanRowsOptions): { rows: PlanRow[]; boo
        // that id for the tap-to-change menu.
        prev = { at, row: i, assignmentId: row.assignment.id }
      } else if (row.kind === 'transport' || row.kind === 'transit') {
--      const { from, to } = TRANSPORT_TYPES.has(row.res.type)
 +      // RMP: a Flight or Rental car nobody is on is no drive's end, on a day that names its people (P8 R2, Opus 1).
-+      const { from, to } = TRANSPORT_TYPES.has(row.res.type) && !(rmpNamesPeople && rmpIsNobodys(row.res))
-         ? getTransportRouteEndpoints(row.res, dayId)
+       const { from, to } = TRANSPORT_TYPES.has(row.res.type)
+-        ? getTransportRouteEndpoints(row.res, dayId)
++        ? rmpRouteEnds(row.res, rmpNamesPeople, () => getTransportRouteEndpoints(row.res, dayId))
          : { from: null, to: null }
        if (!from && !to) {
+         if (prev) prev = { ...prev, row: i }
 @@ -214,9 +220,22 @@ export function buildPlanTimeline(opts: PlanRowsOptions): { rows: PlanRow[]; boo
      }
    }
