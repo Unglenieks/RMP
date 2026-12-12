@@ -7,7 +7,7 @@
 // Sun, Nov 8's sheet"). An edit opens on the civil dates the booking was saved with, and the filing is worked out again
 // from whatever the chief leaves in the form: a return moved from 03:15 to 05:15 on Monday moves to Monday's sheet.
 // The server files a dated save the same way (rmp/bookingDays on the server).
-import { isAfterMidnight, rmpLegCivil, rmpLegZones, rmpMeta, rmpPlanDayOf } from '@trek/shared'
+import { isAfterMidnight, rmpLegCivil, rmpLegZones, rmpMeta, rmpPlanDayOf, rmpWallUtc } from '@trek/shared'
 import type { Day, Reservation } from '../types'
 import type { RouteSeedOptions, TransportDraft, TransportFields, TransportPayload, TransportPayloadOptions, TransportRoute, WaypointForm } from '../components/Planner/transportEndpoints'
 import { placeZone } from './printModel'
@@ -105,10 +105,15 @@ export function rmpTransportDates(days: readonly DayLike[], reservation: Saved |
     from: reservation ? rmpCivilDayId(days, reservation.day_id, saved.from.date, saved.from.time) : '',
     to: reservation ? rmpCivilDayId(days, reservation.end_day_id ?? reservation.day_id, saved.to.date, saved.to.time) : '',
   }
+  // A dated end filed on no day whose date the plan has no day for (before the plan, or past the day after it): its picker
+  // opens blank, not on TREK's nearest day, and keeps that date until the chief picks a day (P9 R2, Sol 1 / Opus 2: a
+  // Tue Nov 3 pickup reopened on Thursday and a return-clock edit moved it there).
+  const outside = { from: !!reservation && seeded.from === '' && isDate(saved.from.date) && !dayOn(days, saved.from.date), to: !!reservation && seeded.to === '' && isDate(saved.to.date) && !dayOn(days, saved.to.date) }
   /** The civil date of an end on the picked day. The picker shows only plan days, so a saved date the plan has no day
    *  for is kept while the chief leaves that end's day as it opened. */
   const civil = (dayId: string | number | null | undefined, side: 'from' | 'to'): string | null => {
     if (dayId === RMP_AFTER_PLAN) return rmpAfterPlanDate(days)
+    if ((dayId === '' || dayId == null) && outside[side]) return saved[side].date
     const d = days.find(x => x.id === Number(dayId))
     if (!d) return null
     const keep = reservation && seeded[side] !== '' && Number(seeded[side]) === d.id && isDate(saved[side].date) && !dayOn(days, saved[side].date)
@@ -116,7 +121,7 @@ export function rmpTransportDates(days: readonly DayLike[], reservation: Saved |
   }
   const file = (date: string | null, time: string | null | undefined, picked: string | number | null | undefined): number | null =>
     rmpFilingDayId(days, date, time ?? null, picked === '' || picked == null ? null : Number(picked))
-  return { civil, file, seeded, saved }
+  return { civil, file, seeded, saved, outside }
 }
 
 /** The civil date a Rental car's end saves with its picker as it stands (rmpTransportDates().civil): the hint under its
@@ -205,7 +210,7 @@ export function rmpFollowWaypoints<W extends { arrDayId: string | number; depDay
  *  (`existing`) is never held back: a saved booking may sit outside the plan's days (booked weeks ahead) or keep its airports
  *  in metadata only, and an import may not have geocoded them; Update and the review must still save it as it is. */
 export function rmpTransportFormMissing(
-  form: { type: string; start_day_id: string | number; end_day_id: string | number },
+  form: { type: string; start_day_id: string | number; end_day_id: string | number; departure_time?: string; arrival_time?: string },
   waypoints: readonly { airport?: unknown; depDayId: string | number; arrDayId: string | number }[],
   fromPick: { location?: unknown }, toPick: { location?: unknown },
   existing: object | null | undefined,
@@ -215,12 +220,36 @@ export function rmpTransportFormMissing(
     const order = rmpLegOrderProblem(waypoints as readonly LegRow[], days)
     if (order) return order
   }
+  if (form.type === 'car' && days) {
+    const order = rmpRentalOrderProblem(form, fromPick, toPick, existing as Saved | null | undefined, days)
+    if (order) return order
+  }
   if (existing) return null
   if (form.type === 'flight') {
     const first = waypoints[0], last = waypoints[waypoints.length - 1]
     return rmpTransportMissing({ type: 'flight', startDay: first?.depDayId ?? '', endDay: last?.arrDayId ?? '', from: !!first?.airport, to: !!last?.airport && last !== first })
   }
   return rmpTransportMissing({ type: form.type, startDay: form.start_day_id, endDay: form.end_day_id, from: !!fromPick.location, to: !!toPick.location })
+}
+
+/** RMP (P9 R2, Sol 3 / Opus 1): "The return is before the pickup" when a Rental car's two clocks, each read on the civil date
+ *  its picker holds (rmpFormEndDate) in its own place's zone, put the return before the pickup: a 10:59 PT pickup and an
+ *  11:45 MT return the same day, or a 21:00 pickup with a 03:30 return left on the pickup's day. A clock or a day not
+ *  entered yet is not judged (a partial record still saves). An end without a known zone takes the other end's. */
+export function rmpRentalOrderProblem(
+  form: { start_day_id: string | number; end_day_id: string | number; departure_time?: string; arrival_time?: string },
+  fromPick: { location?: unknown }, toPick: { location?: unknown },
+  existing: Saved | null | undefined, days: readonly DayLike[],
+): string | null {
+  const dep = form.departure_time ?? '', arr = form.arrival_time ?? ''
+  if (!isClock(dep) || !isClock(arr)) return null
+  const d0 = rmpFormEndDate(days, existing, form.start_day_id, 'from'), d1 = rmpFormEndDate(days, existing, form.end_day_id, 'to')
+  if (!isDate(d0) || !isDate(d1)) return null
+  const zoneOf = (p: { location?: unknown }) => { const l = p.location as { lat?: number; lng?: number } | null | undefined; return l && typeof l.lat === 'number' && typeof l.lng === 'number' ? zoneAt(l.lat, l.lng) : null }
+  const z0 = zoneOf(fromPick), z1 = zoneOf(toPick)
+  const a = rmpWallUtc(z0 ?? z1 ?? 'UTC', d0, dep), b = rmpWallUtc(z1 ?? z0 ?? 'UTC', d1, arr)
+  if (a == null || b == null || b >= a) return null
+  return 'The return is before the pickup: check the return day (a return after midnight is on the next day).'
 }
 
 /** The transport forms' title placeholder (Opus 4, Fable 8: it was the lodging booking's). */
@@ -235,7 +264,8 @@ const dayDateOf = (days: readonly DayLike[]) => (id: number) => days.find(d => d
  *  fields otherwise; an end filed on no day keeps TREK's seed. */
 export function rmpSeedTransportFields<F extends TransportFields>(src: Reservation, days: readonly DayLike[], fields: F): F {
   const t = rmpTransportDates(days, src)
-  return { ...fields, start_day_id: t.seeded.from || fields.start_day_id, end_day_id: t.seeded.to || fields.end_day_id }
+  const pick = (side: 'from' | 'to', trek: F['start_day_id']) => (t.seeded[side] !== '' ? t.seeded[side] : t.outside[side] ? '' : trek)
+  return { ...fields, start_day_id: pick('from', fields.start_day_id), end_day_id: pick('to', fields.end_day_id) }
 }
 
 /** A saved flight's route rows with every picker on its civil day, read by THE civil-leg reader (rmpLegCivil, shared with
@@ -515,26 +545,28 @@ export function rmpFollowStops<W extends { arrDayId: string | number; depDayId: 
  *  named by its CIVIL date's plan day (a Monday 03:30 return filed on Sunday's rally night reads "Monday"); a civil date
  *  the plan has no day for reads as itself ("Tue, Nov 10 (after the plan)"), not as the day it is filed on; a booking
  *  with one clock is one day, never "Monday → Sunday"; a day without a date keeps its own name (#2590). */
-export function rmpBookingDayLabel<D extends DayLike>(days: readonly D[], span: { start?: D | null; end?: D | null }, startDate: string | null | undefined, endDate: string | null | undefined, dayName: (d: D) => string): { label: string; range: boolean } | null {
+export function rmpBookingDayLabel<D extends DayLike>(days: readonly D[], span: { start?: D | null; end?: D | null }, startDate: string | null | undefined, endDate: string | null | undefined, dayName: (d: D) => string): { label: string; range: boolean; datesOnly?: boolean } | null {
   const dated = days.map(d => d.date).filter(isDate).sort()
   // A booking filed on no day whose start the plan has no day for (both ends after the plan, P9 R1 Sol 3 / Neon 2) is
   // named by its dates against the plan's; otherwise TREK's own line stands (a dated booking not yet filed on its day).
   if (!span.start && !(isDate(startDate) && dated.length && !dayOn(days, startDate))) return null
   const outside = (date: string) => `${rmpShortDate(date)} (${dated.length && date > dated[dated.length - 1] ? 'after the plan' : dated.length && date < dated[0] ? 'before the plan' : 'no day of the plan'})`
   // The name for an end: its civil date's plan day, or the date itself when the plan has none; the filed day otherwise.
-  const nameOf = (date: string | null | undefined, filed: D | null | undefined): { key: string; name: string } => {
+  const nameOf = (date: string | null | undefined, filed: D | null | undefined): { key: string; name: string; dated?: boolean } => {
     if (isDate(date) && (!filed || (filed.date && date !== filed.date))) {
       const d = dayOn(days, date) as D | undefined
-      return d ? { key: `d${d.id}`, name: dayName(d) } : { key: date, name: outside(date) }
+      return d ? { key: `d${d.id}`, name: dayName(d) } : { key: date, name: outside(date), dated: true }
     }
     return filed ? { key: `d${filed.id}`, name: dayName(filed) } : { key: '', name: '' }
   }
   const realEnd = !!endDate || (!!span.end && span.end.id !== span.start?.id)
   const a = nameOf(startDate, span.start)
   const b = realEnd ? nameOf(endDate, span.end ?? span.start) : a
-  if (!b.name) return { label: a.name, range: false }
+  if (!b.name) return { label: a.name, range: false, datesOnly: !!a.dated }
   const range = b.key !== a.key
-  return { label: range ? `${a.name} → ${b.name}` : a.name, range }
+  // datesOnly: every name is a date already ("Tue, Nov 10 (after the plan)"): the card's date line would say it again
+  // (P9 R2, Opus 4).
+  return { label: range ? `${a.name} → ${b.name}` : a.name, range, datesOnly: !!a.dated && (!range || !!b.dated) }
 }
 
 // ---- P9 (Opus 3): an end on the day after the plan's last day ----

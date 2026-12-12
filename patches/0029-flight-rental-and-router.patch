@@ -156,7 +156,7 @@ index 5220589..4b0e4db 100644
  
            {form.type === 'flight' ? flightRoute() : stationRoute ? trainRoute() : plainRoute()}
 diff --git a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
-index c713bf0..5de4fb9 100644
+index c713bf0..a37893a 100644
 --- a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 @@ -1,5 +1,10 @@
@@ -290,15 +290,27 @@ index c713bf0..5de4fb9 100644
  
              {/* FILES + COSTS */}
              <MBookingFilesCosts
-@@ -560,7 +577,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -552,6 +569,9 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+           </button>
+         </div>
+       ) : (
++        <>
++        {/* RMP (P9 R2, Opus 3): why Add/Update is greyed out, beside it; the same line under the title scrolls away */}
++        {form.title.trim() && rmpMissing && <div data-rmp-missing-foot role="status" className="flex-none border-t border-[color:var(--m-rowbr)] px-[18px] pt-2 text-[11px] text-m-muted">{rmpMissing}</div>}
+         <FormSheetFooter
+           onDelete={res ? handleDelete : undefined}
+           deleteLabel={t('common.delete')}
+@@ -560,8 +580,9 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
            cancelLabel={t('common.cancel')}
            onSubmit={handleSubmit}
            submitLabel={isSaving ? t('common.saving') : res ? t('common.update') : t('common.add')}
 -          submitDisabled={!form.title.trim() || isSaving}
 +          submitDisabled={!form.title.trim() || isSaving || !!rmpMissing}
          />
++        </>
        )}
      </MSheet>
+   )
 diff --git a/server/src/nest/app.module.ts b/server/src/nest/app.module.ts
 index cda214f..363ba33 100644
 --- a/server/src/nest/app.module.ts
