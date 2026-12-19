@@ -164,8 +164,8 @@ export default function PrintPlanPage() {
     }
   }, [model])
 
-  if (err) return <div className="rmp-print"><p>Could not load the plan: {err}</p></div>
-  if (!b || !model) return <div className="rmp-print"><p>Loading…</p></div>
+  if (err) return <div className="rmp-print rmp-print-page"><p>Could not load the plan: {err}</p></div>
+  if (!b || !model) return <div className="rmp-print rmp-print-page"><p>Loading…</p></div>
 
   const trip: Any = b.trip || {}
   const members: Any[] = b.members || []
@@ -237,7 +237,7 @@ export default function PrintPlanPage() {
     : s?.temp != null ? `${cToF(s.temp)}°F` : ''
 
   return (
-    <div className="rmp-print">
+    <div className="rmp-print rmp-print-page">
       <div className="rmp-toolbar no-print">
         <button onClick={printWhenReady} disabled={notesState !== 'ready'}>{notesState === 'ready' ? 'Print / Save as PDF' : notesState === 'loading' ? 'Loading contacts and fuel…' : 'Contacts and fuel did not load: reload to print'}</button>
         <label>Revision <input value={rev} placeholder="REV 01-01"
@@ -298,7 +298,7 @@ export default function PrintPlanPage() {
                     </tbody></table>
                     <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
                   </>
-                : <p className="rmp-lede"><b>{dist(fuelPlan.stageMiles + fuelPlan.transitMiles)}</b> ({dist(fuelPlan.stageMiles)} stage, {dist(fuelPlan.transitMiles)} transit) · <b>{vol(fuelPlan.burnGal)}</b> burned · add <b>{vol(fuelPlan.addGal)}</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: Fuel plan page.</p>}
+                : <p className="rmp-lede"><b>{dist(fuelPlan.stageMiles + fuelPlan.transitMiles)}</b> ({dist(fuelPlan.stageMiles)} stage, {dist(fuelPlan.transitMiles)} transit) · <b>{vol(fuelPlan.burnGal)}</b> burned · add <b>{vol(fuelPlan.addGal)}</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: the Fuel plan page of this printout.</p>}
             </>
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
@@ -311,7 +311,7 @@ export default function PrintPlanPage() {
               {fuelGal == null && totalMi != null && <tr><td>Estimated fuel</td><td className="rmp-sub">needs this car's MPG (and tank) in the Car note</td></tr>}
               {fuelGal != null && <tr><td>Estimated fuel</td><td><b>{fuelGal.toFixed(1)} gal</b>{tank ? ` (${(fuelGal / tank).toFixed(1)} tanks)` : ''}</td></tr>}
               {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)'].includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
-              <tr className="no-print"><td>Fuel plan</td><td className="rmp-sub">add a “Fuel” note with the stage and transit schedule (or use the Fuel page) for stop-by-stop fuel</td></tr>
+              <tr className="no-print"><td>Fuel plan</td><td className="rmp-sub">add a “Fuel” note with the stage and transit schedule for stop-by-stop fuel</td></tr>
             </tbody></table>
           : <p className="rmp-sub">No collab note titled “Car” yet (lines like “Stage miles: 98.4”, “Transit miles: 152”, “MPG: 14”, “Tank (gal): 15”).</p>}
       </section>

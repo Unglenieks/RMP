@@ -6,7 +6,8 @@
 Needs Python Playwright with Chromium. Writes PNGs, print.pdf (desktop width) and
 print-phone.pdf (phone width) into OUT_DIR, and fails if app chrome (the phone bottom bar
 or any other fixed element) shows on the printout. The old fuel page link must open the Fuel note with its
-worked-out plan (P9: the fuel plan lives in the Fuel and Car notes).
+worked-out plan (P9: the fuel plan lives in the Fuel and Car notes), and with a full Car note the plan's table must
+be visible in a visible note window, the app not turned white (P9 R5).
 """
 import pathlib
 import sys
@@ -31,6 +32,22 @@ def no_chrome(page, where):
         left = page.evaluate(CHROME_JS)
         assert not left, f'{where} ({media}): app chrome visible: {left}'
     page.emulate_media(media='screen')
+
+
+NOTE_FUEL_JS = """() => {
+  const t = document.querySelector('[data-rmp-note-fuel] .rmp-table'); if (!t) return 'no fuel table (does the trip have a full Car note?)'
+  const r = t.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0)) return 'fuel table is hidden (0x0)'
+  const f = t.closest('.fixed'); if (f && getComputedStyle(f).display === 'none') return 'the note window is hidden'
+  const bg = getComputedStyle(document.body).backgroundColor
+  return document.documentElement.classList.contains('dark') && bg === 'rgb(255, 255, 255)' ? 'the app turned white behind the note' : ''
+}"""
+
+
+def note_fuel_visible(page, where):
+    """P9 R5: the fuel table under a full Car note must show, inside a visible note window, on the app's own page."""
+    page.wait_for_timeout(1500)
+    bad = page.evaluate(NOTE_FUEL_JS)
+    assert not bad, f'{where}: {bad}'
 
 
 def shot(page, name, full=False, wait=2500):
@@ -73,6 +90,7 @@ with sync_playwright() as p:
     # The retired fuel page's link opens the Fuel note, its plan under the text.
     pg.goto(f'{base}/trips/{trip}/fuel')
     pg.locator('[data-rmp-note-fuel]').first.wait_for(timeout=15000)
+    note_fuel_visible(pg, 'desktop Fuel note')
     shot(pg, '09b-fuel-note', wait=1500)
     m = b.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark', is_mobile=True, has_touch=True,
                       storage_state=ctx.storage_state())
@@ -96,6 +114,7 @@ with sync_playwright() as p:
     mp.emulate_media(media='screen')
     mp.goto(f'{base}/trips/{trip}/fuel')
     mp.locator('[data-rmp-note-fuel]').first.wait_for(timeout=15000)
+    note_fuel_visible(mp, 'phone Fuel note')
     shot(mp, '14-phone-fuel-note', wait=1500)
     b.close()
 print('shots in', out)

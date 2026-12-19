@@ -1,0 +1,46 @@
+diff --git a/client/src/mobile/screens/trip/sheets/MDaySheet.tsx b/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
+index 1945790..0842e40 100644
+--- a/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
++++ b/client/src/mobile/screens/trip/sheets/MDaySheet.tsx
+@@ -12,7 +12,7 @@ import { useDayForecast, useDayRename } from '../../../../components/Planner/use
+ import { dayBookings, stayDayLabel, toDisplayTemp } from '../../../../components/Planner/dayDetailModel'
+ import { RES_ICONS, getNoteIcon } from '../../../../components/Planner/DayPlanSidebar.constants'
+ import { getDayBookendHotels, isDayInAccommodationRange } from '../../../../utils/dayOrder'
+-import { getTransportForDay, hasCarrierEndpointOnDay, pinnedAwayIn, stopDayIds } from '../../../../utils/dayMerge'
++import { getMergedItems, getTransportForDay, hasCarrierEndpointOnDay, pinnedAwayIn, stopDayIds } from '../../../../utils/dayMerge'
+ import { splitReservationDateTime } from '../../../../utils/formatters'
+ import { dayCoMapsUrl, dayGoogleMapsUrl, optimizeDayOrder } from '../../../../components/Planner/dayRoute'
+ import GoogleMapsIcon from '../../../../components/shared/GoogleMapsIcon'
+@@ -24,6 +24,7 @@ import type { Assignment, DayNote, Reservation } from '../../../../types'
+ import { Eyebrow, INNER_CLS, StatBox, TileHeader, displayTime } from './MTripSheetUi'
+ import { rmpHidden } from '../../../../rmp/hidden' // RMP
+ import { rmpDaySpanText, rmpTimedNotesInOrder } from '../../../../rmp/bookingClock' // RMP (P9 R3, Opus 1; R4, Opus 3)
++import { isAfterMidnight } from '@trek/shared' // RMP: rally day '+1' on notes (P9 R5, Sol 2)
+ 
+ interface DaySheetPayload {
+   dayId?: number
+@@ -84,6 +85,15 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+     ? rmpTimedNotesInOrder([...(notes.dayNotes[String(day.id)] || [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))) // RMP (P9 R4, Opus 3)
+     : []
+ 
++  // RMP (P9 R5, Sol 2): a timed note reads as on the Plan: "+1" past midnight and the zone tag of its row (dayMerge rmpTagItems).
++  const rmpNoteTag = useMemo(() => {
++    const m = new Map<number, string>()
++    if (!day) return m
++    const dayTransports = getTransportForDay({ reservations: planner.reservations, dayId: day.id, dayAssignmentIds: dayAssignments.map(a => a.id), days: planner.days, stopDays: stopDayIds(planner.assignments) })
++    for (const it of getMergedItems({ dayAssignments, dayNotes: notes.dayNotes[String(day.id)] || [], dayTransports, dayId: day.id })) if (it.type === 'note' && it.rmpTag?.start) m.set(it.data.id, it.rmpTag.start)
++    return m
++  }, [day, planner.reservations, planner.days, planner.assignments, dayAssignments, notes.dayNotes])
++
+   const dayReservations = useMemo(() => {
+     if (!day) return []
+     return dayBookings(day.id, dayAssignments, planner.reservations, pinnedAwayIn(planner.assignments, planner.days))
+@@ -463,7 +473,7 @@ export default function MDaySheet({ planner, shell }: MTripSheetsProps) {
+                           </span>
+                           {noteTime && (
+                             <span className="flex-none font-geist text-[0.6875rem] tabular-nums text-m-muted">
+-                              {displayTime(noteTime, locale, timeFormat)}
++                              {displayTime(noteTime, locale, timeFormat)}{isAfterMidnight(noteTime) ? ' +1' : ''}{rmpNoteTag.get(note.id) ? ` ${rmpNoteTag.get(note.id)}` : ''}{/* RMP (P9 R5, Sol 2) */}
+                             </span>
+                           )}
+                         </button>

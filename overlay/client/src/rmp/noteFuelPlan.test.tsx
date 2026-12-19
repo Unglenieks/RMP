@@ -2,6 +2,7 @@
 // under their text, recalculated live as the note is edited, with the problems said inline; an old /fuel link opens the
 // Fuel note.
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { Route, Routes, useLocation } from 'react-router'
 import { fireEvent, render, screen } from '../../tests/helpers/render'
 import { NoteFormModal } from '../components/Collab/CollabNotesFormModal'
@@ -75,5 +76,21 @@ describe('the retired Fuel page (P9)', () => {
     expect(rmpOpenNoteFromUrl(notes)?.title).toBe('Fuel')
     expect(window.location.search).toBe('')
     expect(rmpOpenNoteFromUrl(notes)).toBeNull()
+  })
+})
+
+// P9 R5 (Opus 1, Neon 1): the note's table borrows the paper styles (.rmp-print) but must never trigger the printout's
+// page-level rules, which hid every .fixed element (the note window, the phone shell) and blanked the screen.
+describe('the fuel table inside a note is not a print page (P9 R5)', () => {
+  it('only the printout root is .rmp-print-page, and every page-level :has() rule keys on it', () => {
+    const { container } = render(<RmpNoteFuelPlan title="Fuel" content={FUEL} notes={notes} noteId={2} />)
+    const plan = container.querySelector('.rmp-notefuel-plan')
+    expect(plan?.classList.contains('rmp-print')).toBe(true)
+    expect(container.querySelector('.rmp-print-page')).toBeNull()
+    const css = readFileSync('src/rmp/print.css', 'utf8') // vitest runs from client/
+    const has = css.match(/:has\([^)]*\)/g) ?? []
+    expect(has.length).toBeGreaterThanOrEqual(6)
+    for (const h of has) expect(h).toBe(':has(.rmp-print-page)')
+    expect(readFileSync('src/rmp/PrintPlanPage.tsx', 'utf8').match(/className="rmp-print rmp-print-page"/g)?.length).toBe(3)
   })
 })

@@ -568,6 +568,10 @@ def validate_plan(plan: dict) -> None:
                 errs.append(f"bookings[{i}] who {w!r} unknown")
         if bk.get('venue') and bk['venue'] not in vkeys:
             errs.append(f"bookings[{i}] venue {bk['venue']!r} unknown")
+        # P9 R5 (Sol 3): the schema's required keys are checked here, before import or --replace writes anything
+        for k in ('title', 'check_in_date', 'check_out_date'):
+            if not bk.get(k):
+                errs.append(f"bookings[{i}] {bk.get('title') or ''!r}: {k} is missing (required)")
         for k in ('check_in_date', 'check_out_date'):
             if bk.get(k) and bk[k] not in dates:
                 errs.append(f"bookings[{i}] {k} {bk[k]!r} not in days")
@@ -2642,6 +2646,7 @@ def cmd_fill(api: Api, args) -> None:
     dismissed = sorted(k for k in fresh if k not in rewrite.values() and line_of[k] in remembered)
     to_add = [k for k in fresh if k not in rewrite.values() and k not in dismissed]
     updated = 0
+    gone: list[str] = []  # P9 R5 (Opus 2): each removed ⚙ row is named, not only counted
     for key, nid in old_auto.items():
         if key in wanted:
             kept += 1
@@ -2656,9 +2661,11 @@ def cmd_fill(api: Api, args) -> None:
             continue
         api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
         removed += 1
+        gone.append(f"{date_of.get(key[0])} {key[1]} {key[2][len(AUTO) + 1:] if key[2].startswith(AUTO) else key[2]}")
     for did, nid in dup_auto:
         api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
         removed += 1
+        gone.append(f"{date_of.get(did)} duplicate ⚙ row #{nid}")
     for did, t, text in to_add:
         ids = people_for(did, text, t)
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t, **({'rmp_people': ids} if ids else {})})
@@ -2690,6 +2697,9 @@ def cmd_fill(api: Api, args) -> None:
         print(f'  TOO TIGHT: {line}', file=sys.stderr)
     for line in checks:
         print(f'  CHECK: {line}', file=sys.stderr)
+    if gone:
+        print(f"  REMOVED: {len(gone)} ⚙ row(s) no longer on the plan (the plan's people, bookings or rules changed): "
+              + '; '.join(gone[:20]) + (' …' if len(gone) > 20 else ''), file=sys.stderr)
     if dismissed:
         print(f"  DISMISSED: {len(dismissed)} ⚙ row(s) the chief deleted were not added again; delete their lines in the "
               f"{mem_title!r} note to bring them back: " + '; '.join(f"{date_of.get(did)} {t} {text[2:]}" for did, t, text in dismissed[:12]), file=sys.stderr)

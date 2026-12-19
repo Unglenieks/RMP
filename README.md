@@ -82,7 +82,7 @@ The notice board → plan JSON step is [agent/RUNBOOK.md](agent/RUNBOOK.md); the
 - `rmp check TRIP --fix` also moves a day note kept in TREK's own day field (plans imported before field test 3) into editable note rows.
 - `python3 tools/test_fill.py`: offline checks of `fill` (check-out and breakfast before departures, meals on the road, towing per people and across days, idempotency), `check`'s booking warnings (per-end flight zones, typed endpoints, travelers) and the zone rule's Python mirror.
 - `cd server && npx vitest run tests/unit/rmp/`: the routing proxy's OSRM ↔ Valhalla translation and service (fixture answers, no live router).
-- `tools/shots.py`: desktop and phone screenshots plus the printout PDF at desktop and phone width, for the visual pass; fails if app chrome (the phone bottom bar) shows on the printout, or if the old fuel link doesn't open the Fuel note with its plan.
+- `tools/shots.py`: desktop and phone screenshots plus the printout PDF at desktop and phone width, for the visual pass; fails if app chrome (the phone bottom bar) shows on the printout, or if the old fuel link doesn't open the Fuel note with its plan, or (with a full Car note) that plan's table is hidden or the app turns white behind it.
 - CI (`.forgejo/workflows/ci.yml`) runs prepare → typecheck → build → smoke, by manual dispatch only (runner starts go through Infra admission).
 
 ## Deploying

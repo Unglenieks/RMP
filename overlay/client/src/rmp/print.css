@@ -55,15 +55,18 @@
   .rmp-table tr, .rmp-keep { page-break-inside: avoid; }
   .rmp-table thead { display: table-header-group; }
 }
-/* The app shell pins html/body/#root to the viewport with overflow hidden; release every ancestor of the print page. */
-:has(.rmp-print) { height:auto !important; min-height:0 !important; max-height:none !important; overflow:visible !important; position:static !important; }
+/* The app shell pins html/body/#root to the viewport with overflow hidden; release every ancestor of the print page.
+   Page-level rules key on .rmp-print-page (the printout's root only, P9 R5): embedded paper cards (the fuel table in
+   the Fuel/Car note, the share page's crew brief) borrow .rmp-print styles but must not hide the note window or phone
+   shell (.fixed) or repaint the app behind them. */
+:has(.rmp-print-page) { height:auto !important; min-height:0 !important; max-height:none !important; overflow:visible !important; position:static !important; }
 /* Paper is white: the app's dark scheme must not reach the page or the @page margin area. */
-html:has(.rmp-print), body:has(.rmp-print), #root:has(.rmp-print) { background:#fff !important; color-scheme: light; }
+html:has(.rmp-print-page), body:has(.rmp-print-page), #root:has(.rmp-print-page) { background:#fff !important; color-scheme: light; }
 @media print { :root, html, body { background:#fff !important; color-scheme: light; } }
 /* The app's fixed chrome (phone bottom bar with the + button, toasts, floating buttons) is not part
    of the paper: print preview lays the page out at phone width, which brought the bottom bar onto every sheet. */
-body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
-@media print { body:has(.rmp-print) .fixed:not(.rmp-print .fixed), body:has(.rmp-print) nav { display:none !important; } }
+body:has(.rmp-print-page) .fixed:not(.rmp-print-page .fixed) { display:none !important; }
+@media print { body:has(.rmp-print-page) .fixed:not(.rmp-print-page .fixed), body:has(.rmp-print-page) nav { display:none !important; } }
 /* Phone screens (field test 2, B11): the paper layout fits the width instead of scrolling sideways; wide tables
    scroll inside themselves. Print keeps the Letter rules above. */
 @media screen and (max-width: 640px) {
@@ -91,3 +94,8 @@ body:has(.rmp-print) .fixed:not(.rmp-print .fixed) { display:none !important; }
 .rmp-notefuel .rmp-print.rmp-notefuel-plan { min-height:0; padding:10px; border-radius:10px; overflow-x:auto; }
 .rmp-notefuel-phone .rmp-print.rmp-notefuel-plan .rmp-table { font-size:10.5px; }
 .rmp-notefuel-hint { margin-top:8px; }
+/* P9 R5 (Neon 2): outside the paper card the note is on the app's dark surface; keep its words readable. */
+@media screen {
+  .dark .rmp-notefuel > .rmp-sub, .dark .rmp-notefuel-head .rmp-sub, [data-theme="dark"] .rmp-notefuel > .rmp-sub, [data-theme="dark"] .rmp-notefuel-head .rmp-sub { color:#a7b0c0; }
+  .dark .rmp-notefuel-problems .rmp-warn, [data-theme="dark"] .rmp-notefuel-problems .rmp-warn { color:#ff8a80; }
+}

@@ -185,3 +185,16 @@ describe('R11: a rental picked up before the plan is a return on Saturday, its p
     expect(feedZones(R11)).toMatchObject({ start: 'America/Boise', end: 'America/Los_Angeles' })
   })
 })
+
+describe('R5: a timed note on the phone day sheet reads as on the Plan (P9 R5, Sol 2)', () => {
+  it('Thursday: a 03:50 wake-up shows "03:50 +1", never a bare 03:50', async () => {
+    const wake = { id: 501, day_id: THU, trip_id: 1, text: 'Wake up (Marquette)', time: '03:50', icon: 'FileText', color: null, sort_order: 0 }
+    const noon = { id: 502, day_id: THU, trip_id: 1, text: 'Lunch', time: '12:15', icon: 'FileText', color: null, sort_order: 1 }
+    useTripStore.setState({ dayNotes: { [String(THU)]: [wake, noon] } } as never)
+    const s = await daySheet(THU)
+    expect(s).toMatch(/Wake up \(Marquette\)\s*03:50 \+1/)
+    expect(s).toMatch(/Lunch\s*12:15(?! \+1)/)
+    const tag = items(THU).length >= 0 && getMergedItems({ dayAssignments: [], dayNotes: [wake], dayTransports: [], dayId: THU }).find(i => i.type === 'note')?.rmpTag?.start
+    if (tag) expect(s).toContain(`03:50 +1 ${tag}`)
+  })
+})
