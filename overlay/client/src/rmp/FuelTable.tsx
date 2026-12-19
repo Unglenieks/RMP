@@ -1,4 +1,4 @@
-// RMP fuel plan table: one row per stage, transit and fuel stop, used by the Fuel page and the printout.
+// RMP fuel plan table: one row per stage, transit and fuel stop, used by the Fuel and Car notes and the printout.
 import type React from 'react'
 import type { FuelPlan } from './fuel'
 import { KM_PER_MI, L_PER_GAL, fmtGal, galL } from './fuel'

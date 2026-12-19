@@ -588,7 +588,7 @@ def validate_plan(plan: dict) -> None:
         sys.exit('rmp: plan JSON has problems:\n  ' + '\n  '.join(errs))
 
 
-# The Fuel note's grammar, as the Fuel page and printout read it (overlay/client/src/rmp/fuel.ts).
+# The Fuel note's grammar, as the Fuel and Car notes and the printout read it (overlay/client/src/rmp/fuel.ts).
 FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$', re.I)
 FUEL_MILES = re.compile(r'(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
 
@@ -1511,7 +1511,7 @@ def rental_order_problem(r: dict, zones: dict | None = None) -> str | None:
     return f"returned before its pickup ({when}): fix the return day (a return after midnight is on the next day)"
 
 
-def leg_filing_problems(r: dict, id_of: dict) -> list[str]:
+def leg_filing_problems(r: dict, id_of: dict, trip: int | str = 'TRIP') -> list[str]:
     """P9 R1 (Sol 3, Neon 2): a multi-leg Flight's legs filed off the 04:00 rule the server files the booking's ends by: each
     leg end with a civil date and clock (dep_date/dep_time, arr_date/arr_time) belongs on its rally day (rally_day_of),
     and an end the plan has no day for (Tuesday 09:00 after the last day) on none. The last leg's arrival therefore
@@ -1534,7 +1534,7 @@ def leg_filing_problems(r: dict, id_of: dict) -> list[str]:
                 continue
             want, have = rally_day_of(f"{date}T{time[:5]}", id_of), leg.get(f'{side}_day_id')
             if have != want:
-                out.append(f"leg {i + 1} {word} {date} {time[:5]} is filed on day {have}, the 04:00 rule says {want if want is not None else 'no day'}: rmp check TRIP --fix writes it")
+                out.append(f"leg {i + 1} {word} {date} {time[:5]} is filed on day {have}, the 04:00 rule says {want if want is not None else 'no day'}: rmp check {trip} --fix writes it")
     return out
 
 
@@ -2919,7 +2919,7 @@ def cmd_check(api: Api, args) -> None:
             api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}", {'metadata': _fixed})
             print(f"  fixed the leg filing days of '{(r.get('title') or '')[:50]}' (04:00 rule)")
             r = {**r, 'metadata': _fixed}
-        for msg in leg_filing_problems(r, _ids):
+        for msg in leg_filing_problems(r, _ids, t['id']):  # the real trip id in the hint (P9 R5, Opus 4)
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
         _ro = rental_order_problem(r, _rental_zones)
         if _ro:

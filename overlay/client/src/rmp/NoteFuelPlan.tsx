@@ -56,7 +56,7 @@ export function rmpNoteFuel(carText: string, fuelText: string, hasCar = true): R
   return { schedule, plan, metric, jugGal: inputs.jugGal ?? null, problems }
 }
 
-/** The one-line format hint shown in the Fuel and Car notes (it replaces the Fuel page's help). */
+/** The one-line format hint shown in the Fuel and Car notes (it replaced the retired Fuel page's help). */
 export function rmpFuelNoteHint(kind: 'fuel' | 'car', metric: boolean): string {
   return kind === 'fuel'
     ? `One line per item, in running order: “Stage: SS1 Rocky Ridge, ${metric ? '19.0 km' : '11.8'}”, “Transit: Service A → SS1, ${metric ? '22.9 km' : '14.2'}”, “Fuel: Service A” (or “, full”, “, splash ${metric ? '20 L' : '5 gal'}”, “, unknown”). Mark an estimate “~${metric ? '14 km' : '14'}”; a “# Source: …” line prints.`

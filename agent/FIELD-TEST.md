@@ -48,7 +48,7 @@ Run every step, in this order, so runs compare. Number the screenshots by step (
 | S10 | chief | `Print plan`, revision `REV 01-01`, to a Letter PDF; also at phone width |
 | S11 | chief | Share link; open it signed out, desktop and phone |
 | S12 | chief | Calendar feed: fetch the .ics and check every timed row, booking and zone against the plan |
-| S13 | chief | Phone 390×844 (touch): dashboard, today's day, a row edit, a booking, the Fuel page |
+| S13 | chief | Phone 390×844 (touch): dashboard, today's day, a row edit, a booking, the Car and Fuel notes (the fuel plan shows under the note while it is edited; Save keeps it) |
 | S14 | agent (CLI) | `check` and `fill` again: nothing should change that the chief fixed |
 | S15 | anyone | Look for TREK leftovers on every screen you used: wording, placeholders, empty states, icons, defaults, settings, menus, e-mails, the share page, the feed |
 
