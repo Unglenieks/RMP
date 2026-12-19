@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Smoke test an RMP image: boot it with throwaway volumes, run the agent path end to end,
-# and check branding, the print and fuel routes, the fuel plan, overnight order and the hidden features' APIs.
+# and check branding, the print route and the old fuel link, the fuel plan, overnight order and the hidden features' APIs.
 # Usage: tools/smoke.sh IMAGE [PORT]      (needs docker, python3, curl; OSRM/Overpass reachable for fill)
 set -euo pipefail
 img=${1:?usage: smoke.sh IMAGE [PORT]}; port=${2:-18794}
@@ -168,11 +168,11 @@ sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp
 a = rmp.Api(); a.login(); notes = rmp.unwrap(a.call('GET', f'/trips/{sys.argv[1]}/collab/notes'), 'notes')
 car = next(n for n in notes if n['title'] == 'Car'); assert 'Car: 985' in car['content'] and '15.9' not in car['content'], car['content']
 PY
-# print and fuel routes are served (client-rendered pages)
+# print route and the old fuel link are served (client-rendered; /fuel opens the Fuel note, P9)
 [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/trips/$c1/print)" = 200 ] || fail "print route"
-[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/trips/$c1/fuel)" = 200 ] || fail "fuel route"
+[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$port/trips/$c1/fuel)" = 200 ] || fail "old fuel link"
 # fuel plan: the branch keeps the Fuel note and marks per-car figures; with car 262's figures the
-# schedule adds up to the event totals and needs no warnings (computed by the same fuel.ts the page uses)
+# schedule adds up to the event totals and needs no warnings (computed by the same fuel.ts the notes and printout use)
 python3 - "$c1" "$c2" > "$tmp/notes.json" <<'PY' || fail "fuel notes on the branches"
 import json, os, re, sys
 sys.path.insert(0, os.path.join(os.environ['RMP_HERE'], 'tools')); import rmp

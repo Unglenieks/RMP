@@ -5,7 +5,8 @@
 
 Needs Python Playwright with Chromium. Writes PNGs, print.pdf (desktop width) and
 print-phone.pdf (phone width) into OUT_DIR, and fails if app chrome (the phone bottom bar
-or any other fixed element) shows on the printout or the fuel page.
+or any other fixed element) shows on the printout. The old fuel page link must open the Fuel note with its
+worked-out plan (P9: the fuel plan lives in the Fuel and Car notes).
 """
 import pathlib
 import sys
@@ -69,9 +70,10 @@ with sync_playwright() as p:
     pg.emulate_media(media='print')
     pg.pdf(path=str(out / 'print.pdf'), format='Letter', print_background=True)
     pg.emulate_media(media='screen')
+    # The retired fuel page's link opens the Fuel note, its plan under the text.
     pg.goto(f'{base}/trips/{trip}/fuel')
-    shot(pg, '09b-fuel', full=True, wait=3000)
-    no_chrome(pg, 'desktop fuel')
+    pg.locator('[data-rmp-note-fuel]').first.wait_for(timeout=15000)
+    shot(pg, '09b-fuel-note', wait=1500)
     m = b.new_context(viewport={'width': 390, 'height': 844}, color_scheme='dark', is_mobile=True, has_touch=True,
                       storage_state=ctx.storage_state())
     mp = m.new_page()
@@ -93,7 +95,7 @@ with sync_playwright() as p:
     mp.pdf(path=str(out / 'print-phone.pdf'), format='Letter', print_background=True)
     mp.emulate_media(media='screen')
     mp.goto(f'{base}/trips/{trip}/fuel')
-    shot(mp, '14-phone-fuel', full=True, wait=3000)
-    no_chrome(mp, 'phone fuel')
+    mp.locator('[data-rmp-note-fuel]').first.wait_for(timeout=15000)
+    shot(mp, '14-phone-fuel-note', wait=1500)
     b.close()
 print('shots in', out)
