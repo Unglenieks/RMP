@@ -50,10 +50,34 @@ index 004338a..88832c1 100644
  function InviteLink({ tripId }: { tripId: number }) {
    const { t } = useTranslation()
 diff --git a/client/src/components/Collab/CollabNotes.tsx b/client/src/components/Collab/CollabNotes.tsx
-index ab86131..0985244 100644
+index ab86131..ad25efb 100644
 --- a/client/src/components/Collab/CollabNotes.tsx
 +++ b/client/src/components/Collab/CollabNotes.tsx
-@@ -202,6 +202,9 @@ function useCollabNotes({ tripId, currentUser }: CollabNotesProps) {
+@@ -1,4 +1,4 @@
+-import { useState, useCallback, useId, useMemo } from 'react'
++import { useState, useCallback, useEffect, useId, useMemo } from 'react'
+ import Markdown from 'react-markdown'
+ import remarkGfm from 'remark-gfm'
+ import remarkBreaks from 'remark-breaks'
+@@ -28,6 +28,8 @@ import { AuthedImg } from './CollabNotesAuthedImg'
+ import { safeExternalHref } from '../../utils/safeUrl'
+ import { useIsPhone } from '../../mobile/useIsPhone'
+ import { offlineOr } from '../../utils/needsConnection'
++import RmpNoteFuelPlan from '../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
++import { rmpOpenNoteFromUrl } from '../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
+ 
+ // ── Main Component ──────────────────────────────────────────────────────────
+ interface CollabNotesProps {
+@@ -56,6 +58,8 @@ function useCollabNotes({ tripId, currentUser }: CollabNotesProps) {
+   const [showNewModal, setShowNewModal] = useState(false)
+   const [editingNote, setEditingNote] = useState(null)
+   const [viewingNote, setViewingNote] = useState<CollabNote | null>(null)
++  // RMP: ?rmpNote=fuel (the retired Fuel page's links) opens that note once the notes have loaded.
++  useEffect(() => { const hit = rmpOpenNoteFromUrl(notes); if (hit) setViewingNote(hit) }, [notes])
+   const [previewFile, setPreviewFile] = useState(null)
+   const [showSettings, setShowSettings] = useState(false)
+   const [activeCategory, setActiveCategory] = useState(null)
+@@ -202,6 +206,9 @@ function useCollabNotes({ tripId, currentUser }: CollabNotesProps) {
    const sortedNotes = [...notes]
      .filter(n => activeCategory === null || n.category === activeCategory)
      .sort((a, b) => {
@@ -63,6 +87,31 @@ index ab86131..0985244 100644
        if (a.pinned && !b.pinned) return -1
        if (!a.pinned && b.pinned) return 1
        const tA = new Date(a.updated_at || a.created_at || 0).getTime()
+@@ -375,6 +382,8 @@ function ViewNoteModal(S: NotesState) {
+         <div className="collab-note-md-full text-content" style={{ ...fs(14, 'body'), lineHeight: 1.7 }}>
+           <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={sanitizedMarkdownPlugins} components={sanitizedMarkdownComponents}>{viewingNote.content || ''}</Markdown>
+         </div>
++        {/* RMP (P9): the Fuel and Car notes show their worked-out fuel plan under the text */}
++        <RmpNoteFuelPlan title={viewingNote.title} content={viewingNote.content} notes={S.notes} noteId={viewingNote.id} />
+       </DialogSection>
+       {websiteHref && (
+         <DialogSection label={t('collab.notes.website')}>
+@@ -444,6 +453,7 @@ export default function CollabNotes(props: CollabNotesProps) {
+           tripId={tripId}
+           onClose={() => setShowNewModal(false)}
+           onSubmit={handleCreateNote}
++          rmpNotes={notes}
+           existingCategories={categories}
+           categoryColors={categoryColors}
+           getCategoryColor={getCategoryColor}
+@@ -457,6 +467,7 @@ export default function CollabNotes(props: CollabNotesProps) {
+           tripId={tripId}
+           onClose={() => setEditingNote(null)}
+           onSubmit={handleEditSubmit}
++          rmpNotes={notes}
+           onDeleteFile={handleDeleteNoteFile}
+           existingCategories={categories}
+           categoryColors={categoryColors}
 diff --git a/client/src/components/Collab/collabModel.ts b/client/src/components/Collab/collabModel.ts
 index 0754d89..2373302 100644
 --- a/client/src/components/Collab/collabModel.ts
@@ -231,13 +280,21 @@ index 1a29157..7883bbd 100644
            {activeTab === 'plan' && (
              <SharedPlanView
 diff --git a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
-index e6ed4ac..7ca5bb3 100644
+index e6ed4ac..394da16 100644
 --- a/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MMehrSheet.tsx
-@@ -13,6 +13,7 @@ import { useAssistantHints } from '../../../../components/Assistant/useAssistant
+@@ -1,4 +1,4 @@
+-import { ChevronRight, CloudDownload, FileDown, Fuel, Printer, Settings, Settings2, Sparkles } from 'lucide-react'
++import { ChevronRight, CloudDownload, FileDown, Printer, Settings, Settings2, Sparkles } from 'lucide-react'
+ import type { LucideIcon } from 'lucide-react'
+ import { useState } from 'react'
+ import { useNavigate } from 'react-router'
+@@ -12,7 +12,8 @@ import { useAssistantAsk } from '../../../../components/Assistant/useAssistantAs
+ import { useAssistantHints } from '../../../../components/Assistant/useAssistantHints'
  import { useTripOfflineStatus, type TripOfflineState } from '../../../../components/Settings/useTripOfflineStatus'
  import { useSettingsStore } from '../../../../store/settingsStore'
- import { rmpFuelPath, rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
+-import { rmpFuelPath, rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP
++import { rmpPrintPath } from '../../../../rmp/PrintPlanButton' // RMP (P9: no Fuel page; the plan is in the Fuel note)
 +import { useRmpCrewCount } from '../../../../rmp/notePeople' // RMP
  
  /** Demo tile tints per legacy tab id; plugins share the files neutral. */
@@ -259,6 +316,14 @@ index e6ed4ac..7ca5bb3 100644
      }
      return null
    }
+@@ -85,7 +87,6 @@ export default function MMehrSheet({ planner, shell }: MTripSheetsProps) {
+     { id: 'members', icon: Settings2, label: t('trip.settings.title'), go: () => shell.openSheet('members') },
+     { id: 'export', icon: FileDown, label: t('mobileTrip.export'), go: () => shell.openSheet('export') },
+     { id: 'print', icon: Printer, label: 'Print plan', go: () => void navigate(rmpPrintPath(planner.tripId)) }, // RMP
+-    { id: 'fuel', icon: Fuel, label: 'Fuel plan', go: () => void navigate(rmpFuelPath(planner.tripId)) }, // RMP
+     // Whether this trip is on the device, without a trip to the settings to find out (#1580).
+     {
+       id: 'offline',
 diff --git a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx b/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
 index 72fea4e..8bdcd45 100644
 --- a/client/src/mobile/screens/trip/sheets/MTripSettingsSheet.tsx
@@ -430,3 +495,139 @@ index 0550c9d..3367461 100644
      ...(item.contributors ?? []).map((c) => ({ id: c.user_id, name: c.username })),
    ];
    const bringers: Bringer[] = [];
+diff --git a/client/src/components/Collab/CollabNotesFormModal.tsx b/client/src/components/Collab/CollabNotesFormModal.tsx
+index 967fb78..79946bc 100644
+--- a/client/src/components/Collab/CollabNotesFormModal.tsx
++++ b/client/src/components/Collab/CollabNotesFormModal.tsx
+@@ -7,6 +7,7 @@ import { useCanDo } from '../../store/permissionsStore'
+ import { useTripStore } from '../../store/tripStore'
+ import { AuthedImg } from './CollabNotesAuthedImg'
+ import type { CollabNote } from './CollabNotes.types'
++import RmpNoteFuelPlan from '../../rmp/NoteFuelPlan' // RMP (P9): the fuel plan, live while the Fuel or Car note is edited
+ 
+ // ── New Note Modal (portal to body) ─────────────────────────────────────────
+ interface NoteFormModalProps {
+@@ -19,9 +20,11 @@ interface NoteFormModalProps {
+   note: CollabNote | null
+   tripId: number
+   t: (key: string) => string
++  /** RMP: the trip's notes, for the Fuel and Car notes' live fuel plan (each reads the other). */
++  rmpNotes?: readonly { id?: number; title?: string | null; content?: string | null }[]
+ }
+ 
+-export function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, categoryColors, getCategoryColor, note, tripId, t }: NoteFormModalProps) {
++export function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategories, categoryColors, getCategoryColor, note, tripId, t, rmpNotes = [] }: NoteFormModalProps) {
+   const can = useCanDo()
+   const tripObj = useTripStore((s) => s.trip)
+   const canUploadFiles = can('file_upload', tripObj)
+@@ -126,6 +129,8 @@ export function NoteFormModal({ onClose, onSubmit, onDeleteFile, existingCategor
+         <EditorField label={t('collab.notes.content')} htmlFor={`${labelId}-content`}>
+           <textarea id={`${labelId}-content`} value={content} onChange={e => setContent(e.target.value)} placeholder={t('collab.notes.contentPlaceholder')}
+             rows={7} className={`${TEXTAREA} resize-y`} />
++          {/* RMP (P9): recalculated as the figures or schedule are typed */}
++          <RmpNoteFuelPlan title={title} content={content} notes={rmpNotes} noteId={note?.id} />
+         </EditorField>
+ 
+         {allCategories.length > 0 && (
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+index 23bb240..64a25d1 100644
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -24,6 +24,8 @@ import {
+   type CollabNoteFile,
+ } from '../../../../components/Collab/collabModel'
+ import { offlineOr } from '../../../../utils/needsConnection'
++import RmpNoteFuelPlan from '../../../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
++import { rmpOpenNoteFromUrl } from '../../../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
+ 
+ interface MCollabNotesProps {
+   planner: TripPlanner
+@@ -64,6 +66,7 @@ export default function MCollabNotes({ planner }: MCollabNotesProps) {
+   const [activeCategory, setActiveCategory] = useState<string | null>(null)
+   const [formTarget, setFormTarget] = useState<NoteFormTarget | null>(null)
+   const [viewingNote, setViewingNote] = useState<CollabNoteData | null>(null)
++  useEffect(() => { const hit = rmpOpenNoteFromUrl(notes); if (hit) setViewingNote(hit) }, [notes]) // RMP
+   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
+ 
+   const categories = noteCategoriesList(notes)
+@@ -242,9 +245,10 @@ export default function MCollabNotes({ planner }: MCollabNotesProps) {
+         }}
+         onDeleteExistingFile={handleDeleteFile}
+         t={t}
++        rmpNotes={notes}
+       />
+ 
+-      <NoteViewSheet open={viewingNote !== null} note={viewingNote} onClose={() => setViewingNote(null)} t={t} />
++      <NoteViewSheet open={viewingNote !== null} note={viewingNote} onClose={() => setViewingNote(null)} t={t} rmpNotes={notes} />
+ 
+       <MConfirmSheet
+         open={pendingDeleteId !== null}
+@@ -351,7 +355,7 @@ function NoteCardRow({ note, color, canEdit, onTap, onTogglePin, onDelete, t }:
+   )
+ }
+ 
+-function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onClose, onSubmit, onDeleteExistingFile, t }: {
++function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onClose, onSubmit, onDeleteExistingFile, t, rmpNotes = [] }: {
+   open: boolean
+   target: NoteFormTarget | null
+   categories: string[]
+@@ -361,6 +365,7 @@ function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onC
+   onSubmit: (data: NoteFormSubmitData) => Promise<void>
+   onDeleteExistingFile: (noteId: number, fileId: number) => Promise<boolean>
+   t: TripPlanner['t']
++  rmpNotes?: readonly CollabNoteData[]
+ }) {
+   const note = target && target !== 'new' ? target : null
+   const isEdit = !!note
+@@ -455,6 +460,8 @@ function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onC
+           placeholder={t('collab.notes.contentPlaceholder')}
+           className={FIELD_AREA_CLS}
+         />
++        {/* RMP (P9): recalculated as the figures or schedule are typed */}
++        <RmpNoteFuelPlan title={title} content={content} notes={rmpNotes} noteId={note?.id} variant="phone" />
+ 
+         <Eyebrow className="mb-[6px] mt-3 uppercase">{t('collab.notes.category')}</Eyebrow>
+         <div className="flex flex-wrap gap-[6px]">
+@@ -592,11 +599,12 @@ function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onC
+   )
+ }
+ 
+-function NoteViewSheet({ open, note, onClose, t }: {
++function NoteViewSheet({ open, note, onClose, t, rmpNotes = [] }: {
+   open: boolean
+   note: CollabNoteData | null
+   onClose: () => void
+   t: TripPlanner['t']
++  rmpNotes?: readonly CollabNoteData[]
+ }) {
+   // Snapshot-on-open (same reasoning as MNoteSheet.tsx): the caller nulls
+   // `note` immediately on close, but MSheet keeps rendering children through
+@@ -622,6 +630,7 @@ function NoteViewSheet({ open, note, onClose, t }: {
+             <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} rehypePlugins={sanitizedMarkdownPlugins} components={sanitizedMarkdownComponents}>{snapshot.content}</Markdown>
+           </div>
+         )}
++        {snapshot && <RmpNoteFuelPlan title={snapshot.title} content={snapshot.content} notes={rmpNotes} noteId={snapshot.id} variant="phone" />}
+         {websiteHref && (
+           <a
+             href={websiteHref}
+diff --git a/client/src/mobile/screens/trip/useTripTabSwitch.ts b/client/src/mobile/screens/trip/useTripTabSwitch.ts
+index b21338f..3214226 100644
+--- a/client/src/mobile/screens/trip/useTripTabSwitch.ts
++++ b/client/src/mobile/screens/trip/useTripTabSwitch.ts
+@@ -1,5 +1,6 @@
+ import { useEffect } from 'react';
+ import type { MTripCollabTab, MTripMode } from './MTripShell';
++import { rmpNoteLink } from '../../../rmp/FuelPlanPage'; // RMP
+ 
+ interface TabSwitchPlanner {
+   handleTabChange: (tabId: string) => void;
+@@ -22,7 +23,8 @@ export function useTripTabSwitch(
+   useEffect(() => {
+     if (!tabLink) return;
+     setMode((m) => (m === 'browse' ? 'go' : m));
+-    if (tabLink.tab === 'collab') setCollabTab('chat');
++    // RMP: the old Fuel page's link (?tab=collab&rmpNote=fuel) lands on the notes, where the Fuel note opens (P9).
++    if (tabLink.tab === 'collab') setCollabTab(rmpNoteLink() ? 'notes' : 'chat');
+   }, [tabLink, setMode, setCollabTab]);
+ 
+   return (tabId: string) => {
