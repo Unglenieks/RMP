@@ -1,0 +1,32 @@
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+index 64a25d1..37e6bfa 100644
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -26,6 +26,7 @@ import {
+ import { offlineOr } from '../../../../utils/needsConnection'
+ import RmpNoteFuelPlan from '../../../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
++import { useAutoGrow } from '../../../../hooks/useAutoGrow' // RMP: the note's text box shows the whole note
+ 
+ interface MCollabNotesProps {
+   planner: TripPlanner
+@@ -382,6 +383,10 @@ function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onC
+   const [removedFileIds, setRemovedFileIds] = useState<number[]>([])
+   const [submitting, setSubmitting] = useState(false)
+   const fileInputRef = useRef<HTMLInputElement>(null)
++  // RMP: the text box grows with the note, so the sheet scrolls the whole note in one
++  // place instead of a five-line window scrolling inside a scrolling sheet.
++  const contentRef = useRef<HTMLTextAreaElement>(null)
++  useAutoGrow(contentRef, content)
+ 
+   useEffect(() => {
+     if (!open) return
+@@ -453,6 +458,8 @@ function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onC
+ 
+         <Eyebrow className="mb-[5px] mt-3 uppercase">{t('collab.notes.content')}</Eyebrow>
+         <textarea
++          ref={contentRef}
++          data-rmp-note-content
+           dir="auto"
+           value={content}
+           onChange={e => setContent(e.target.value)}
