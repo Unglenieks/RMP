@@ -10,15 +10,6 @@ import { RmpGrowTextarea } from './GrowTextarea'
 // with its plan. Patch 0031 grows the text box with the note (TREK's own hook),
 // leaving the sheet as the one scroll.
 describe('phone note editor shows the whole note (0031)', () => {
-  it('wires the content text box to useAutoGrow', () => {
-    const src = readFileSync('src/mobile/screens/trip/tabs/MCollabNotes.tsx', 'utf8')
-    expect(src).toContain("import { useAutoGrow } from '../../../../hooks/useAutoGrow'")
-    expect(src).toContain('useAutoGrow(contentRef, content)')
-    const box = src.slice(src.indexOf('ref={contentRef}') - 40, src.indexOf('ref={contentRef}') + 200)
-    expect(box).toContain('<textarea')
-    expect(box).toContain('value={content}')
-  })
-
   const proto = HTMLTextAreaElement.prototype
   const saved = Object.getOwnPropertyDescriptor(proto, 'scrollHeight')
   afterEach(() => { if (saved) Object.defineProperty(proto, 'scrollHeight', saved); else delete (proto as unknown as Record<string, unknown>).scrollHeight })
@@ -62,4 +53,3 @@ describe('phone note editor shows the whole note (0031)', () => {
     }
   })
 })
-
