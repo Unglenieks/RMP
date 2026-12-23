@@ -7,11 +7,18 @@
 export interface RmpBriefNote { title: string; content: string }
 export interface RmpCrewBrief { notes: RmpBriefNote[] }
 
-const BRIEF_NOTES = /^(contacts?|car|fuel)\b/i
+// Prefer a canonical role over older titled variants, regardless of pinning or
+// creation order. An ordinary "Car repairs" note must never replace the event car.
+export function rmpBookNote<N extends { title?: string | null }>(notes: readonly N[], role: 'car' | 'fuel' | 'contacts') {
+  const title = (n: N) => String(n.title ?? '').trim().toLowerCase()
+  const legacy = role === 'car' ? /^car(?:\s+#?[\d]+[a-z]?|\s*[-·:–—]\s*.+)$/i :
+    role === 'fuel' ? /^fuel(?:\s+(?:plan|schedule)|\s*[-·:–—]\s*.+)$/i : /^contacts?(?:\s*[-·:–—]\s*.+)?$/i
+  return notes.find(n => title(n) === role) ?? notes.find(n => legacy.test(title(n)))
+}
 
 export function rmpBriefNotes(notes: { title?: string | null; content?: string | null }[]): RmpBriefNote[] {
-  return notes
-    .filter(n => BRIEF_NOTES.test(String(n.title || '').trim()))
+  const included = new Set((['car','fuel','contacts'] as const).map(role => rmpBookNote(notes,role)))
+  return notes.filter(n => included.has(n))
     .map(n => ({ title: String(n.title || '').trim(), content: String(n.content || '') }))
 }
 

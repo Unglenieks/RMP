@@ -1,3 +1,4 @@
+import { rmpBookNote } from './crewRoles'
 // RMP print module: the trip re-framed as a Radix movement plan, US Letter,
 // black-and-white safe. Sections follow the Sno*Drift 2026 REV 02-01 plan.
 // Reads existing endpoints only (bundle, collab notes, weather) plus public OSRM
@@ -173,11 +174,10 @@ export default function PrintPlanPage() {
   const todos: Any[] = b.todoItems || []
   const packing: Any[] = b.packingItems || []
   const car = carNumber(trip.title)
-  const noteTitled = (re: RegExp) => notes.find(n => re.test(String(n.title || '')))
-  const contacts = noteTitled(/^contacts?\b/i)
-  const carNote = noteTitled(/^car\b/i)
+  const contacts = rmpBookNote(notes,'contacts')
+  const carNote = rmpBookNote(notes,'car')
   const kv = keyValues(carNote?.content || '')
-  const fuelNote = noteTitled(/^fuel\b/i)
+  const fuelNote = rmpBookNote(notes,'fuel')
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const fuelIn = fuelInputs(kv)
   const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')

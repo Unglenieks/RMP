@@ -44,7 +44,8 @@ describe('the Fuel and Car notes work out the plan (P9)', () => {
     const { container } = render(<RmpNoteFuelPlan title="Car" content={CAR} notes={[notes[0]]} noteId={1} />)
     expect(container.textContent).toContain('No Fuel note yet')
     const both = render(<RmpNoteFuelPlan title="Car" content={CAR} notes={notes} noteId={1} />)
-    expect(both.container.textContent).toContain('Fuel burned')
+    expect(both.container.textContent).toContain('Fuel card')
+    expect(both.container.querySelector('table')).toBeNull()
   })
 
   it('the Fuel note being edited: the plan follows the text live, and a bad line shows inline as it is typed', () => {

@@ -1,0 +1,550 @@
+diff --git a/client/src/components/Map/MapView.tsx b/client/src/components/Map/MapView.tsx
+--- a/client/src/components/Map/MapView.tsx
++++ b/client/src/components/Map/MapView.tsx
+@@ -74,6 +74,7 @@
+ import { useSettingsStore } from '../../store/settingsStore'
+ import { TourMapLayersLeaflet } from './RasterOverlayLeaflet'
+ import { MapLayerSwitcher, TourMapLayerSwitcher, type TourBaseLayer } from './MapLayerSwitcher'
++import RoadStatus from '../../rmp/RoadStatus'
+ import { switcherRowStyle } from './switcherRow'
+ import { MapLockPill } from './MapLockPill'
+ import type { ViewportPadding } from '../../utils/mapViewport'
+@@ -1128,7 +1129,8 @@
+         smaller gap its shadow ran into the sidebar edge and the two read as one
+         surface. */}
+     <div style={{ ...switcherRowStyle(leftWidth, rightWidth), bottom: switcherBottom }}>
+-      {onToggleFollow && <MapLockPill locked={!followSelection} onToggle={onToggleFollow} />}
++      {!routeColors && route?.length > 0 && <RoadStatus segments={routeSegments} />}
++        {onToggleFollow && <MapLockPill locked={!followSelection} onToggle={onToggleFollow} />}
+       {hasViewBaseLayer
+         ? <TourMapLayerSwitcher active={baseLayer} onChange={onViewBaseLayerChange}
+             onToggleTerrain={onToggleTerrain3d} ferrataLayer={ferrataLayer} placeTool={placeTool} layers={tourLayers} />
+diff --git a/client/src/components/Map/MapViewGL.tsx b/client/src/components/Map/MapViewGL.tsx
+--- a/client/src/components/Map/MapViewGL.tsx
++++ b/client/src/components/Map/MapViewGL.tsx
+@@ -13,6 +13,7 @@
+ import { reportGlViewport } from './glViewport'
+ import { isTourLayerHit, useTourMapLayersGL } from './mapRasterOverlay'
+ import { MapLayerSwitcher, TourMapLayerSwitcher, type BaseLayer, type TourBaseLayer } from './MapLayerSwitcher'
++import RoadStatus from '../../rmp/RoadStatus'
+ import { switcherRowStyle } from './switcherRow'
+ import { MapLockPill } from './MapLockPill'
+ import { useMarkerThumbs } from './useMarkerThumbs'
+@@ -2057,6 +2058,7 @@
+           ? 'calc(var(--bottom-nav-h, 0px) + 20px + var(--day-panel-h, 0px) + 12px)'
+           : 'calc(var(--bottom-nav-h, 0px) + 12px)',
+       }}>
++        {!routeColors && route?.length > 0 && <RoadStatus segments={routeSegments} />}
+         {onToggleFollow && <MapLockPill locked={!followSelection} onToggle={onToggleFollow} />}
+         {hasViewBaseLayer
+           ? <TourMapLayerSwitcher active={baseLayer as TourBaseLayer} onChange={onViewBaseLayerChange}
+diff --git a/client/src/components/Map/RouteCalculator.ts b/client/src/components/Map/RouteCalculator.ts
+--- a/client/src/components/Map/RouteCalculator.ts
++++ b/client/src/components/Map/RouteCalculator.ts
+@@ -617,7 +617,10 @@
+   // ordinary caller would have got. Filed under the Valhalla key it stood in for the
+   // weighed road until the next reload, however soon Valhalla came back.
+   const pluginScope = profile.startsWith('plugin:') ? `:${tripId ?? ''}:${dayId ?? ''}` : ''
+-  const plainKey = `${profile}:${getDistanceUnit()}:${coords}${pluginScope}`
++  // Keep custom providers and the server proxy out of the public OSRM device cache.
++  const builtIn = builtInProfile(profile)
++  const provider = builtIn && routeBaseFor(builtIn) !== OSRM_PROFILE_BASE[builtIn] ? ':' + routeBaseFor(builtIn) : ''
++  const plainKey = provider + `${profile}:${getDistanceUnit()}:${coords}${pluginScope}`
+   // Which engine the day is planned with does not follow the relay's rest, so a day kept
+   // from Valhalla is still found while the relay rests, offline above all.
+   const cacheKey = valhallaDay ? valhallaKey(plainKey, avoiding) : plainKey
+diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/components/Map/TripRouteOverview.tsx
+--- a/client/src/components/Map/TripRouteOverview.tsx
++++ b/client/src/components/Map/TripRouteOverview.tsx
+@@ -85,7 +85,7 @@
+       {/* RMP: one legend line for the estimate dash (P6 R1, Fable F4): the same dash on the day's map and the overview. */}
+       {(overview.loading || (overview.unroutedLegs ?? 0) > 0) && (
+         <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-estimate-legend>
+-          Dashed line: not routed yet, or the router gave no road (an estimate, straight between the venues).
++          {overview.loading ? 'Routing remaining drives…' : 'Road unavailable.'} Solid day color = routed. Dashed = estimate only.
+         </div>
+       )}
+       {/* RMP: travel days stay off this card (rmp/overviewDays); selecting one still draws its own route. */}
+diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/components/Map/tripRouteGeometry.ts
+--- a/client/src/components/Map/tripRouteGeometry.ts
++++ b/client/src/components/Map/tripRouteGeometry.ts
+@@ -1,3 +1,4 @@
++import { openTripRoads, tripDriving } from '../../rmp/tripRoads'
+ import type { RouteProfileKey } from './RouteCalculator'
+ import { calculateRouteWithRetries, sleepUnlessAborted as sleep } from './routeRetry'
+ import { buildDayRouteRuns, type DayRouteInputs, type DayRoutePoint } from './dayRoutePlan'
+@@ -84,7 +85,7 @@
+   while (i < run.length - 1) {
+     const mode = resolveLegMode(run[i], run[i + 1], dayDefaultMode)
+     let end = i + 1
+-    while (end < run.length - 1 && resolveLegMode(run[end], run[end + 1], dayDefaultMode) === mode) end++
++    while (!tripDriving(mode) && end < run.length - 1 && resolveLegMode(run[end], run[end + 1], dayDefaultMode) === mode) end++
+     const points = run.slice(i, end + 1)
+     const { waypoints, stopAt } = threadVias(points, (from, to) => viasOnDayLeg(viaLookup, dayId, mode, from, to))
+     chunks.push({ points, mode, waypoints, stopAt })
+@@ -243,10 +244,21 @@
+   },
+ ): Promise<Answer[][][]> {
+   const routed = emptyAnswers(plan)
++  const book = tripId && plan.some(p => p.runs.some(run => run.some(c => c.mode === 'driving'))) ? openTripRoads(tripId) : undefined
++  if (book) {
++    await book.ready
++    if (!signal?.aborted) await Promise.all(plan.flatMap(p => p.runs.flat().map(c => book.hydrate(c.waypoints,c.mode))))
++  }
++  if (signal?.aborted) return routed
+   const tasks: (() => Promise<void>)[] = []
+   plan.forEach(({ day, runs }, d) => {
+     runs.forEach((chunks, r) => {
+       chunks.forEach((chunk, c) => {
++        const hit = book?.find(chunk.waypoints, chunk.mode)
++        if (hit) {
++          routed[d][r][c] = { coordinates: hit.coordinates, legs: foldViaLegs(hit.legs, chunk.stopAt, unit) }
++          return
++        }
+         tasks.push(async () => {
+           if (signal?.aborted) return
+           const leg = new AbortController()
+@@ -258,6 +270,8 @@
+               chunk.waypoints,
+               { signal: leg.signal, profile: chunk.mode, tripId, dayId: day.id },
+             )
++            if (leg.signal.aborted || signal?.aborted) return
++            book?.keep(chunk.waypoints, chunk.mode, answer)
+             routed[d][r][c] = { coordinates: answer.coordinates, legs: foldViaLegs(answer.legs, chunk.stopAt, unit) }
+             onAnswer?.(routed)
+           } catch {
+@@ -271,6 +285,8 @@
+     })
+   })
+
++  // Paint every saved leg before waiting for a missing road.
++  if (tasks.length && book) onAnswer?.(routed)
+   onProgress?.(0, tasks.length)
+   for (let i = 0; i < tasks.length; i++) {
+     if (signal?.aborted) break
+diff --git a/client/src/components/Map/useTripRouteOverview.ts b/client/src/components/Map/useTripRouteOverview.ts
+--- a/client/src/components/Map/useTripRouteOverview.ts
++++ b/client/src/components/Map/useTripRouteOverview.ts
+@@ -81,7 +81,7 @@
+   // place or editing its notes must not fire a routing round.
+   const planKey = useMemo(
+     () => plan.map(({ day, runs, tourLines }) => `${day.id}@${day.default_transport_mode ?? ''}:${runs
+-      .map(chunks => chunks.map(c => `${c.mode}>${c.waypoints.map(p => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`).join('|')}`).join('+'))
++      .map(chunks => chunks.map(c => `${c.mode}>${c.waypoints.map(p => `${p.lat},${p.lng}`).join('|')}`).join('+'))
+       .join('/')}:tours=${JSON.stringify(tourLines ?? [])}`).join(';'),
+     [plan],
+   )
+@@ -98,8 +98,7 @@
+     const controller = new AbortController()
+     abortRef.current = controller
+
+-    // Straight lines first so the shape of the trip is on screen immediately, then the
+-    // real roads replace them — the same two-step the single-day route draws with.
++    // Use the stops for camera bounds only.
+     const first = summariseTripRoute(assembleTripRoute(plan, emptyAnswers(plan)))
+     // Reframe only on activation or a trip switch, never on a content edit (see
+     // frameRef above).
+@@ -107,7 +106,8 @@
+     if (reframe) frameRef.current = { tripId, points: first.focusPoints }
+     wasEnabled.current = true
+     const frame = frameRef.current!.points
+-    setResult({ ...first, focusPoints: frame, loading: true })
++    // No straight substitutes for saved roads during the cache read.
++    setResult({ ...EMPTY, focusPoints: frame, loading: true })
+
+     // Published leg by leg: the legs go to the router one at a time with a pause between
+     // them, so a cold trip takes a second per leg, and roads that fill in as they answer
+diff --git a/client/src/hooks/useRouteCalculation.ts b/client/src/hooks/useRouteCalculation.ts
+--- a/client/src/hooks/useRouteCalculation.ts
++++ b/client/src/hooks/useRouteCalculation.ts
+@@ -1,3 +1,4 @@
++import { openTripRoads, tripDriving } from '../rmp/tripRoads'
+ import { useRoadtripSettings } from './useRoadtripSettings'
+ import { isServiceStopType } from '../components/Roadtrip/roadtripModel'
+ import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
+@@ -41,6 +42,7 @@
+   const activeTripId = useTripStore(s => s.trip?.id)
+   const toursEnabled = useTripAddonEnabled(activeTripId, 'tours')
+   const places = useTripStore(s => s.places)
++  const shownDay = useRef<string | null>(null)
+   const routeAbortRef = useRef<AbortController | null>(null)
+   const reservationsForSignature = useTripStore((s) => s.reservations)
+   // Recompute when the selected day's whole-day default mode changes (#1281) —
+@@ -78,19 +80,7 @@
+     // Anchors count the stored list, the hidden lodging and service rows included.
+     const viaLookup = dayViaLookup(state.assignments || {}, viasByDay)
+
+-    const straightLines = (): [number, number][][] =>
+-      runsWithHotel.map(r => r.map(p => [p.lat, p.lng] as [number, number]))
+-
+     if (runsWithHotel.length === 0) { setRoute(null); setRouteWalking([]); setRouteSegments([]); setRouteVias([]); return }
+-
+-    // Draw straight lines immediately for snappiness, then upgrade to the real
+-    // OSRM (or plugin-provided) road geometry.
+-    // RMP: a straight line is an estimate, not a road: while the router works, and for a leg it refused, the stretch is
+-    // drawn dashed (the walked style), so the map tells a routed road from a pending or unavailable one (P5 R5, Sol 3).
+-    setRoute(straightLines())
+-    setRouteWalking(straightLines().map(() => true))
+-    // RMP: the chips say the drive times are being worked out, instead of showing nothing (P6 R1, Sol 6).
+-    setRouteSegments(runsWithHotel.flatMap(run => rmpPlaceholderLegs(run, 'pending', day?.default_transport_mode || profile, hotelBookendOf) as unknown as RouteSegment[]))
+
+     const tripId = useTripStore.getState().trip?.id ?? null
+     const controller = new AbortController()
+@@ -100,7 +90,25 @@
+     // one polyline per run, and each segment is tagged with the mode it drew in so
+     // the connector shows the matching icon and duration.
+     const dayDefaultMode = day?.default_transport_mode || profile
+-    try {
++    const identity = tripId + '/' + dayId
++    if (identity !== shownDay.current) {
++      shownDay.current = identity
++      setRoute(null); setRouteWalking([]); setRouteSegments([]); setRouteVias([])
++    }
++    const book = openTripRoads(tripId)
++    if (book) {
++      await book.ready
++      if (controller.signal.aborted) return
++      await Promise.all(runsWithHotel.flatMap(run => run.slice(1).map((to,i) => {
++        const from = run[i]
++        const mode = resolveLegMode(from,to,dayDefaultMode)
++        const {waypoints} = threadVias([from,to], (a,b) => viasOnDayLeg(viaLookup,dayId,mode,a,b))
++        return book.hydrate(waypoints,mode)
++      })))
++    }
++    if (controller.signal.aborted) return
++    let missing = false
++    const draw = async (cachedOnly: boolean) => {
+       const polylines: [number, number][][] = []
+       const walking: boolean[] = []
+       const allLegs: RouteSegment[] = []
+@@ -130,21 +138,29 @@
+             polyline.push(c)
+           }
+         }
+-        // Neighbouring legs that resolve to the SAME mode travel as one
+-        // multi-waypoint request — the router answers with one leg per pair, so
+-        // the per-connector segments stay exactly as they were, and a day without
+-        // per-leg overrides is back to a single call per run.
++        // Saved drives own a single ordered pair, including its vias.
++        // Other providers retain the original multi-stop request.
+         let i = 0
+         while (i < run.length - 1) {
+           const mode = resolveLegMode(run[i], run[i + 1], dayDefaultMode)
+           let end = i + 1
+-          while (end < run.length - 1 && resolveLegMode(run[end], run[end + 1], dayDefaultMode) === mode) end++
++          while ((!book || !tripDriving(mode)) && end < run.length - 1 && resolveLegMode(run[end], run[end + 1], dayDefaultMode) === mode) end++
+           const chunk = run.slice(i, end + 1)
+           const straight = (): [number, number][] => chunk.map(p => [p.lat, p.lng] as [number, number])
+           const { waypoints, stopAt } = threadVias(chunk, (from, to) => viasOnDayLeg(viaLookup, dayId, mode, from, to))
++          const hit = book?.find(waypoints, mode)
++          if (!hit && cachedOnly) {
++            missing = true
++            pushCoords(straight(), true)
++            allLegs.push(...rmpPlaceholderLegs(chunk, 'pending', mode, hotelBookendOf) as unknown as RouteSegment[])
++            i = end
++            continue
++          }
+           try {
+             // A busy router is waited out rather than left as straight lines until the next edit.
+-            const r = await calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId })
++            const r = hit ?? await calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId })
++            if (controller.signal.aborted) return
++            if (!hit) book?.keep(waypoints, mode, r)
+             pushCoords(r.coordinates.length >= 2 ? r.coordinates : straight(), mode === 'walking' || r.coordinates.length < 2) // RMP: no road: dashed
+             // Leg k runs from chunk[k] to chunk[k + 1]; a hotel bookend says so on the
+             // segment, which is how the phone timeline finds it (#2501).
+@@ -167,6 +183,12 @@
+         finishPolyline()
+       }
+       if (!controller.signal.aborted) { setRoute(polylines); setRouteWalking(walking); setRouteSegments(allLegs); setRouteVias(allVias) }
++    }
++    try {
++      // The cache-only pass has no awaits. Start missing legs in this same turn.
++      const first = draw(true)
++      if (missing && !controller.signal.aborted) await Promise.all([first, draw(false)])
++      else await first
+     } catch (err: unknown) {
+       // Aborted (day changed) — newer call owns the state. Anything else: keep straight lines.
+       if (!(err instanceof Error) || err.name !== 'AbortError') { setRouteSegments([]); setRouteVias([]) }
+@@ -197,5 +219,6 @@
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [selectedDayId, selectedDayAssignments, transportSignature, enabled, profile, accommodations, optimizeFromAccommodation, distanceUnit, selectedDayDefaultMode, mirrorServiceStops, toursEnabled, places, viaKey, tourStageStops])
+
++  useEffect(() => () => routeAbortRef.current?.abort(), [])
+   return { route, routeWalking, routeSegments, routeVias, routeInfo, setRoute, setRouteInfo, updateRouteForDay }
+ }
+diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx
+--- a/client/src/pages/SharedTripPage.tsx
++++ b/client/src/pages/SharedTripPage.tsx
+@@ -1,4 +1,4 @@
+-import { ClipboardList, Map, MessageCircle, PackageCheck, Ticket, Wallet } from 'lucide-react';
++import { ClipboardList, Map, CalendarDays, MessageCircle, PackageCheck, Ticket, Wallet } from 'lucide-react';
+ import { useTranslation } from '../i18n';
+ import { useSharedTrip } from './sharedTrip/useSharedTrip';
+ import { SharedTripErrorScreen } from './sharedTrip/SharedTripErrorScreen';
+@@ -45,7 +45,7 @@
+   const reservations = data.reservations || [];
+
+   const tabs: SharedTab[] = [
+-    ...(permissions?.share_map !== false ? [{ id: 'plan', label: t('shared.tabPlan'), icon: Map }] : []),
++    ...(permissions?.share_map !== false ? [{ id: 'plan', label: t('shared.tabPlan'), icon: CalendarDays }, { id: 'map', label: 'Map', icon: Map }] : []),
+     ...(permissions?.share_bookings ? [{ id: 'bookings', label: t('shared.tabBookings'), icon: Ticket }] : []),
+     ...(permissions?.share_packing ? [{ id: 'packing', label: t('shared.tabPacking'), icon: PackageCheck }] : []),
+     ...(permissions?.share_budget ? [{ id: 'budget', label: t('shared.tabBudget'), icon: Wallet }] : []),
+@@ -66,8 +66,8 @@
+         <SharedHero trip={trip} stats={stats} />
+         <SharedTabBar tabs={tabs} active={activeTab} onChange={(id) => { setActiveTab(id); if (window.scrollY > 200) window.scrollTo({ top: 0 }) /* RMP: the picked panel from its top (P5 R3, Sol) */ }} />
+         <div className={tabs.length < 2 ? 'pt-5' : 'pt-2'}>
+-          {activeTab === 'plan' && (
+-            <SharedPlanView
++          {permissions?.share_map !== false && (activeTab === 'plan' || activeTab === 'map') && (
++            <SharedPlanView key={activeTab} mapOnly={activeTab === 'map'}
+               data={data}
+               selectedDay={selectedDay}
+               onSelectDay={setSelectedDay}
+diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/sharedTrip/SharedMap.tsx
+--- a/client/src/pages/sharedTrip/SharedMap.tsx
++++ b/client/src/pages/sharedTrip/SharedMap.tsx
+@@ -1,3 +1,4 @@
++import type { CrewLeg, Point } from '../../rmp/roadModel'
+ import L from 'leaflet'
+ import { createElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+ import { ChevronLeft, ChevronRight } from 'lucide-react'
+@@ -104,6 +105,7 @@
+ }
+
+ interface SharedMapProps {
++  roads?: CrewLeg[]
+   places: MapPlace[]
+   /** The selected day's stops in order, for the dashed line between them. */
+   line: MapPlace[]
+@@ -123,7 +125,7 @@
+  * way the planner floats its filters: the same setter as the day cards, so the
+  * map and the list can never disagree on which day is open.
+  */
+-export function SharedMap({ places, line, lines, tracks = [], orderByPlace, cartoApiKey, days, selectedDay, onSelectDay }: SharedMapProps) {
++export function SharedMap({ places, line, lines, roads, tracks = [], orderByPlace, cartoApiKey, days, selectedDay, onSelectDay }: SharedMapProps) {
+   // The card's own size, read before the map mounts. Framing for the browser window
+   // instead zoomed a card a fraction of its size far too close, and the fit below
+   // then skipped the correction because it believed the map had opened framed (#2549).
+@@ -157,6 +159,12 @@
+   // template reaching this page keeps working, and without the key CARTO would
+   // stamp "API KEY REQUIRED" over it.
+   const basemap = resolveBasemap(null, OFM_POSITRON, cartoApiKey)
++  // The server already applied the share permissions, group and flight breaks.
++  // An older response has only visit order. Never contact a router from this page.
++  const routes = (roads ?? []).filter(r => r.routed).map(r => r.path)
++  const estimates = roads ? roads.filter(r => !r.routed).map(r => r.path)
++    : selectedDay == null ? [] : (lines ?? [line]).filter(l => l.length > 1).map(l => l.map(p => [p.lat,p.lng] as Point))
++  const stages = rmpTracks(tracks)
+
+   return (
+     // `isolate` keeps Leaflet's pane z-indexes inside the card, under the sticky tab bar.
+@@ -176,19 +184,12 @@
+           <TileLayer url={basemap.url} attribution={attributionForTile(basemap.url)} referrerPolicy="strict-origin-when-cross-origin" />
+         )}
+         <FitBoundsToPlaces places={framePlaces} framedOnMount={measured && framed !== null} />
+-        {selectedDay != null && (lines ? lines.length > 0 : line.length > 1) && (
+-          <Polyline
+-            positions={lines ? lines.map(seg => seg.map(p => [p.lat, p.lng] as [number, number])) : line.map(p => [p.lat, p.lng])}
+-            // Dashed and straight on purpose: it shows the order of the day's stops,
+-            // not the roads between them. A real route would mean sending the
+-            // itinerary to a third party for every anonymous visitor of a shared
+-            // link, with no way for the trip's owner to opt out.
+-            pathOptions={{ color: '#0a84ff', weight: 3, opacity: 0.85, dashArray: '6 8', lineCap: 'round' }} // theme-lint-disable
+-            interactive={false}
+-          />
+-        )}
++        {routes.length > 0 && <Polyline positions={routes}
++          pathOptions={{ color: '#0969c9', weight: 4, opacity: 0.9, lineCap: 'round' }} interactive={false} />}
++        {estimates.length > 0 && <Polyline positions={estimates}
++          pathOptions={{ color: '#475569', weight: 3, opacity: 0.88, dashArray: '6 8', lineCap: 'round' }} interactive={false} />}
+         {/* RMP: each stage's own line, solid, where the organiser's track is attached (Panel FT3 R1, Astra). */}
+-        {rmpTracks(tracks).map((pts, i) => (
++        {stages.map((pts, i) => (
+           <Polyline key={`rmp-track-${i}`} positions={pts} interactive={false}
+             pathOptions={{ color: '#ff3b30', weight: 4, opacity: 0.9, lineCap: 'round' }} // theme-lint-disable
+           />
+@@ -203,6 +204,12 @@
+         </MarkerClusterGroup>
+       </MapContainer>}
+
++      <div role="status" className="pointer-events-none absolute bottom-6 left-3 right-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900 shadow">
++        {routes.length > 0 && <span className="text-blue-800">━ Routed · {routes.length}</span>}
++        {stages.length > 0 && <span className="text-red-800">━ Stage tracks · {stages.length}</span>}
++        {estimates.length > 0 && <span>┄ Road unavailable · {estimates.length} estimated</span>}
++        {!routes.length && !estimates.length && !stages.length && <span>Stops only · No route to display</span>}
++      </div>
+       {days.length > 0 && <DayPicker days={days} selectedDay={selectedDay} onSelectDay={onSelectDay} />}
+     </div>
+   )
+diff --git a/client/src/pages/sharedTrip/SharedPlanView.tsx b/client/src/pages/sharedTrip/SharedPlanView.tsx
+--- a/client/src/pages/sharedTrip/SharedPlanView.tsx
++++ b/client/src/pages/sharedTrip/SharedPlanView.tsx
+@@ -1,3 +1,4 @@
++import type { CrewLeg } from '../../rmp/roadModel'
+ import { getMergedItems, getTransportForDay, hidesOnMiddleDay } from '../../utils/dayMerge'
+ import { rmpKnowDays } from '../../rmp/bookingClock' // RMP
+ import { isDayInAccommodationRange } from '../../utils/dayOrder'
+@@ -17,7 +18,9 @@
+
+ interface SharedPlanViewProps {
+   // The share payload is an open-ended snapshot, typed loosely at the hook.
++  mapOnly?: boolean
+   data: {
++    rmp_roads?: CrewLeg[]
+     days?: { id: number; day_number: number; title?: string | null; date?: string | null }[]
+     assignments?: Record<string, Assignment[]>
+     dayNotes?: Record<string, { id: number; text: string; time?: string | null; sort_order?: number | null }[]>
+@@ -41,7 +44,7 @@
+  * them and staying in view while they scroll. On a phone the map comes first
+  * and the days follow under it.
+  */
+-export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap, collapsedDays, onToggleDay, travelOnly = false }: SharedPlanViewProps) {
++export function SharedPlanView({ data, selectedDay, onSelectDay, onPickDayOnMap, collapsedDays, onToggleDay, mapOnly = false, travelOnly = false }: SharedPlanViewProps) {
+   const days = [...(data.days || [])].sort((a, b) => a.day_number - b.day_number)
+   const assignments = data.assignments || {}
+
+@@ -61,12 +64,12 @@
+   const located = (list: Assignment[]) => {
+     const seen = new Set<number>()
+     return list.map(a => a.place).filter((p): p is MapPlace => {
+-      if (!p?.lat || !p?.lng || seen.has(p.id)) return false
++      if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lng) || seen.has(p.id)) return false
+       seen.add(p.id)
+       return true
+     })
+   }
+-  const mapPlaces = selectedDay ? located(dayAssignments) : (data.places || []).filter(p => p?.lat && p?.lng)
++  const mapPlaces = selectedDay ? located(dayAssignments) : (data.places || []).filter(p => Number.isFinite(p?.lat) && Number.isFinite(p?.lng))
+   // RMP: a stop taken off the day's route (a side trip) keeps its marker but leaves the line.
+   // The line follows every visit in order, a return to service or a stage's second pass included; only the markers
+   // are drawn once per venue (Panel FT3 R2, Astra). Back-to-back rows at one venue are one point.
+@@ -88,11 +91,9 @@
+     .filter(seg => seg.length > 1)
+   const dayLine = dayLines.flat()
+
+-  return (
+-    <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
+-      {/* RMP: on a phone the day's schedule comes first, the map below it (Panel FT2, Sol). */}
+-      <div className="order-2 h-[340px] lg:sticky lg:top-[76px] lg:order-2 lg:h-[calc(100vh-96px)]">
++  const map = (
+         <SharedMap
++          roads={data.rmp_roads?.filter(leg => selectedDay == null || leg.day === selectedDay)}
+           places={mapPlaces}
+           line={dayLine}
+           lines={dayLines}
+@@ -103,6 +104,14 @@
+           selectedDay={selectedDay}
+           onSelectDay={onPickDayOnMap}
+         />
++  )
++  if (mapOnly) return <section aria-label="Crew map" style={{height:'clamp(340px, 75dvh, 980px)'}}>{map}</section>
++
++  return (
++    <div className="grid gap-5 lg:grid-cols-[minmax(0,460px)_minmax(0,1fr)]">
++      {/* RMP: on a phone the day's schedule comes first, the map below it (Panel FT2, Sol). */}
++      <div className="order-2 h-[340px] lg:sticky lg:top-[76px] lg:order-2 lg:h-[calc(100vh-96px)]">
++        {map}
+       </div>
+
+       <div className="order-1 flex min-w-0 flex-col gap-3 lg:order-1">
+diff --git a/client/src/pages/sharedTrip/useSharedTrip.ts b/client/src/pages/sharedTrip/useSharedTrip.ts
+--- a/client/src/pages/sharedTrip/useSharedTrip.ts
++++ b/client/src/pages/sharedTrip/useSharedTrip.ts
+@@ -66,7 +66,7 @@
+   useEffect(() => {
+     if (!data) return
+     const p = data.permissions || {}
+-    if (p.share_map === false && activeTab === 'plan') {
++    if (p.share_map === false && (activeTab === 'plan' || activeTab === 'map')) {
+       setActiveTab(
+         p.share_bookings ? 'bookings' : p.share_packing ? 'packing' : p.share_budget ? 'budget' : p.share_collab ? 'collab' : 'plan'
+       )
+diff --git a/client/src/pages/tripPlanner/useTripPlanner.ts b/client/src/pages/tripPlanner/useTripPlanner.ts
+--- a/client/src/pages/tripPlanner/useTripPlanner.ts
++++ b/client/src/pages/tripPlanner/useTripPlanner.ts
+@@ -1,3 +1,4 @@
++import { openTripRoads, forgetTripRoads } from '../../rmp/tripRoads'
+ import { useTourVisitsSync } from '../../components/Tours/walk/useTourVisitsSync'
+ import { useRoadtripSettings } from '../../hooks/useRoadtripSettings'
+ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+@@ -462,6 +463,12 @@
+       }
+     }
+   }, [isLoading, places])
++
++  // Read saved roads while opening the trip, without asking a router.
++  useEffect(() => {
++    if (tripId && !isEffectivelyOffline()) openTripRoads(tripId)
++    return () => forgetTripRoads()
++  }, [tripId])
+
+   // Load the trip. loadTrip hydrates every trip-scoped slice (days, places,
+   // packing, todo, budget, reservations, files) so offline hydration is uniform
+diff --git a/server/src/nest/share/share.service.ts b/server/src/nest/share/share.service.ts
+--- a/server/src/nest/share/share.service.ts
++++ b/server/src/nest/share/share.service.ts
+@@ -1,4 +1,5 @@
+ import { ADDON_IDS } from '../../addons';
++import { shareRoads } from '../../rmp/roads';
+ import { rmpShareBookingBrief, rmpShareEnrichLoaded, rmpShareFeedToken, rmpShareNote, rmpSharePeople, rmpShareStayTitles, rmpShareTracks } from '../../rmp/share'; // RMP
+ import { BudgetItems } from '../../db/entities/BudgetItems.entity';
+ import { CollabMessages } from '../../db/entities/CollabMessages.entity';
+@@ -581,6 +582,7 @@
+       categories: categoriesInUse(view.places, view.assignments),
+       permissions,
+       ...view,
++      ...(permissions.share_map ? { rmp_roads: await shareRoads(this.dayNotes.getEntityManager(), Number(tripId), view.assignments, permissions.share_travel_only) } : {}),
+       accommodations,
+       packing,
+       budget,
+diff --git a/server/src/nest/trips/trips.controller.ts b/server/src/nest/trips/trips.controller.ts
+--- a/server/src/nest/trips/trips.controller.ts
++++ b/server/src/nest/trips/trips.controller.ts
+@@ -171,6 +171,26 @@
+     return { trip };
+   }
+
++  @Get(':id/roads')
++  async rmpRoads(@CurrentUser() user: User, @Param('id') id: string) {
++    if (!Number.isSafeInteger(Number(id)) || !(await this.trips.canAccessTrip(id, user.id))) {
++      throw new HttpException({ error: 'Trip not found' }, 404);
++    }
++    return { roads: await this.trips.rmpRoads(Number(id)) };
++  }
++
++  @Put(':id/roads')
++  async rmpSaveRoad(@CurrentUser() user: User, @Param('id') id: string, @Body() body: unknown) {
++    if (isDemoWriteBlocked(this.env, user.email)) throw new HttpException(DEMO_WRITE_ERROR, 403);
++    const access = Number.isSafeInteger(Number(id)) && await this.trips.canAccessTrip(id, user.id);
++    if (!access) throw new HttpException({ error: 'Trip not found' }, 404);
++    if (!(await this.trips.can('trip_edit', user.role, access.user_id, user.id, access.user_id !== user.id))) {
++      throw new HttpException({ error: 'Trip edit required' }, 403);
++    }
++    if (!(await this.trips.rmpSaveRoad(Number(id), body))) throw new HttpException({ error: 'Invalid road' }, 400);
++    return { saved: true };
++  }
++
+   @Put(':id')
+   async update(
+     @CurrentUser() user: User,
+diff --git a/server/src/nest/trips/trips.service.ts b/server/src/nest/trips/trips.service.ts
+--- a/server/src/nest/trips/trips.service.ts
++++ b/server/src/nest/trips/trips.service.ts
+@@ -1,4 +1,5 @@
+ import { Injectable } from '@nestjs/common';
++import { loadRoads, storeRoad } from '../../rmp/roads';
+ import { EntityManager } from '@mikro-orm/core';
+ import { Trips, TripsCostsMode } from '../../db/entities/Trips.entity';
+ import { Days } from '../../db/entities/Days.entity';
+@@ -273,6 +274,9 @@
+     return this.em.getRepository(TourWaypoints);
+   }
+
++  rmpRoads(id: number) { return loadRoads(this.em, id); }
++  rmpSaveRoad(id: number, body: unknown) { return storeRoad(this.em, id, body); }
++
+   async canAccessTrip(tripId: string | number, userId: number) {
+     const access = await this.em.getRepository(Trips).findAccessible(tripId, userId);
+     return access as { user_id: number } | null | undefined;

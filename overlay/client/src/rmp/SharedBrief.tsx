@@ -1,14 +1,14 @@
+import { rmpBookNote } from './crewRoles'
 // RMP crew brief on the share page (rmp/crewBrief.ts in shared): contacts, car figures and the fuel plan for
 // crew without accounts. Shown in place of TREK's chat tab when the plan's owner shares the brief.
-import { useMemo } from 'react'
-import { keyValues } from './printModel'
-import { fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
+import { useMemo, useState, useEffect } from 'react'
+import ServiceStop, { serviceAt } from './ServiceStop'
+import { rmpNoteFuel } from './NoteFuelPlan'
 import FuelTable, { FuelSummary } from './FuelTable'
 import './print.css'
 
 type Note = { title: string; content: string }
 
-const pick = (notes: Note[], re: RegExp) => notes.find(n => re.test(n.title))
 
 // A phone number in a contact line: "(906) 555-0147", "906-555-0147", "+1 906 555 0147", "+44 20 7946 0958". Never a
 // booking code ("BW-88347216", a bare "1384529760") or a number on a code/confirmation line (field test 5, B10: the
@@ -52,16 +52,14 @@ function ContactLines({ content }: { content: string }) {
 
 export function RmpSharedBrief({ brief }: { brief: { notes: Note[]; feed_token?: string | null } }) {
   const notes = brief?.notes || []
-  const contacts = pick(notes, /^contacts?\b/i)
-  const car = pick(notes, /^car\b/i)
-  const fuel = pick(notes, /^fuel\b/i)
-  const plan = useMemo(() => {
-    if (!fuel) return null
-    const p = planFuel(parseFuelSchedule(fuel.content), fuelInputs(keyValues(car?.content || '')))
-    return p.missing.length || !p.rows.length ? null : p
-  }, [fuel?.content, car?.content])
-  const sched = useMemo(() => parseFuelSchedule(fuel?.content || ''), [fuel?.content])
-
+  const contacts = rmpBookNote(notes,'contacts')
+  const car = rmpBookNote(notes,'car')
+  const fuel = rmpBookNote(notes,'fuel')
+  const parsed = useMemo(() => rmpNoteFuel(car?.content ?? '',fuel?.content ?? '',!!car), [fuel?.content,car?.content,!!car])
+  const { plan, metric, jugGal, schedule } = parsed
+  const [index, choose] = useState(0)
+  useEffect(() => { choose(0) }, [fuel?.content])
+  const { stop } = serviceAt(parsed,index)
   return (
     <div className="flex flex-col gap-4 pb-6" data-rmp-brief>
       {brief?.feed_token && (
@@ -86,11 +84,18 @@ export function RmpSharedBrief({ brief }: { brief: { notes: Note[]; feed_token?:
           <ContactLines content={car.content} />
         </section>
       )}
-      {plan && (
-        <section className="rmp-print rounded-[14px] p-3" style={{ minHeight: 0 }}>
+      {fuel && (
+        <section className="cb rounded-[14px] border border-edge-faint bg-surface-card p-4">
           <h2>Fuel plan</h2>
-          <FuelSummary plan={plan} jugGal={fuelInputs(keyValues(car?.content || '')).jugGal} sources={sched.sources} metric={rmpPlanMetric(car?.content || '', fuel?.content || '')} />
-          <FuelTable plan={plan} metric={rmpPlanMetric(car?.content || '', fuel?.content || '')} />
+          <ServiceStop parsed={parsed} index={index} choose={choose} />
+          {parsed.problems.map((s,i) => <p key={i} className="cb-warn">{s}</p>)}
+          {plan && !plan.missing.length && <div className="cb-plan">
+            <h3>Entire fuel plan</h3>
+            <div className="rmp-print rmp-notefuel-plan" style={{minHeight:0}}>
+              <FuelSummary plan={plan} jugGal={jugGal} sources={schedule.sources} metric={metric} />
+              <FuelTable plan={plan} selectedLine={stop?.item.line} metric={metric} />
+            </div>
+          </div>}
         </section>
       )}
     </div>

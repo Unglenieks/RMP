@@ -1,0 +1,232 @@
+import { rmpBookNote } from './crewRoles'
+import { useEffect, useRef, useState } from 'react'
+import { Car, ChevronDown, Fuel, Phone, Users } from 'lucide-react'
+import { collabApi, tripsApi } from '../api/client'
+import type { CollabNoteData } from '../components/Collab/collabModel'
+import { rmpPhoneParts } from './SharedBrief'
+import { keyValues } from './printModel'
+import { FIELDS_METRIC, FIELDS_US, toFields, type Fields } from './fuelFields'
+import { volU } from './FuelTable'
+import ServiceStop, { serviceAt } from './ServiceStop'
+import { fuelInputs, rmpPlanMetric, setNoteValues } from './fuel'
+import NoteFuelPlan, { rmpNoteFuel } from './NoteFuelPlan'
+import { beginNoteWrite, usePendingNote } from './phoneNoteWrites'
+import './crewBook.css'
+
+type Section = 'Car' | 'Fuel' | 'Contacts'
+const sections = { Car, Fuel, Contacts: Users }
+type Note = Pick<CollabNoteData, 'id' | 'trip_id' | 'title' | 'content' | 'category' | 'website'>
+type Props<N extends Note = Note> = {
+  tripId: number
+  notes: N[]
+  canEdit: boolean
+  edit: (note: N) => void
+  view: (note: N) => void
+  remove: (id: number) => void
+  update: (id: number, data: { content: string }) => Promise<void>
+  create: (data: { title: string, content: string }) => Promise<void>
+}
+
+// The stored note remains canonical for the CLI, print, the crew link and existing attachments.
+// Only lift the first matching note. Additional notes, even with similar titles, stay reachable.
+export function bookNotes<N extends Note>(notes: N[]) {
+  return {
+    Car: rmpBookNote(notes,'car'),
+    Fuel: rmpBookNote(notes,'fuel'),
+    Contacts: rmpBookNote(notes,'contacts'),
+  }
+}
+
+export function ordinaryNotes<N extends Note>(notes: N[], shown: N[]) {
+  const lifted = Object.values(bookNotes(notes)).map(n => n?.id)
+  return shown.filter(n => !lifted.includes(n.id) && !/^⚙\s*fill memory$/i.test(n.title.trim()))
+}
+
+const copyable = ['tank', 'stageMpg', 'transitMpg'] as const
+type Prior = { id: number; title: string }
+
+function CopyFigures({ tripId, apply }: { tripId: number, apply: (v: Partial<Fields>) => void }) {
+  const [plans, setPlans] = useState<Prior[]>()
+  const [values, setValues] = useState<Partial<Fields>>({})
+  const [selected, select] = useState<Partial<Fields>>({})
+  const [message, say] = useState('')
+  const seq = useRef(0)
+  async function load(id?: number) {
+    const token = ++seq.current
+    setValues({}); select({}); say('Loading…')
+    try {
+      if (!id) {
+        const [res, archive] = await Promise.all([tripsApi.list(), tripsApi.list({archived:1})])
+        if (seq.current !== token) return
+        const prior = new Map<number,Prior>()
+        for (const plan of [...(res.trips ?? res), ...(archive.trips ?? archive)]) {
+          if (Number(plan.id) !== Number(tripId)) prior.set(Number(plan.id), plan)
+        }
+        const list = Array.from(prior.values())
+        setPlans(list); say(list.length ? '' : 'No other plans available.')
+        return
+      }
+      const res = await collabApi.getNotes(id)
+      if (seq.current !== token) return
+      const src = bookNotes(res.notes ?? res).Car
+      // Include explicit units to avoid misinterpreting a copy between metric and US plans.
+      const raw = src?.content ?? ''
+      const defs = rmpPlanMetric(raw, bookNotes(res.notes ?? res).Fuel?.content ?? '') ? FIELDS_METRIC : FIELDS_US
+      const fields = toFields(keyValues(raw), defs)
+      const preview: Partial<Fields> = {}
+      for (const k of copyable) {
+        const value = fields[k]
+        const def = defs.find(f => f.key === k)!
+        const n = def.parse(value)
+        const unit = defs === FIELDS_METRIC ? (k === 'tank' ? ' L' : ' L/100km') : (k === 'tank' ? ' gal' : ' mpg')
+        if (n && Number.isFinite(n) && n > 0) preview[k] = value.replace(/^(\d+(?:\.\d+)?)(?=\s*(?:$|[(#]))/, '$1' + unit)
+      }
+      setValues(preview); say(Object.keys(preview).length ? 'Choose the values to bring into this draft.' : 'No usable car figures on this plan.')
+    } catch { if (seq.current === token) say('Could not load that plan. Your draft is unchanged.') }
+  }
+  return <div className="cb-copy">
+    {!plans?.length ? <button type="button" onClick={() => load()}>Copy from prior plan</button> :
+      <select aria-label="Prior plan" defaultValue="" onChange={e => load(Number(e.target.value))}>
+        <option disabled value="">Choose a prior plan</option>
+        {plans.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+      </select>}
+    <small role="status">{message}</small>
+    {copyable.map(k => values[k] && <label key={k}><input type="checkbox" checked={!!selected[k]}
+      onChange={e => select({ ...selected, [k]: e.target.checked ? values[k] : undefined })} />
+      {k === 'tank' ? 'Tank' : k === 'stageMpg' ? 'Stage economy' : 'Transit economy'} · {values[k]}</label>)}
+    {Object.values(values).length > 0 && <button type="button" disabled={!Object.values(selected).some(Boolean)}
+      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v))); setValues({}); select({}); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
+  </div>
+}
+
+function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }) {
+  const text = car?.content ?? ''
+  const metric = rmpPlanMetric(text, fuel)
+  const definitions = metric ? FIELDS_METRIC : FIELDS_US
+  const base = toFields(keyValues(text), definitions)
+  const [draft, setDraft] = useState<{ source: string, metric: boolean, values: Fields }>()
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const active = useRef(false)
+  const pending = usePendingNote(car || null)
+  const stale = draft && (draft.source !== text || draft.metric !== metric)
+  const values = draft?.values ?? base
+  const invalid = definitions.filter(f => {
+    const value = values[f.key].trim()
+    if (!value) return copyable.some(k => k === f.key)
+    const n = f.parse(value)
+    return n == null || !Number.isFinite(n) || (f.key === 'reservePct' ? n < 0 || n > 90 : f.key === 'startGal' ? n < 0 : n <= 0)
+  })
+  const tank = definitions[0].parse(values.tank)
+  const start = definitions.find(f => f.key === 'startGal')!.parse(values.startGal)
+  const overfilled = tank != null && start != null && start > tank
+  function change(updates: Partial<Fields>) {
+    if (active.current || stale || pending) return
+    setError('')
+    setDraft({ source: text, metric, values: { ...values, ...updates } })
+  }
+  async function save() {
+    if (!draft || active.current || overfilled || invalid.length || stale || pending) return
+    // Only update changed fields. Preserve unrelated lines, the event number and itinerary totals.
+    // A shared MPG alias may feed both fields, so materialize both when changing either.
+    const economy = values.stageMpg !== base.stageMpg || values.transitMpg !== base.transitMpg
+    const changes = definitions.filter(f => values[f.key] !== base[f.key] || (economy && f.key.endsWith('Mpg')))
+    const content = setNoteValues(text, changes.map(f => [f.note, values[f.key].trim(), f.aliases.map(a => a[0])]))
+    const release = car && beginNoteWrite(car, { title: car.title, category: car.category, content, website: car.website })
+    if (car && !release) return
+    active.current = true; setSaving(true)
+    try {
+      if (car) await book.update(car.id, { content })
+      else await book.create({ title: 'Car', content })
+      setDraft(undefined)
+    } catch { setError('Save failed. Your values are still here. Try again.') }
+    finally { release?.(); active.current = false; setSaving(false) }
+  }
+  return <>
+    <fieldset disabled={saving || !!pending || !book.canEdit || !!stale}>
+      {book.canEdit && <CopyFigures tripId={book.tripId} apply={change} />}
+      <div className="cb-fields">{definitions.map(f => <label key={f.key}>{f.note}
+        <input aria-invalid={invalid.includes(f)} value={values[f.key]} placeholder={f.hint}
+          onChange={e => change({ [f.key]: e.target.value })} />
+      </label>)}</div>
+    </fieldset>
+    {draft && <small role="status">Unsaved changes · Fuel still uses the saved figures.</small>}
+    <small>Fuel uses these figures for every stop. A blank start means full.</small>
+    {invalid.length > 0 && <p className="cb-warn">Check {invalid.map(f => f.note).join(', ')}. Enter positive figures with matching units. Reserve may be 0–90%.</p>}
+    {overfilled && <p className="cb-warn">Start fuel exceeds tank capacity.</p>}
+    {stale && <p role="alert">This car changed elsewhere. Save is blocked. Keep a copy of your edits or discard them to reload.</p>}
+    {error && <p role="alert">{error}</p>}
+    {book.canEdit && <div className="cb-actions">
+      <button type="button" disabled={!draft || saving} onClick={() => { setDraft(undefined); setError('') }}>Discard edits</button>
+      <button type="button" className="cb-primary" disabled={!draft || saving || !!pending || !!stale || overfilled || invalid.length > 0} onClick={save}>{saving ? 'Saving…' : 'Save car'}</button>
+    </div>}
+  </>
+}
+
+function Directory({ text }: { text: string }) {
+  return <>{text.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).map((line, i) => {
+    const [name,...rest] = line.split(':')
+    const parts = rmpPhoneParts(name, rest.join(':').trim())
+    return <div className="cb-row" key={i}><div><b>{name}</b><small>{parts.map(p => p.text).join('')}</small></div>
+      {parts.map((p, j) => p.tel && <a key={j} href={'tel:' + p.tel} aria-label={'Call ' + name + ' ' + p.text}><Phone size={16}/> Call</a>)}
+    </div>
+  })}</>
+}
+
+export default function CrewBook<N extends Note>(book: Props<N>) {
+  const { notes, canEdit } = book
+  const lifted = bookNotes(notes)
+  const car = lifted.Car?.content ?? '', fuel = lifted.Fuel?.content ?? ''
+  const parsed = rmpNoteFuel(car, fuel, !!lifted.Car)
+  const [index, choose] = useState(0)
+  const [open, toggle] = useState<Section | null>(null)
+  const [error, fail] = useState('')
+  const [creating, setCreating] = useState(false)
+  useEffect(() => { choose(0) }, [fuel])
+  const { stop, showAdd } = serviceAt(parsed,index)
+  const values = keyValues(car)
+  const tankSize = fuelInputs(values).tank
+  const short = {
+    Car: [values.car && '#' + values.car, tankSize && tankSize > 0 && volU(tankSize,parsed.metric).split(' (')[0]].filter(Boolean).join(' · ') || 'Setup',
+    Fuel: showAdd ? stop.item.label + ' · Est. ' + volU(stop.add,parsed.metric).split(' (')[0] : 'Check plan',
+    Contacts: 'Crew & event',
+  }
+  async function add(title: Section) {
+    if (creating) return
+    setCreating(true); fail('')
+    try { await book.create({ title, content: title === 'Fuel' ? '# Add the itinerary in running order.' : '# Role: name and phone' }) }
+    catch { fail('Could not create the note. Try again.') }
+    finally { setCreating(false) }
+  }
+  return <section className="cb" aria-label="Crew Book">
+    <h2>Crew Book</h2>
+    {(Object.keys(sections) as Section[]).map(name => {
+      const Icon = sections[name], note = lifted[name]
+      return <section key={name} className="cb-card">
+        <button className="cb-fold" type="button" aria-label={name + ' · ' + (note ? short[name] : 'Not set')} aria-expanded={open === name} onClick={() => toggle(open === name ? null : name)}>
+          <Icon size={19}/><strong>{name}</strong><span>{note ? short[name] : 'Not set'}</span><ChevronDown size={17}/>
+        </button>
+        <div className="cb-body" hidden={open !== name}>
+          {name === 'Car' && values.car && <h3>Car {values.car}</h3>}
+          {name === 'Car' && <CarSetup key={note?.id ?? 'new'} car={note} fuel={fuel} book={book} />}
+          {name === 'Fuel' && note && <>
+            <ServiceStop parsed={parsed} index={index} choose={choose} car={() => toggle('Car')} />
+            {canEdit && <button type="button" onClick={() => book.edit(note)}>Edit fuel schedule</button>}
+            <h3>Entire fuel plan</h3>
+            <div className="cb-plan"><NoteFuelPlan title={note.title} content={fuel} notes={notes} noteId={note.id} selectedLine={stop?.item.line} /></div>
+          </>}
+          {name === 'Contacts' && note && <Directory text={note.content ?? ''} />}
+          {!note && name !== 'Car' && (canEdit ? <button type="button" disabled={creating} onClick={() => add(name)}>Create {name} note</button> : <p>No {name} note yet.</p>)}
+          {note && <div className="cb-actions">
+            <button type="button" onClick={() => book.view(note)}>Original note</button>
+            {canEdit && <button type="button" aria-label={'Delete ' + name + ' note'} onClick={() => book.remove(note.id)}>Delete</button>}
+            {canEdit && name !== 'Fuel' && <button type="button" onClick={() => book.edit(note)}>Edit {name === 'Car' ? 'original text' : 'contacts'}</button>}
+          </div>}
+        </div>
+      </section>
+    })}
+    {error && <p role="alert">{error}</p>}
+    {notes.filter(n => /^⚙\s*fill memory$/i.test(n.title.trim())).map(n =>
+      <button key={n.id} type="button" className="cb-system" onClick={() => book.view(n)}>Fill history</button>)}
+  </section>
+}

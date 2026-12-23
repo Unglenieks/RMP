@@ -1,3 +1,4 @@
+import { rmpBookNote } from './crewRoles'
 // RMP (P9, Daniel 2026-12-19): the Fuel page is retired. The plan works itself out in the Fuel and Car notes
 // (NoteFuelPlan). An old /trips/:id/fuel link (a bookmark, a printed QR, an agent's message) opens the trip's notes with
 // the Fuel note open: ?tab=collab picks the notes tab (desktop and phone), ?rmpNote=fuel opens the note (rmpOpenNoteFromUrl).
@@ -20,8 +21,7 @@ export function rmpOpenNoteFromUrl<N extends { title?: string | null }>(notes: r
   const url = new URL(window.location.href)
   const want = url.searchParams.get('rmpNote')
   if (!want || !notes.length) return null
-  const re = want === 'car' ? /^car\b/i : /^fuel\b/i
-  const hit = notes.find(n => re.test(String(n.title ?? '').trim())) ?? null
+  const hit = rmpBookNote(notes, want === 'car' ? 'car' : 'fuel') ?? null
   url.searchParams.delete('rmpNote')
   window.history.replaceState(window.history.state, '', url.pathname + (url.search ? url.search : '') + url.hash)
   return hit

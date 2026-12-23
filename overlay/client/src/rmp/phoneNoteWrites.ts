@@ -54,7 +54,7 @@ export function noteReceipt(tripId: number, id: number) {
   }
 }
 
-export function useInheritedWrites(tripId: number, loading: boolean, setNotes: Dispatch<SetStateAction<CollabNoteData[]>>) {
+export function useInheritedWrites<N extends { id: number }>(tripId: number, loading: boolean, setNotes: Dispatch<SetStateAction<N[]>>) {
   const buffer = useRef(new Map<number, CollabNoteData>())
   const ready = useRef(false)
   useLayoutEffect(() => {
@@ -62,7 +62,7 @@ export function useInheritedWrites(tripId: number, loading: boolean, setNotes: D
     if (!pending.size) return
     function receive(draft: Draft, row: CollabNoteData) {
       if (row.trip_id !== tripId || !inherited.has(draft)) return
-      if (ready.current) setNotes(notes => notes.map(note => note.id === row.id ? row : note))
+      if (ready.current) setNotes(notes => notes.map(note => note.id === row.id ? { ...note, ...row } : note))
       else buffer.current.set(row.id, row)
     }
     boards.add(receive)
@@ -74,6 +74,6 @@ export function useInheritedWrites(tripId: number, loading: boolean, setNotes: D
     if (loading || !buffer.current.size) return
     const rows = buffer.current
     buffer.current = new Map()
-    setNotes(notes => notes.map(note => rows.get(note.id) ?? note))
+    setNotes(notes => notes.map(note => rows.has(note.id) ? { ...note, ...rows.get(note.id) } : note))
   }, [loading, setNotes])
 }

@@ -20,6 +20,11 @@ const newer = 'Stage: SS1, 3.0'
 const editor = () => screen.getByPlaceholderText('collab.notes.contentPlaceholder') as HTMLTextAreaElement
 const save = () => screen.getByText('collab.notes.save') as HTMLButtonElement
 const click = (label: string) => fireEvent.click(screen.getByText(label))
+function editFuel() {
+  const card = screen.getByText('Fuel').closest('button')!
+  if (card.getAttribute('aria-expanded') === 'false') fireEvent.click(card)
+  click('Edit fuel schedule')
+}
 const edit = (value: string) => fireEvent.input(editor(), { target: { value } })
 const board = (tripId: number) => (
   <MCollabNotes planner={buildPlanner({ tripId, trip: buildTrip({ id: tripId }) })} />
@@ -74,14 +79,14 @@ for (const success of [true, false]) {
     const { requests, show, settle, stored, dispose } = setup()
     try {
       await show(31)
-      click('Fuel')
+      editFuel()
       edit(first)
       fireEvent.click(save())
       assert.deepEqual(requests.map(r => r.value), [first])
       click('collab.notes.cancel')
       await show(null)
       await show(31)
-      click('Fuel')
+      editFuel()
       const seed = editor().value
       edit(newer)
       const blocked = save().disabled
@@ -105,7 +110,7 @@ for (const success of [true, false]) {
       assert.deepEqual(requests.map(r => r.value), [first, newer])
       await show(null)
       await show(31)
-      click('Fuel')
+      editFuel()
       assert.equal(editor().value, newer)
     } finally { dispose() }
   })
@@ -115,19 +120,19 @@ it('a trip change clears the old target and scopes equal note IDs independently'
   const { requests, show, settle, stored, dispose } = setup()
   try {
     await show(31)
-    click('Fuel')
+    editFuel()
     edit(first)
     fireEvent.click(save())
     await show(32)
     assert.equal(screen.queryByPlaceholderText('collab.notes.contentPlaceholder'), null)
-    click('Fuel')
+    editFuel()
     assert.equal(editor().value, 'Other trip')
     edit('Other edit')
     fireEvent.click(save())
     assert.deepEqual(requests.map(r => r.trip), [31, 32])
     await settle(1, true)
     await settle(0, true)
-    click('Fuel')
+    editFuel()
     assert.equal(editor().value, 'Other edit')
     assert.equal(stored.get(31), first)
     assert.equal(stored.get(32), 'Other edit')
@@ -139,7 +144,7 @@ for (const lag of [false, true]) {
     const { show, settle, holdLoad, dispose } = setup()
     try {
       await show(31)
-      click('Fuel')
+      editFuel()
       edit(first)
       fireEvent.click(save())
       await show(null)
@@ -147,7 +152,7 @@ for (const lag of [false, true]) {
       await show(31)
       await settle(0, true)
       if (finishLoad) await finishLoad()
-      click('Fuel')
+      editFuel()
       assert.equal(editor().value, first, 'a stale GET must not seed the next edit')
     } finally { dispose() }
   })

@@ -38,6 +38,9 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | `0030-day-sheet-note-clocks` | Phone day sheet: a timed note shows `+1` after midnight (00:00–03:59) and its zone tag, as the day list and printout do (`getMergedItems` note tags, `isAfterMidnight`) | `client/src/mobile/screens/trip/sheets/MDaySheet.tsx` |
 | `0031-phone-note-editor-grows` | Phone note editor: the Content box grows on every open (`RmpGrowTextarea` mounts with the sheet contents), so the sheet is the one scroll and a long Fuel or Car note reads in full above its live fuel plan, instead of a five-line window scrolling inside the sheet | `client/src/mobile/screens/trip/tabs/MCollabNotes.tsx` |
 | `0032-phone-text-boxes-grow` | The other phone sheets' text boxes grow the same way (`rmp/GrowTextarea.tsx`, a ref passed in still reaches the box): day-note detail, booking notes, place description and notes, checklist task description, list import, new-trip description, collections. Hidden features (polls, costs, journal) are left as TREK has them; chat already grows | 8 files under `client/src/mobile/screens/` |
+| 0033-phone-note-pending-save | Serializes writes for a phone draft and relays the saved row to a replacement editor. | MCollabNotes |
+| 0034-crew-book | Shares Car setup, Fuel at service and Contacts across both note boards. Keeps editor, attachment and deletion actions. | CollabNotes, MCollabNotes |
+| 0035-saved-roads | Reads and saves authorized trip roads, hydrates map lines, shows route status and adds the signed-out Map. | Trip planner, both renderers, day and overview hooks, share page, trip and share API |
 
 ## Editing a patch
 
@@ -53,3 +56,5 @@ Check that every patch still applies: `./build.sh --prepare-only`.
 **On each TREK bump (P8 R2, Opus 5):** `client/vitest.config.ts` leaves TREK's `TransportModal.test.tsx` and `MTransportFormSheet.test.tsx` out, and RMP runs its own copies (`overlay/client/src/rmp/transportModal.rmp.test.tsx`, `mTransportFormSheet.rmp.test.tsx`). Diff the new upstream test files against the previous release and port each new or changed case into RMP's copies (Flight and Rental car for the type pill; a saved train, bus or cruise record for the others; no transit switch), so a new upstream guarantee is not silently skipped.
 
 **Schema:** `0021` adds a column through an overlay migration. A database that has run it is refused by an image without that migration (TREK's unknown-migration guard), so rolling back past it means restoring the pre-upgrade backup, not just switching the image.
+
+Patch 0035 adds an overlay migration for derived trip roads. An image without it requires a compatible pre-upgrade database and uploads. See the rollback warning in the project README.

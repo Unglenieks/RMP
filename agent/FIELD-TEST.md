@@ -41,14 +41,14 @@ Run every step, in this order, so runs compare. Number the screenshots by step (
 | S03 | agent (CLI) | `branch --car N --owner <chief>`, then `fill` |
 | S04 | chief (web) | Name the people (Trip settings), put them on rows, place-less rows included (**Who it's for**); fix every ⚙ assumption row |
 | S05 | chief | Add the bookings (lodging, flights or ferries if any, rental, entry/permits) with people and confirmation numbers; check each lands on the right day |
-| S06 | chief | Contacts note; Car figures on the **Fuel** page; the Fuel schedule from the itinerary's stage and transit table |
-| S07 | chief | Fuel what-if: change tank or consumption, read the result, save |
+| S06 | chief | Crew Book → Contacts, Car and Fuel. Verify call links, enter figures, save the car and select two services with the whole plan visible. |
+| S07 | chief | Copy only one car figure from an archived plan. Verify units and untouched details, discard, then save a valid change. Check the selected stop, print and crew brief agree. |
 | S08 | chief | Checklists: pre-event, every service, post-event, trailer load |
 | S09 | chief | Map: overview and each rally day's route. Give the stages their tracks (the organiser's GPX/KML in **Stage track**, or `rmp track --via` from the stage map's roads) and check them against the stage maps and the itinerary's distances |
 | S10 | chief | `Print plan`, revision `REV 01-01`, to a Letter PDF; also at phone width |
 | S11 | chief | Share link; open it signed out, desktop and phone |
 | S12 | chief | Calendar feed: fetch the .ics and check every timed row, booking and zone against the plan |
-| S13 | chief | Phone 390×844 (touch): dashboard, today's day, a row edit, a booking, the Car and Fuel notes (the fuel plan shows under the note while it is edited; Save keeps it) |
+| S13 | chief | Phone 390×844. Dashboard, today, row edit, booking and Crew Book. Finish an invalid Car or Fuel draft, resize, save and reopen. Confirm Fuel previews the whole plan and Car keeps just its figures. |
 | S14 | agent (CLI) | `check` and `fill` again: nothing should change that the chief fixed |
 | S15 | anyone | Look for TREK leftovers on every screen you used: wording, placeholders, empty states, icons, defaults, settings, menus, e-mails, the share page, the feed |
 
@@ -80,3 +80,9 @@ Reply with the event and client (document links), the trip ids, the chief's e-ma
 | 1 | 2026-12-05 | Big White Winter Rally 2026 (CARS/NARC, BC) | car 901 | before `e2c329f`, on production | PR #4, 3 rounds |
 | 2 | 2026-12-05 | Rally of the Tall Pines 2026 (CARS/NARC, Bancroft ON) | car 990 | `f3ac481` | PR #5 (FT2) |
 | 3 | 2026-12-05 | Show-Me Rally 2026 (ARA Central Regional, Potosi MO) | car 717 | `4cdac08` | PR #5 (FT2), rounds 3–5 |
+
+## Saved routes and crew links
+
+Open the overview and a day as an editor. Check a split path, flight break, side trip, return to service and stage track. After saving roads, reload on another device and check that unchanged drives appear without dashed substitutes or directions requests. Retime a call without moving it, then move one venue. Verify that only affected driving legs need new directions. Force an unavailable leg in an isolated test and check its estimate is labeled.
+
+Open the signed-out Map on phone and desktop. Verify the selected day matches Plan, the map remains usable without a login and no directions requests leave the browser. Turn map sharing off on the disposable fixture and verify neither the tab nor the geometry is returned. Check Crew brief permission separately.

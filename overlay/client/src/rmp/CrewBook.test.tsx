@@ -1,0 +1,111 @@
+import { strict as assert } from 'node:assert'
+import { it, vi, afterEach } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { phoneNoteFixture } from '../../tests/helpers/phoneNoteFixture'
+import { collabApi, tripsApi } from '../api/client'
+import { RmpSharedBrief } from './SharedBrief'
+import { rmpBriefNotes } from './crewRoles'
+import CrewBook, { ordinaryNotes } from './CrewBook'
+import { fuelInputs } from './fuel'
+import { keyValues } from './printModel'
+
+const car = 'Car: 19\nTank (gal): 12\nMPG: 10\nReserve %: 15\nTires: keep\n# crew instruction'
+const itinerary = 'Stage: Pines, 10\nFuel: A, full\nTransit: West, 20\nFuel: B, full\nStage: Finish, 10'
+function props() {
+  return { tripId: 4, canEdit: true, edit: vi.fn(), view: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(),
+    notes: [phoneNoteFixture(4, 1, 'Car', car), phoneNoteFixture(4, 2, 'Fuel', itinerary),
+      phoneNoteFixture(4, 3, 'Contacts', 'Chief: Sam +1 202 555 0140\nAccess code: 1234567890')] }
+}
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+const change = (name: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } })
+afterEach(() => vi.restoreAllMocks())
+
+it('changes the stop callout and highlighted row without losing the surrounding plan or car draft', () => {
+  const p = props()
+  const view = render(<CrewBook {...p}/>)
+  click(/^Car\b/); change('Tank (gal)', '13')
+  click(/^Fuel\b/)
+  assert.match(view.container.querySelector('.cb-service strong')!.textContent!, /1\.0/)
+  change(/Selected stop/, '1')
+  assert.match(view.container.querySelector('.cb-service strong')!.textContent!, /2\.0/)
+  assert.match(view.container.querySelector('tr[aria-current=true]')!.textContent!, /B/)
+  assert.equal(view.container.querySelectorAll('tr.rmp-fuelstop').length, 2)
+  click('Check saved car figures →')
+  assert.equal((screen.getByLabelText('Tank (gal)') as HTMLInputElement).value, '13')
+  assert.equal(screen.queryByRole('table'), null)
+  assert.equal(p.update.mock.calls.length, 0)
+})
+
+it('retains invalid and rejected edits and updates just the chosen figures, including shared MPG', async () => {
+  const p = props()
+  p.update.mockRejectedValueOnce(new Error('synthetic'))
+  render(<CrewBook {...p}/>)
+  click(/^Car\b/); change('Stage MPG', '0'); click('Save car')
+  assert.equal(p.update.mock.calls.length, 0)
+  change('Stage MPG', '8'); change('Start fuel (gal)', '13'); click('Save car')
+  assert.equal(p.update.mock.calls.length, 0)
+  change('Start fuel (gal)', '10'); click('Save car')
+  await screen.findByRole('alert')
+  click('Save car')
+  await waitFor(() => assert.equal(p.update.mock.calls.length, 2))
+  const text = p.update.mock.calls[1][1].content
+  assert.equal(text, p.update.mock.calls[0][1].content)
+  assert.match(text, /Tires: keep\n# crew instruction/)
+  assert.equal(fuelInputs(keyValues(text)).stageMpg, 8)
+  assert.equal(fuelInputs(keyValues(text)).transitMpg, 10)
+})
+
+it('requires explicit per-field transfer and preserves metric meaning in a US plan', async () => {
+  const p = props()
+  vi.spyOn(tripsApi, 'list').mockImplementation(async params => ({ trips: params?.archived ? [{id:8,title:'Previous'}] : [{id:4,title:'Here'}] }))
+  vi.spyOn(collabApi, 'getNotes').mockResolvedValue({ notes: [phoneNoteFixture(8, 2, 'Car', 'Car: 93\nTank (L): 40\nStage L/100km: 20\nReserve %: 5')] })
+  render(<CrewBook {...p}/>)
+  click(/^Car\b/); click('Copy from prior plan')
+  await screen.findByText('Previous')
+  assert.equal(screen.queryByText('Here'), null)
+  change('Prior plan', '8')
+  fireEvent.click(await screen.findByLabelText(/Tank · 40 L/))
+  click('Use selected values')
+  assert.equal(p.update.mock.calls.length, 0)
+  click('Save car')
+  await waitFor(() => assert.equal(p.update.mock.calls.length, 1))
+  const text = p.update.mock.calls[0][1].content
+  assert.equal(text, car.replace('12', '40 L'))
+})
+
+it('keeps a stale draft but refuses to overwrite a newer row and withholds an unsafe top-up', () => {
+  const p = props()
+  const view = render(<CrewBook {...p}/>)
+  click(/^Car\b/); change('Tank (gal)', '16')
+  view.rerender(<CrewBook {...p} notes={[{...p.notes[0], content: car.replace('12','??')}, ...p.notes.slice(1)]}/>)
+  assert.ok(screen.getByRole('alert'))
+  click('Save car')
+  assert.equal(p.update.mock.calls.length, 0)
+  click(/^Fuel\b/)
+  assert.equal(view.container.querySelector('.cb-service strong'), null)
+})
+
+it('keeps additional notes, restricts writes, links phones without dialing access codes', () => {
+  const p = props()
+  const extra = phoneNoteFixture(4, 7, 'Car repairs', 'Check bolts')
+  assert.deepEqual(ordinaryNotes([extra, ...p.notes], [extra, ...p.notes]), [extra])
+  assert.deepEqual(rmpBriefNotes([extra, ...p.notes]).map(n=>n.title), ['Car','Fuel','Contacts'])
+  assert.deepEqual(rmpBriefNotes([extra]),[])
+  render(<CrewBook {...p} canEdit={false}/>)
+  click(/^Contacts\b/)
+  assert.deepEqual(screen.getAllByRole('link').map(a => a.getAttribute('href')), ['tel:+12025550140'])
+  assert.equal(screen.queryByText('Edit contacts'), null)
+  click(/^Car\b/)
+  assert.equal(screen.queryByText('Copy from prior plan'), null)
+})
+
+it('keeps a full plan under the same selected service on a signed-out crew brief, litres first', () => {
+  const notes = [{title:'Car',content:'Units: metric\nTank (L): 60\nStage L/100km: 25\nTransit L/100km: 15'},
+    {title:'Fuel',content:itinerary}]
+  const view = render(<RmpSharedBrief brief={{notes}}/>)
+  change(/Selected stop/,'1')
+  assert.match(view.container.querySelector('.cb-service strong')!.textContent!,/ L \(/)
+  assert.match(view.container.querySelector('tr[aria-current=true]')!.textContent!,/B/)
+  assert.equal(view.container.querySelectorAll('tr.rmp-fuelstop').length,2)
+  assert.equal(screen.queryByText('Edit fuel schedule'),null)
+})
