@@ -145,3 +145,18 @@ export function routeRun(lines: Point[][], dashed: boolean[]) {
     }
   }
 }
+
+// The planner's day list asks for one leg at a time. Answer it from the trip's saved roads first, and save what
+// the router gives back, so the day chips need no directions request for an unchanged drive and the crew map gets
+// the roads of days only the list opened (Panel v1 R1 Astra 4, Opus F2).
+export async function rmpSavedDayLeg(tripId: number | string | undefined, waypoints: Waypoint[], mode: string) {
+  try {
+    const book = openTripRoads(tripId)
+    if (!book) return undefined
+    await book.ready
+    return book.find(waypoints, mode)
+  } catch { return undefined } // never let the saved-road lookup stop the router path
+}
+export function rmpKeepDayLeg(tripId: number | string | undefined, waypoints: Waypoint[], mode: string, result: RouteWithLegs) {
+  try { openTripRoads(tripId)?.keep(waypoints, mode, result) } catch { /* best effort, as the map's own saves */ }
+}

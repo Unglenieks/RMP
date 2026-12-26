@@ -229,7 +229,7 @@ for(const shape of ['end','start','valid','refused','empty','short','live-collap
     const card=render(<TripRouteOverviewPanel overview={result.current} unit="metric"/>)
     const legend=card.container.querySelector('[data-rmp-estimate-legend]')
     if(valid) assert.equal(legend,null)
-    else assert.match(legend?.textContent ?? '',/Road unavailable.*Dashed = estimate/)
+    else assert.match(legend?.textContent ?? '',/No route found.*Dashed = estimate/)
   })
 }
 

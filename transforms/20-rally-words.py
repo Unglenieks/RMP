@@ -334,3 +334,11 @@ replace(EN + 'airport.ts', [("'airport.searchPlaceholder': 'Airport code or city
 replace(EN + 'reservations.ts', [("'reservations.span.end': 'End',", "'reservations.span.end': 'End',\n  'reservations.span.until': 'Until',")])
 replace(EN + 'trip.ts', [("'trip.tabs.transports': 'Transports'", "'trip.tabs.transports': 'Flights & rentals'")])
 print(f'rally words: {count} strings')  # after every replace (P7 R2, Neon 6: it printed before the last ones)
+# Dashboard: the create and subscribe buttons still said "trip" (Panel v1 R1 Astra 10).
+replace(EN + 'dashboard.ts', [
+    ("'dashboard.newTrip': 'New Trip'", "'dashboard.newTrip': 'New plan'"),
+    ("'dashboard.mobile.newTrip': 'New Trip'", "'dashboard.mobile.newTrip': 'New plan'"),
+    ("'dashboard.createTrip': 'Create New Trip'", "'dashboard.createTrip': 'Create new plan'"),
+    ("'dashboard.subscribeAllTrips': 'Subscribe to all trips'", "'dashboard.subscribeAllTrips': 'Subscribe to all plans'"),
+    ("'dashboard.confirm.copy.confirm': 'Copy trip'", "'dashboard.confirm.copy.confirm': 'Copy plan'"),
+])

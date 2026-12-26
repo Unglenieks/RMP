@@ -179,8 +179,8 @@ export default function PrintPlanPage() {
   const kv = keyValues(carNote?.content || '')
   const fuelNote = rmpBookNote(notes,'fuel')
   const schedule = parseFuelSchedule(fuelNote?.content || '')
-  const fuelIn = fuelInputs(kv)
   const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')
+  const fuelIn = fuelInputs(kv, metric)
   // The car summary in the plan's units, the other in brackets (Panel FT3 R1, Astra: page 4 led with gallons on a
   // metric plan while the fuel table led with litres).
   const vol = (g: number) => metric ? `${r1(g * L_PER_GAL)} L (${r1(g)} gal)` : `${r1(g)} gal (${r1(g * L_PER_GAL)} L)`

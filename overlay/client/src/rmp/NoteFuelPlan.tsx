@@ -29,7 +29,7 @@ export function rmpNoteFuel(carText: string, fuelText: string, hasCar = true): R
   const kv = keyValues(carText)
   const schedule = parseFuelSchedule(fuelText)
   const metric = rmpPlanMetric(carText, fuelText)
-  const inputs = fuelInputs(kv)
+  const inputs = fuelInputs(kv, metric)
   const plan = schedule.items.length ? planFuel(schedule, inputs) : null
   const problems: string[] = []
   if (!hasCar) problems.push('No Car note yet: add a note titled “Car” with the tank, reserve and consumption figures.')
@@ -67,7 +67,12 @@ export default function RmpNoteFuelPlan({ title, content, notes, noteId, variant
   const car = kind === 'car' ? String(content ?? '') : String(other?.content ?? '')
   const fuel = kind === 'fuel' ? String(content ?? '') : String(other?.content ?? '')
   const r = useMemo(() => rmpNoteFuel(car, fuel, kind === 'car' || !!other), [car, fuel, kind, other])
+  const used = kind ? rmpBookNote(notes, kind) : undefined
   if (!kind) return null
+  // Another note holds this role (a second "Car", or "Car repairs"): say so instead of claiming the plan uses it (Panel v1 R1 Astra 3).
+  if (noteId != null && used && used.id !== noteId) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
+    <p className="rmp-sub">The Crew Book uses the note “{String(used.title ?? '').trim()}” for the {kind === 'car' ? 'car figures' : 'fuel schedule'}, not this one.</p>
+  </section>
   const carProblems = r.problems.filter(p => !p.startsWith('Fuel note line'))
   if (kind === 'car') return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Car figures">
     <strong>{other ? 'The Fuel card uses these figures for the full plan.' : 'No Fuel note yet. Add a schedule in Fuel.'}</strong>

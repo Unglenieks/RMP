@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { RmpNoteFuel } from './NoteFuelPlan'
 import { volU } from './FuelTable'
 import './crewBook.css'
@@ -12,6 +13,22 @@ export function serviceAt(parsed: RmpNoteFuel, index: number) {
     !parsed.schedule.skipped.length && !parsed.plan?.missing.length && !stop.warn && arrival >= 0 &&
     !parsed.problems.some(s => s.startsWith('Car note:') || s.includes('one of them is wrong'))
   return { stops, stop, arrival, showAdd }
+}
+
+/** The chosen service stop, kept across edits that leave it in the schedule (Panel v1 R1 Astra 7):
+ *  follow the same stop by its label; fall back to the first stop only when it is gone. */
+export function useServiceIndex(parsed: RmpNoteFuel): [number, (i: number) => void] {
+  const labels = (parsed.plan?.rows ?? []).filter(r => r.item.kind === 'fuel').map(r => r.item.label)
+  const key = labels.join('\u0001')
+  const [index, setIndex] = useState(0)
+  const last = useRef<string[]>(labels)
+  useEffect(() => {
+    const was = last.current[index]
+    last.current = labels
+    const now = was == null ? -1 : labels.indexOf(was)
+    if (now !== index) setIndex(now >= 0 ? now : 0)
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return [index, setIndex]
 }
 
 export default function ServiceStop({ parsed, index, choose, car }: {

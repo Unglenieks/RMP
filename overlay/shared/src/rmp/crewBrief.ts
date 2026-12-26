@@ -13,7 +13,20 @@ export function rmpBookNote<N extends { title?: string | null }>(notes: readonly
   const title = (n: N) => String(n.title ?? '').trim().toLowerCase()
   const legacy = role === 'car' ? /^car(?:\s+#?[\d]+[a-z]?|\s*[-·:–—]\s*.+)$/i :
     role === 'fuel' ? /^fuel(?:\s+(?:plan|schedule)|\s*[-·:–—]\s*.+)$/i : /^contacts?(?:\s*[-·:–—]\s*.+)?$/i
-  return notes.find(n => title(n) === role) ?? notes.find(n => legacy.test(title(n)))
+  // Among equal matches take the oldest note (lowest id), so the chief's book, the share brief, print and the
+  // CLI agree whatever order the board sorts by (pinned, last updated). Panel v1 R1 Astra 3.
+  const first = (match: (n: N) => boolean) => {
+    const hits = notes.filter(match)
+    const id = (n: N) => Number((n as { id?: unknown }).id)
+    return hits.every(n => Number.isFinite(id(n))) ? hits.sort((x, y) => id(x) - id(y))[0] : hits[0]
+  }
+  return first(n => title(n) === role) ?? first(n => legacy.test(title(n)))
+}
+
+/** How many notes claim a Crew Book role, so the book can say which one it uses. */
+export function rmpBookDuplicates<N extends { title?: string | null }>(notes: readonly N[], role: 'car' | 'fuel' | 'contacts') {
+  const chosen = rmpBookNote(notes, role)
+  return chosen ? notes.filter(n => String(n.title ?? '').trim().toLowerCase() === String(chosen.title ?? '').trim().toLowerCase()).length : 0
 }
 
 export function rmpBriefNotes(notes: { title?: string | null; content?: string | null }[]): RmpBriefNote[] {

@@ -109,3 +109,12 @@ it('keeps a full plan under the same selected service on a signed-out crew brief
   assert.equal(view.container.querySelectorAll('tr.rmp-fuelstop').length,2)
   assert.equal(screen.queryByText('Edit fuel schedule'),null)
 })
+
+it('picks the same Car note for every reader whatever the board order (Panel v1 R1 Astra 3)', async () => {
+  const { rmpBookNote } = await import('./crewRoles')
+  const older = { id: 4, title: 'Car', content: 'Car: 900' }, newer = { id: 9, title: 'Car', content: 'Car: 985' }
+  assert.equal(rmpBookNote([newer, older], 'car'), older)
+  assert.equal(rmpBookNote([older, newer], 'car'), older)
+  assert.deepEqual(rmpBriefNotes([newer, older]).map(n => n.content), ['Car: 900'])
+  assert.equal(rmpBookNote([{ id: 2, title: 'Car repairs' }], 'car'), undefined)
+})

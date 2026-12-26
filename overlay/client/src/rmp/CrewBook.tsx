@@ -7,7 +7,7 @@ import { rmpPhoneParts } from './SharedBrief'
 import { keyValues } from './printModel'
 import { FIELDS_METRIC, FIELDS_US, toFields, type Fields } from './fuelFields'
 import { volU } from './FuelTable'
-import ServiceStop, { serviceAt } from './ServiceStop'
+import ServiceStop, { serviceAt, useServiceIndex } from './ServiceStop'
 import { fuelInputs, rmpPlanMetric, setNoteValues } from './fuel'
 import NoteFuelPlan, { rmpNoteFuel } from './NoteFuelPlan'
 import { beginNoteWrite, usePendingNote } from './phoneNoteWrites'
@@ -112,6 +112,8 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
   const [draft, setDraft] = useState<{ source: string, metric: boolean, values: Fields }>()
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  // Discard and Save start the copy picker afresh, so the same plan can be picked again (Panel v1 R1 Astra 9).
+  const [copyRound, nextCopyRound] = useState(0)
   const active = useRef(false)
   const pending = usePendingNote(car || null)
   const stale = draft && (draft.source !== text || draft.metric !== metric)
@@ -143,13 +145,13 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     try {
       if (car) await book.update(car.id, { content })
       else await book.create({ title: 'Car', content })
-      setDraft(undefined)
+      setDraft(undefined); nextCopyRound(n => n + 1)
     } catch { setError('Save failed. Your values are still here. Try again.') }
     finally { release?.(); active.current = false; setSaving(false) }
   }
   return <>
     <fieldset disabled={saving || !!pending || !book.canEdit || !!stale}>
-      {book.canEdit && <CopyFigures tripId={book.tripId} metric={metric} apply={change} />}
+      {book.canEdit && <CopyFigures key={copyRound} tripId={book.tripId} metric={metric} apply={change} />}
       <div className="cb-fields">{definitions.map(f => <label key={f.key}>{f.note}
         <input aria-invalid={invalid.includes(f)} value={values[f.key]} placeholder={f.hint}
           onChange={e => change({ [f.key]: e.target.value })} />
@@ -162,7 +164,7 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     {stale && <p role="alert">This car changed elsewhere. Save is blocked. Keep a copy of your edits or discard them to reload.</p>}
     {error && <p role="alert">{error}</p>}
     {book.canEdit && <div className="cb-actions">
-      <button type="button" disabled={!draft || saving} onClick={() => { setDraft(undefined); setError('') }}>Discard edits</button>
+      <button type="button" disabled={!draft || saving} onClick={() => { setDraft(undefined); setError(''); nextCopyRound(n => n + 1) }}>Discard edits</button>
       <button type="button" className="cb-primary" disabled={!draft || saving || !!pending || !!stale || overfilled || invalid.length > 0} onClick={save}>{saving ? 'Saving…' : 'Save car'}</button>
     </div>}
   </>
@@ -183,14 +185,13 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
   const lifted = bookNotes(notes)
   const car = lifted.Car?.content ?? '', fuel = lifted.Fuel?.content ?? ''
   const parsed = rmpNoteFuel(car, fuel, !!lifted.Car)
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useServiceIndex(parsed)
   const picked = useRef(false)
   const root = useRef<HTMLElement>(null)
   const choose = (i: number) => { picked.current = true; setIndex(i) }
   const [open, toggle] = useState<Section | null>(null)
   const [error, fail] = useState('')
   const [creating, setCreating] = useState(false)
-  useEffect(() => { setIndex(0) }, [fuel])
   // Bring the highlighted line of the entire plan into view next to the stop card (Panel v1 R1 Opus F1).
   useEffect(() => {
     if (!picked.current) return
@@ -199,7 +200,7 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
   }, [index])
   const { stop, showAdd } = serviceAt(parsed,index)
   const values = keyValues(car)
-  const tankSize = fuelInputs(values).tank
+  const tankSize = fuelInputs(values, parsed.metric).tank
   const short = {
     Car: [values.car && '#' + values.car, tankSize && tankSize > 0 && volU(tankSize,parsed.metric).split(' (')[0]].filter(Boolean).join(' · ') || 'Setup',
     Fuel: showAdd ? stop.item.label + ((stop.add ?? 0) < 0.05 ? ' · No fuel needed' : ' · Est. ' + volU(stop.add,parsed.metric).split(' (')[0]) : 'Check plan',

@@ -1,0 +1,30 @@
+diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
+index 96a4afc..6c32e35 100644
+--- a/server/src/nest/reservations/reservations.service.ts
++++ b/server/src/nest/reservations/reservations.service.ts
+@@ -878,11 +878,15 @@ export class ReservationsService {
+     const nextMetadata = keepMirroredPrice(metadata, current.metadata);
+ 
+     const resolvedType = (type ?? current.type) || 'other';
++    // RMP: a lodging booking with no linked stay (an agent-imported motel) keeps its own check-in and
++    // check-out times: the hotel form has no fields for them and sent null, so a notes-only edit erased
++    // the stay from the plan, phone and calendar feed (Panel v1 R1 Astra 1).
++    const rmpKeepStayTimes = resolvedType === 'hotel' && current.type === 'hotel' && !resolvedAccId;
+     const nextReservationTime = resolvedType === 'hotel'
+-      ? null
++      ? (rmpKeepStayTimes ? current.reservation_time : null)
+       : (reservation_time !== undefined ? (reservation_time || null) : current.reservation_time);
+     const nextReservationEndTime = resolvedType === 'hotel'
+-      ? null
++      ? (rmpKeepStayTimes ? current.reservation_end_time : null)
+       : (reservation_end_time !== undefined ? (reservation_end_time || null) : current.reservation_end_time);
+ 
+     // day_id / end_day_id: an explicit value from the client wins (e.g. moved on the
+@@ -896,6 +900,7 @@ export class ReservationsService {
+     }
+     // RMP: a full date outside the event clears the stored day (rmp/bookingDays rmpHasDate).
+     if (nextDayId == null && day_id === undefined && !(reservation_time !== undefined && rmpHasDate(nextReservationTime))) nextDayId = current.day_id ?? null;
++    if (rmpKeepStayTimes && day_id === undefined) nextDayId = current.day_id ?? null;
+ 
+     let nextEndDayId: number | null = end_day_id === undefined ? (current.end_day_id ?? null) : end_day_id;
+     if (end_day_id === undefined && reservation_end_time !== undefined && resolvedType !== 'hotel') {

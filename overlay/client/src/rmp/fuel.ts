@@ -159,13 +159,14 @@ export function parseFuelSchedule(text: string): FuelSchedule {
 }
 
 /** Fuel inputs from the Car note's key/values (keys lower-cased, as printModel.keyValues gives them). */
-export function fuelInputs(kv: Record<string, string>): FuelInputs {
+// A bare "Tank:" or "Start fuel:" is in the plan's own unit, as the Car fields read it (Panel v1 R1 Astra 2).
+export function fuelInputs(kv: Record<string, string>, metric = false): FuelInputs {
   const pick = (...keys: string[]) => {
     for (const k of keys) { const v = toNum(kv[k]); if (v != null) return v }
     return null
   }
   const gal = (...keys: string[]) => {
-    for (const k of keys) { const v = toGal(kv[k], /\(l\)/.test(k) ? 'l' : 'gal'); if (v != null) return v }
+    for (const k of keys) { const v = toGal(kv[k], /\(l\)/.test(k) || (metric && !/\(/.test(k) && /^(tank|start fuel)$/.test(k)) ? 'l' : 'gal'); if (v != null) return v }
     return null
   }
   // Consumption in L/100 km (as organisers publish it) converts to US mpg; a unit written in the value wins

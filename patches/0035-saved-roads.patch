@@ -88,7 +88,7 @@ diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/compon
 -          Dashed line: not routed yet, or the router gave no road (an estimate, straight between the venues).
 +          {overview.loading && 'Routing remaining drives… '}
 +          {ambiguous > 0 && ('Direction unverified · ' + ambiguous + '. ')}
-+          {unrouted > ambiguous && 'Road unavailable.'} Solid day color = routed. Dashed = estimate only.
++          {unrouted > ambiguous && 'No route found.'} Solid day color = routed. Dashed = estimate only.
          </div>
        )}
 +      {!!overview.coincidentLegs && <div className="text-content-muted px-3 pb-2 text-xs">Same place, no drive · {overview.coincidentLegs}</div>}
@@ -559,12 +559,12 @@ diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/shared
          </MarkerClusterGroup>
        </MapContainer>}
 
-+      <div role="status" className="pointer-events-none absolute bottom-6 left-3 right-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900 shadow">
-+        {routes.length > 0 && <span className="text-blue-800">━ Routed · {routes.length}</span>}
-+        {stages.length > 0 && <span className="text-red-800">━ Stage tracks · {stages.length}</span>}
++      <div role="status" style={{ color: '#0f172a', backgroundColor: 'rgba(255,255,255,.96)' }} className="pointer-events-none absolute bottom-8 left-3 right-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900 shadow">
++        {routes.length > 0 && <span style={{ color: '#1e40af' }}>━ Routed drives · {routes.length}</span>}
++        {stages.length > 0 && <span style={{ color: '#991b1b' }}>━ Stage tracks · {stages.length}</span>}
 +        {!!ambiguous && <span>┄ Direction unverified · {ambiguous} estimated</span>}
 +        {!!coincident && <span>Same place, no drive · {coincident}</span>}
-+        {estimates.length > ambiguous && <span>┄ Road unavailable · {estimates.length - ambiguous} estimated</span>}
++        {estimates.length > ambiguous && <span>┄ No route found · {estimates.length - ambiguous} estimated</span>}
 +        {!routes.length && !estimates.length && !coincident && !stages.length && <span>Stops only · No route to display</span>}
 +      </div>
        {days.length > 0 && <DayPicker days={days} selectedDay={selectedDay} onSelectDay={onSelectDay} />}

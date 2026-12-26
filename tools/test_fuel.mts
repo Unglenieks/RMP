@@ -149,3 +149,13 @@ assert.equal(rmpPlanMetric('Car: 141\nTank (L): 60\nStage L/100km: 45', 'Stage: 
 assert.equal(rmpPlanMetric('Car: 990\nTank (gal): 15.9\nStage MPG: 6', 'Stage: SS1 Rocky Ridge, 10.4'), false)
 assert.equal(rmpPlanMetric('Units: metric\nTank (gal): 15', ''), true)
 console.log('fuel: all checks passed')
+
+// Panel v1 R1 Astra 2: in a metric plan a bare "Tank:" / "Start fuel:" is litres, as the Car fields read it.
+{
+  const m = fuelInputs({ tank: '60', 'start fuel': '10' }, true)
+  near(m.tank!, 15.85, 'metric bare tank')
+  near(m.startGal!, 2.64, 'metric bare start fuel')
+  near(fuelInputs({ tank: '15.9', 'start fuel': '10' }).startGal!, 10, 'US bare start fuel stays gal')
+  near(fuelInputs({ 'tank (gal)': '15.9' }, true).tank!, 15.9, 'explicit gal key wins in a metric plan')
+  console.log('fuel: metric bare figures OK')
+}

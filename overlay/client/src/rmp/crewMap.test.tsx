@@ -35,7 +35,7 @@ it('has a dedicated crew Map with authorized roads, distinct tracks and estimate
     expect(screen.getByRole('region',{name:'Crew map'})).toBeTruthy()
     expect(screen.getAllByTestId('solid').map(el=>el.textContent)).toEqual([JSON.stringify([routed]),JSON.stringify(track)])
     expect(screen.getByTestId('dashed')).toBeTruthy()
-    expect(screen.getByText(/Road unavailable/)).toBeTruthy()
+    expect(screen.getByText(/No route found/)).toBeTruthy()
     state.day=7
     view.rerender(<SharedTripPage/>)
     expect(screen.queryByTestId('dashed')).toBeNull()

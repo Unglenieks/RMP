@@ -1,8 +1,8 @@
 import { rmpBookNote } from './crewRoles'
 // RMP crew brief on the share page (rmp/crewBrief.ts in shared): contacts, car figures and the fuel plan for
 // crew without accounts. Shown in place of TREK's chat tab when the plan's owner shares the brief.
-import { useMemo, useState, useEffect } from 'react'
-import ServiceStop, { serviceAt } from './ServiceStop'
+import { useMemo } from 'react'
+import ServiceStop, { serviceAt, useServiceIndex } from './ServiceStop'
 import { rmpNoteFuel } from './NoteFuelPlan'
 import FuelTable, { FuelSummary } from './FuelTable'
 import './print.css'
@@ -57,8 +57,7 @@ export function RmpSharedBrief({ brief }: { brief: { notes: Note[]; feed_token?:
   const fuel = rmpBookNote(notes,'fuel')
   const parsed = useMemo(() => rmpNoteFuel(car?.content ?? '',fuel?.content ?? '',!!car), [fuel?.content,car?.content,!!car])
   const { plan, metric, jugGal, schedule } = parsed
-  const [index, choose] = useState(0)
-  useEffect(() => { choose(0) }, [fuel?.content])
+  const [index, choose] = useServiceIndex(parsed)
   const { stop } = serviceAt(parsed,index)
   return (
     <div className="flex flex-col gap-4 pb-6" data-rmp-brief>
