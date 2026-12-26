@@ -25,7 +25,8 @@ export default function ServiceStop({ parsed, index, choose, car }: {
       {stops.map((s,i) => <option key={s.item.line} value={i}>{i+1}. {s.item.label}</option>)}
     </select></label>
     {showAdd ? <>
-      <small>Estimated add</small><strong>{volume(stop.add)}</strong>
+      {(stop.add ?? 0) < 0.05 ? <><small>Estimated add</small><strong>No fuel needed here</strong></>
+        : <><small>Estimated add</small><strong>{volume(stop.add)}</strong></>}
       <div>Arrival {volume(arrival)} · Depart {volume(stop.after)}</div>
       <div>Reserve {volume(parsed.plan?.reserveGal)} · Next stretch {volume(stop.nextGal)}</div>
     </> : <p className="cb-warn">Check the plan before fueling. No reliable top-up for this stop.</p>}

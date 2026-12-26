@@ -45,11 +45,15 @@ export function ordinaryNotes<N extends Note>(notes: N[], shown: N[]) {
 const copyable = ['tank', 'stageMpg', 'transitMpg'] as const
 type Prior = { id: number; title: string }
 
-function CopyFigures({ tripId, apply }: { tripId: number, apply: (v: Partial<Fields>) => void }) {
+// Strip the unit we added for the preview when the field label already carries it (Panel v1 R1 Opus F3).
+const bare = (v: string) => v.replace(/^(\d+(?:\.\d+)?)\s*(?:gal|mpg|L\/100km|L)\s*$/i, '$1')
+
+function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolean, apply: (v: Partial<Fields>) => void }) {
   const [plans, setPlans] = useState<Prior[]>()
   const [values, setValues] = useState<Partial<Fields>>({})
   const [selected, select] = useState<Partial<Fields>>({})
   const [message, say] = useState('')
+  const [sourceMetric, setSourceMetric] = useState(false)
   const seq = useRef(0)
   async function load(id?: number) {
     const token = ++seq.current
@@ -72,6 +76,7 @@ function CopyFigures({ tripId, apply }: { tripId: number, apply: (v: Partial<Fie
       // Include explicit units to avoid misinterpreting a copy between metric and US plans.
       const raw = src?.content ?? ''
       const defs = rmpPlanMetric(raw, bookNotes(res.notes ?? res).Fuel?.content ?? '') ? FIELDS_METRIC : FIELDS_US
+      setSourceMetric(defs === FIELDS_METRIC)
       const fields = toFields(keyValues(raw), defs)
       const preview: Partial<Fields> = {}
       for (const k of copyable) {
@@ -95,7 +100,7 @@ function CopyFigures({ tripId, apply }: { tripId: number, apply: (v: Partial<Fie
       onChange={e => select({ ...selected, [k]: e.target.checked ? values[k] : undefined })} />
       {k === 'tank' ? 'Tank' : k === 'stageMpg' ? 'Stage economy' : 'Transit economy'} · {values[k]}</label>)}
     {Object.values(values).length > 0 && <button type="button" disabled={!Object.values(selected).some(Boolean)}
-      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v))); setValues({}); select({}); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
+      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v).map(([k,v]) => [k, sourceMetric === metric ? bare(v as string) : v]))); setValues({}); select({}); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
   </div>
 }
 
@@ -144,7 +149,7 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
   }
   return <>
     <fieldset disabled={saving || !!pending || !book.canEdit || !!stale}>
-      {book.canEdit && <CopyFigures tripId={book.tripId} apply={change} />}
+      {book.canEdit && <CopyFigures tripId={book.tripId} metric={metric} apply={change} />}
       <div className="cb-fields">{definitions.map(f => <label key={f.key}>{f.note}
         <input aria-invalid={invalid.includes(f)} value={values[f.key]} placeholder={f.hint}
           onChange={e => change({ [f.key]: e.target.value })} />
@@ -178,17 +183,26 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
   const lifted = bookNotes(notes)
   const car = lifted.Car?.content ?? '', fuel = lifted.Fuel?.content ?? ''
   const parsed = rmpNoteFuel(car, fuel, !!lifted.Car)
-  const [index, choose] = useState(0)
+  const [index, setIndex] = useState(0)
+  const picked = useRef(false)
+  const root = useRef<HTMLElement>(null)
+  const choose = (i: number) => { picked.current = true; setIndex(i) }
   const [open, toggle] = useState<Section | null>(null)
   const [error, fail] = useState('')
   const [creating, setCreating] = useState(false)
-  useEffect(() => { choose(0) }, [fuel])
+  useEffect(() => { setIndex(0) }, [fuel])
+  // Bring the highlighted line of the entire plan into view next to the stop card (Panel v1 R1 Opus F1).
+  useEffect(() => {
+    if (!picked.current) return
+    const row = root.current?.querySelector<HTMLElement>('.cb-plan [aria-current=true]')
+    row?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [index])
   const { stop, showAdd } = serviceAt(parsed,index)
   const values = keyValues(car)
   const tankSize = fuelInputs(values).tank
   const short = {
     Car: [values.car && '#' + values.car, tankSize && tankSize > 0 && volU(tankSize,parsed.metric).split(' (')[0]].filter(Boolean).join(' · ') || 'Setup',
-    Fuel: showAdd ? stop.item.label + ' · Est. ' + volU(stop.add,parsed.metric).split(' (')[0] : 'Check plan',
+    Fuel: showAdd ? stop.item.label + ((stop.add ?? 0) < 0.05 ? ' · No fuel needed' : ' · Est. ' + volU(stop.add,parsed.metric).split(' (')[0]) : 'Check plan',
     Contacts: 'Crew & event',
   }
   async function add(title: Section) {
@@ -198,7 +212,7 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
     catch { fail('Could not create the note. Try again.') }
     finally { setCreating(false) }
   }
-  return <section className="cb" aria-label="Crew Book">
+  return <section className="cb" aria-label="Crew Book" ref={root}>
     <h2>Crew Book</h2>
     {(Object.keys(sections) as Section[]).map(name => {
       const Icon = sections[name], note = lifted[name]

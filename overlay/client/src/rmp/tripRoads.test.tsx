@@ -172,7 +172,7 @@ for(const shape of ['end','start','valid','refused','empty','short','live-collap
       assert.equal(result.current.routeSegments[1].distance,28000)
       const pending=render(<RoadStatus segments={result.current.routeSegments}/>)
       assert.deepEqual(Array.from(pending.getByRole('status').children,child=>child.textContent),
-        ['Routed · 1','Pending · 1','┄ Estimated drives'])
+        ['Routed drives · 1','Waiting for route · 1','┄ Estimated drives'])
       pending.unmount()
       await settle()
     }
@@ -190,7 +190,7 @@ for(const shape of ['end','start','valid','refused','empty','short','live-collap
       [a,nearB,valid?'routed':'unrouted',valid?1200:0,valid?90:0],[nearB,c,'routed',28000,900]])
     const status=render(<RoadStatus segments={result.current.routeSegments}/>).getByRole('status')
     assert.deepEqual(Array.from(status.children,child=>child.textContent),
-      valid ? ['Routed · 2'] : ['Routed · 1','Unavailable · 1','┄ Estimated drives'])
+      valid ? ['Routed drives · 2'] : ['Routed drives · 1','No route found · 1','┄ Estimated drives'])
   })
 
   it('overview classifies each drive before stitching: '+shape,async()=>{
@@ -281,7 +281,7 @@ for(const shape of ['separate','dashed','legacy','cross','conflict','reversed','
     assert.deepEqual([trip.totalDistance,trip.totalDuration,trip.unroutedLegs],[verified?29200:28000,verified?990:900,verified?0:1])
     if(unknown){
       const dayText=render(<RoadStatus segments={view.routeSegments}/>).getByRole('status')
-      assert.deepEqual(Array.from(dayText.children,x=>x.textContent),['Routed · 1','Direction unverified · 1','┄ Estimated drives'])
+      assert.deepEqual(Array.from(dayText.children,x=>x.textContent),['Routed drives · 1','Direction unverified · 1','┄ Estimated drives'])
       const panel=render(<TripRouteOverviewPanel overview={trip} unit="metric"/>)
       assert.match(panel.container.querySelector('[data-rmp-estimate-legend]')?.textContent ?? '',/Direction unverified.*Dashed = estimate/)
     }
@@ -342,9 +342,9 @@ for(const variant of ['same','same-conflict','same-nonzero','same-shifted','same
     assert.equal(vi.mocked(apiClient.put).mock.calls.length,0)
     if(state==='coincident'){
       const status=render(<RoadStatus segments={day.result.current.routeSegments}/>).getByRole('status')
-      assert.equal(status.textContent,'Same location · 1')
+      assert.equal(status.textContent,'Same place, no drive · 1')
       const panel=render(<TripRouteOverviewPanel overview={trip} unit="metric"/>)
-      assert.match(panel.container.textContent ?? '',/Same location · 1/)
+      assert.match(panel.container.textContent ?? '',/Same place, no drive · 1/)
     }
   })
 }

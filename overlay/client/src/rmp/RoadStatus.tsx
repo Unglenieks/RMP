@@ -10,11 +10,11 @@ export default function RoadStatus({ segments }: { segments?: RouteSegment[] | n
   const coincident = statuses.filter(s => s === 'coincident').length
   const routed = segments.length - pending - missing - ambiguous - coincident
   return <div role="status" className="flex max-w-full flex-wrap gap-x-2 rounded-xl bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900 shadow">
-    {!!routed && <span>Routed · {routed}</span>}
-    {!!pending && <span>Pending · {pending}</span>}
-    {!!coincident && <span>Same location · {coincident}</span>}
+    {!!routed && <span>Routed drives · {routed}</span>}
+    {!!pending && <span>Waiting for route · {pending}</span>}
+    {!!coincident && <span>Same place, no drive · {coincident}</span>}
     {!!ambiguous && <span>Direction unverified · {ambiguous}</span>}
-    {!!missing && <span>Unavailable · {missing}</span>}
+    {!!missing && <span>No route found · {missing}</span>}
     {!!(missing + ambiguous + pending) && <span>┄ Estimated drives</span>}
   </div>
 }

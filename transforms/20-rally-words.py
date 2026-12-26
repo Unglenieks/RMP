@@ -94,7 +94,7 @@ replace(EN + 'shared.ts', [
     ("'shared.places': 'places'", "'shared.places': 'venues'"),
     ("'shared.places.one': 'place'", "'shared.places.one': 'venue'"),
     ("'shared.footerTagline': 'The travel planner you host yourself. Open source.'",
-     "'shared.footerTagline': 'Radix Racing Collective movement plan. Source code (AGPL):'"),
+     "'shared.footerTagline': 'Radix Racing Collective movement plan. AGPL source code'"),
 ])
 replace('client/src/pages/sharedTrip/SharedChrome.tsx', [
     ("""            Made with <Heart size={12} strokeWidth={2.4} className="fill-current text-danger" aria-label="love" /> by Maurice

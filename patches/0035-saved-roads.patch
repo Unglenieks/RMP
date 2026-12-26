@@ -91,7 +91,7 @@ diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/compon
 +          {unrouted > ambiguous && 'Road unavailable.'} Solid day color = routed. Dashed = estimate only.
          </div>
        )}
-+      {!!overview.coincidentLegs && <div className="text-content-muted px-3 pb-2 text-xs">Same location · {overview.coincidentLegs}</div>}
++      {!!overview.coincidentLegs && <div className="text-content-muted px-3 pb-2 text-xs">Same place, no drive · {overview.coincidentLegs}</div>}
        {/* RMP: travel days stay off this card (rmp/overviewDays); selecting one still draws its own route. */}
        {rmpEventDaysOnly && (
          <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-event-days-note>
@@ -563,7 +563,7 @@ diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/shared
 +        {routes.length > 0 && <span className="text-blue-800">━ Routed · {routes.length}</span>}
 +        {stages.length > 0 && <span className="text-red-800">━ Stage tracks · {stages.length}</span>}
 +        {!!ambiguous && <span>┄ Direction unverified · {ambiguous} estimated</span>}
-+        {!!coincident && <span>Same location · {coincident}</span>}
++        {!!coincident && <span>Same place, no drive · {coincident}</span>}
 +        {estimates.length > ambiguous && <span>┄ Road unavailable · {estimates.length - ambiguous} estimated</span>}
 +        {!routes.length && !estimates.length && !coincident && !stages.length && <span>Stops only · No route to display</span>}
 +      </div>
