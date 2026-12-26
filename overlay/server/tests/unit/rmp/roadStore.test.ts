@@ -1,11 +1,11 @@
 import { strict as assert } from 'node:assert'
-import { knownMigrationNames, unknownMigrations } from '../../../server/src/db/known-migrations'
+import { knownMigrationNames, unknownMigrations } from '../../../src/db/known-migrations'
 import { DatabaseSync } from 'node:sqlite'
 import { it, vi, afterEach } from 'vitest'
-import { loadRoads, shareRoads, storeRoad } from '../../../server/src/rmp/roads'
-import { Migration20200101900010_rmp_trip_roads as Roads } from '../../../server/src/db/migrations/Migration20200101900010_rmp_trip_roads'
-import { chunkQuestion, fromValhallaRoute, stitchAnswers } from '../../../server/src/rmp/router/translate'
-import { driveStatus, crewLegs, readRoad, roadKey, type Point, type Road } from './roadModel'
+import { loadRoads, shareRoads, storeRoad } from '../../../src/rmp/roads'
+import { Migration20200101900010_rmp_trip_roads as Roads } from '../../../src/db/migrations/Migration20200101900010_rmp_trip_roads'
+import { chunkQuestion, fromValhallaRoute, stitchAnswers } from '../../../src/rmp/router/translate'
+import { driveStatus, crewLegs, readRoad, roadKey, type Point, type Road } from '../../../src/rmp/roadModel'
 
 const a: Point = [45,-84], b: Point = [45.1,-84.1], c: Point = [45.2,-84.2], d: Point = [45.3,-84.3]
 const road = (from: Point, to: Point): Road => ({
