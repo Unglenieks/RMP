@@ -6,9 +6,18 @@ import { storedRoute } from '../components/Map/routeStore'
 import { formatDuration, getDistanceUnit, legSegment } from '../components/Map/routeText'
 import type { RouteWithLegs, Waypoint } from '../types'
 import { rmpRouterBase, rmpRouterEnabled } from './routerClient'
-import { readRoad, roadKey, type Road, type Source, type Point } from './roadModel'
+import { canSaveDrive, driveStatus, snapMeters, readRoad, roadKey, type Road, type Source, type Point } from './roadModel'
 
 const pointsOf = (waypoints: Waypoint[]): Point[] => waypoints.map(p => [p.lat,p.lng])
+type ChunkEvidence = Pick<Road,'rmpChunkCuts'>
+export function classifyDrive(waypoints: Waypoint[], answer: Pick<RouteWithLegs,'coordinates'|'legs'|'snapped'|'engine'> & ChunkEvidence) {
+  // Custom providers, plugins and multi-stop non-OSRM requests have their own contracts.
+  if (answer.engine && (answer.engine !== 'osrm' || !tripDriving('driving'))) {
+    return answer.coordinates.length < 2 ? 'unrouted' : 'routed'
+  }
+  return driveStatus({ source: sourceNow(), rmpChunkCuts: answer.rmpChunkCuts,
+    points: pointsOf(waypoints), coordinates: answer.coordinates, legs: answer.legs, snapped: answer.snapped })
+}
 const sourceNow = (): Source => rmpRouterEnabled() ? 'local' : 'public'
 
 // Keep the existing custom provider, avoid, plugin, and walking/cycling routes
@@ -46,12 +55,14 @@ export class RoadBook {
   async hydrate(waypoints: Waypoint[], mode: string) {
     if (!this.live() || !tripDriving(mode)) return
     const key = roadKey({source:this.source, points:pointsOf(waypoints)})
+    // A readable trip hit wins even if it will draw as an estimate. Opening
+    // the map must not replace it with a same-key answer from this device.
     if (this.roads.has(key)) return
     // Same key as RouteCalculator. A device may already hold this road after a
     // failed sync, or before the trip store existed. Resolve it before drawing.
     const base = rmpRouterBase('driving')
     const coords = waypoints.map(p => p.lng + ',' + p.lat).join(';')
-    const local = await storedRoute((base ? ':' + base : '') + 'driving:' + getDistanceUnit() + ':' + coords)
+    const local = await storedRoute((base ? ':verified-snaps:' + base : '') + 'driving:' + getDistanceUnit() + ':' + coords)
     if (local?.engine === 'osrm' && !this.roads.has(key)) this.keep(waypoints,mode,local)
   }
   find(waypoints: Waypoint[], mode: string): RouteWithLegs | undefined {
@@ -61,16 +72,19 @@ export class RoadBook {
     this.persist(road)
     return {
       coordinates: road.coordinates,
+      ...(road.rmpChunkCuts ? { rmpChunkCuts: [...road.rmpChunkCuts] } : {}),
+      ...(road.snapped ? { snapped: road.snapped.map(s => ({ ...s, meters: snapMeters(s) })) } : {}),
       distance: road.legs.reduce((sum,l) => sum + l.distance, 0),
       duration: road.legs.reduce((sum,l) => sum + l.duration, 0),
       legs: road.legs.map((l,i) => ({ ...legSegment(l,i,waypoints), durationText: formatDuration(l.duration) })),
       engine: 'osrm',
     }
   }
-  keep(waypoints: Waypoint[], mode: string, result: RouteWithLegs) {
+  keep(waypoints: Waypoint[], mode: string, result: RouteWithLegs & ChunkEvidence) {
     if (!this.live() || !tripDriving(mode) || result.engine !== 'osrm' || result.vias?.length) return
-    const road = readRoad({ source: this.source, points: pointsOf(waypoints), coordinates: result.coordinates, legs: result.legs })
-    if (!road) return
+    const road = readRoad({ source: this.source, rmpChunkCuts: result.rmpChunkCuts,
+      points: pointsOf(waypoints), coordinates: result.coordinates, legs: result.legs, snapped: result.snapped })
+    if (!road || !canSaveDrive(road)) return
     if (this.roads.size >= 256 && !this.roads.has(roadKey(road))) {
       const first = this.roads.keys().next().value
       if (first !== undefined) { this.roads.delete(first); this.saved.delete(first) }
@@ -107,4 +121,27 @@ export function openTripRoads(id: number | string | null | undefined) {
     current = new RoadBook(trip, user, source)
   }
   return current
+}
+
+// One collector per run. Only join edges the router actually supplied.
+// A dashed placeholder or the end of a different run never lends a vertex.
+export function routeRun(lines: Point[][], dashed: boolean[]) {
+  let last: Point[] | undefined
+  return (coords: Point[], estimate: boolean) => {
+    const part = coords.filter(([lat,lng],i) =>
+      !i || lat !== coords[i-1][0] || lng !== coords[i-1][1])
+    if (part.length < 2) {
+      last = undefined
+      return
+    }
+    const tail = last?.[last.length-1]
+    if (last && tail && estimate === dashed[dashed.length-1] &&
+        tail[0] === part[0][0] && tail[1] === part[0][1]) {
+      for (let i = 1; i < part.length; i++) last.push(part[i])
+    } else {
+      lines.push(part)
+      dashed.push(estimate)
+      last = part
+    }
+  }
 }

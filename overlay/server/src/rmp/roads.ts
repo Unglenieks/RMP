@@ -1,5 +1,5 @@
 import type { EntityManager } from '@mikro-orm/core'
-import { crewLegs, readRoad, roadKey, type LegPolicy, type Road, type Point, type Source } from './roadModel'
+import { crewLegs, canSaveDrive, readRoad, roadKey, type LegPolicy, type Road, type Point, type Source } from './roadModel'
 
 type Connection = { execute: (sql: string, args: unknown[], method: 'all' | 'run') => Promise<unknown> }
 const db = (em: EntityManager) => em.getConnection() as unknown as Connection
@@ -25,7 +25,7 @@ export async function loadRoads(em: EntityManager, trip: number): Promise<Road[]
 
 export async function storeRoad(em: EntityManager, trip: number, raw: unknown): Promise<boolean> {
   const road = readRoad(raw)
-  if (!road || road.source !== currentSource()) return false
+  if (!road || road.source !== currentSource() || !canSaveDrive(road)) return false
   await db(em).execute(
     'insert into rmp_trip_roads (trip_id, road_key, payload, saved_ms) values (?, ?, ?, ?) ' +
     'on conflict (trip_id, road_key) do update set payload=excluded.payload, saved_ms=excluded.saved_ms',

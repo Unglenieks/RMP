@@ -123,10 +123,12 @@ export type RmpRoutePoint = Pt & { rmpPin?: [number, number] }
 
 /** RMP (P6 R1, Sol 6): a leg's chip while the router works, or when it refused: a stand-in segment with the status as its
  *  text and no figures (duration 0, so no slack arithmetic; distance 0, so no total grows). `rmpStatus` marks it. */
-export type RmpLegStatus = 'pending' | 'unrouted' | 'unreachable'
+export type RmpLegStatus = 'pending' | 'unrouted' | 'unreachable' | 'ambiguous' | 'coincident'
 /** The chip text for a leg with no drive time: the router is still working, answered with no road, or could not be reached
  *  or was busy (P6 R2, Opus N8: "no road" read as if no road existed when the router was down). */
 export const rmpLegStatusText = (status: RmpLegStatus): string =>
+  status === 'ambiguous' ? 'direction unverified · no drive time' :
+  status === 'coincident' ? 'same location · no drive needed' :
   status === 'pending' ? 'working out drive times…' : status === 'unreachable' ? 'router unreachable or busy: drive times will load when it answers' : 'no drive time: the router gave no road'
 export function rmpPlaceholderLegs<P extends Pt & { rmpPin?: [number, number]; isPlace?: boolean }>(run: readonly P[], status: RmpLegStatus, mode: string, hotelBookendOf?: (a: P, b: P) => string | undefined): Record<string, unknown>[] {
   const text = rmpLegStatusText(status)

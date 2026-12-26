@@ -6,11 +6,15 @@ export default function RoadStatus({ segments }: { segments?: RouteSegment[] | n
   const statuses = segments.map(s => (s as RouteSegment & { rmpStatus?: RmpLegStatus }).rmpStatus)
   const pending = statuses.filter(s => s === 'pending').length
   const missing = statuses.filter(s => s === 'unrouted' || s === 'unreachable').length
-  const routed = segments.length - pending - missing
+  const ambiguous = statuses.filter(s => s === 'ambiguous').length
+  const coincident = statuses.filter(s => s === 'coincident').length
+  const routed = segments.length - pending - missing - ambiguous - coincident
   return <div role="status" className="flex max-w-full flex-wrap gap-x-2 rounded-xl bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900 shadow">
     {!!routed && <span>Routed · {routed}</span>}
     {!!pending && <span>Pending · {pending}</span>}
+    {!!coincident && <span>Same location · {coincident}</span>}
+    {!!ambiguous && <span>Direction unverified · {ambiguous}</span>}
     {!!missing && <span>Unavailable · {missing}</span>}
-    {!!(missing + pending) && <span>┄ Estimated drives</span>}
+    {!!(missing + ambiguous + pending) && <span>┄ Estimated drives</span>}
   </div>
 }
