@@ -1,8 +1,8 @@
 diff --git a/server/src/nest/reservations/reservations.service.ts b/server/src/nest/reservations/reservations.service.ts
-index 96a4afc..6c32e35 100644
+index 96a4afc..ca45517 100644
 --- a/server/src/nest/reservations/reservations.service.ts
 +++ b/server/src/nest/reservations/reservations.service.ts
-@@ -878,11 +878,15 @@ export class ReservationsService {
+@@ -878,11 +878,19 @@ export class ReservationsService {
      const nextMetadata = keepMirroredPrice(metadata, current.metadata);
  
      const resolvedType = (type ?? current.type) || 'other';
@@ -10,17 +10,21 @@ index 96a4afc..6c32e35 100644
 +    // check-out times: the hotel form has no fields for them and sent null, so a notes-only edit erased
 +    // the stay from the plan, phone and calendar feed (Panel v1 R1 Astra 1).
 +    const rmpKeepStayTimes = resolvedType === 'hotel' && current.type === 'hotel' && !resolvedAccId;
++    // The form's check-in / check-out clocks move the kept times on their own dates (Panel v1 R2 Astra 1).
++    const rmpMeta = (typeof metadata === 'string' ? (() => { try { return JSON.parse(metadata) } catch { return {} } })() : metadata) as Record<string, unknown> | null | undefined;
++    const rmpClock = (stamp: string | null | undefined, clock: unknown) =>
++      stamp && /^\d{4}-\d{2}-\d{2}T/.test(stamp) && typeof clock === 'string' && /^\d{2}:\d{2}$/.test(clock) ? `${stamp.slice(0, 10)}T${clock}${stamp.slice(16)}` : stamp;
      const nextReservationTime = resolvedType === 'hotel'
 -      ? null
-+      ? (rmpKeepStayTimes ? current.reservation_time : null)
++      ? (rmpKeepStayTimes ? rmpClock(current.reservation_time, rmpMeta?.check_in_time) ?? null : null)
        : (reservation_time !== undefined ? (reservation_time || null) : current.reservation_time);
      const nextReservationEndTime = resolvedType === 'hotel'
 -      ? null
-+      ? (rmpKeepStayTimes ? current.reservation_end_time : null)
++      ? (rmpKeepStayTimes ? rmpClock(current.reservation_end_time, rmpMeta?.check_out_time) ?? null : null)
        : (reservation_end_time !== undefined ? (reservation_end_time || null) : current.reservation_end_time);
  
      // day_id / end_day_id: an explicit value from the client wins (e.g. moved on the
-@@ -896,6 +900,7 @@ export class ReservationsService {
+@@ -896,6 +904,7 @@ export class ReservationsService {
      }
      // RMP: a full date outside the event clears the stored day (rmp/bookingDays rmpHasDate).
      if (nextDayId == null && day_id === undefined && !(reservation_time !== undefined && rmpHasDate(nextReservationTime))) nextDayId = current.day_id ?? null;

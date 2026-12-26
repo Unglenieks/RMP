@@ -559,12 +559,12 @@ diff --git a/client/src/pages/sharedTrip/SharedMap.tsx b/client/src/pages/shared
          </MarkerClusterGroup>
        </MapContainer>}
 
-+      <div role="status" style={{ color: '#0f172a', backgroundColor: 'rgba(255,255,255,.96)' }} className="pointer-events-none absolute bottom-8 left-3 right-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-xl bg-white/95 px-3 py-2 text-xs font-semibold text-slate-900 shadow">
++      <div role="status" style={{ color: '#0f172a', backgroundColor: 'rgba(255,255,255,.96)' }} className="pointer-events-none absolute bottom-8 left-3 right-3 z-[500] flex flex-wrap gap-x-3 gap-y-1 rounded-xl px-3 py-2 text-xs font-semibold shadow">
 +        {routes.length > 0 && <span style={{ color: '#1e40af' }}>━ Routed drives · {routes.length}</span>}
 +        {stages.length > 0 && <span style={{ color: '#991b1b' }}>━ Stage tracks · {stages.length}</span>}
 +        {!!ambiguous && <span>┄ Direction unverified · {ambiguous} estimated</span>}
-+        {!!coincident && <span>Same place, no drive · {coincident}</span>}
-+        {estimates.length > ambiguous && <span>┄ No route found · {estimates.length - ambiguous} estimated</span>}
++        {!!coincident && !routes.length && !estimates.length && <span>Same place, no drive · {coincident}</span>}
++        {estimates.length > ambiguous && <span>┄ Not routed yet · {estimates.length - ambiguous} estimated</span>}
 +        {!routes.length && !estimates.length && !coincident && !stages.length && <span>Stops only · No route to display</span>}
 +      </div>
        {days.length > 0 && <DayPicker days={days} selectedDay={selectedDay} onSelectDay={onSelectDay} />}

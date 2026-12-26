@@ -82,8 +82,8 @@ export class RoadBook {
   }
   keep(waypoints: Waypoint[], mode: string, result: RouteWithLegs & ChunkEvidence) {
     if (!this.live() || !tripDriving(mode) || result.engine !== 'osrm' || result.vias?.length) return
-    const road = readRoad({ source: this.source, rmpChunkCuts: result.rmpChunkCuts,
-      points: pointsOf(waypoints), coordinates: result.coordinates, legs: result.legs, snapped: result.snapped })
+    const road = readRoad(fitRoad({ source: this.source, rmpChunkCuts: result.rmpChunkCuts,
+      points: pointsOf(waypoints), coordinates: result.coordinates, legs: result.legs, snapped: result.snapped }))
     if (!road || !canSaveDrive(road)) return
     if (this.roads.size >= 256 && !this.roads.has(roadKey(road))) {
       const first = this.roads.keys().next().value
@@ -159,4 +159,49 @@ export async function rmpSavedDayLeg(tripId: number | string | undefined, waypoi
 }
 export function rmpKeepDayLeg(tripId: number | string | undefined, waypoints: Waypoint[], mode: string, result: RouteWithLegs) {
   try { openTripRoads(tripId)?.keep(waypoints, mode, result) } catch { /* best effort, as the map's own saves */ }
+}
+
+// A long drive (Marquette → west Michigan, 5,700 points) is more than the server stores in one road. Thin the line
+// until it fits, keeping both ends of every routed part and their cut positions, so direction and join checks still
+// hold (Panel v1 R2 Astra 6, Neon 2). Distance and duration stay the router's.
+const ROAD_BYTES = 95000
+function thin(line: Point[], tol: number): Point[] {
+  if (line.length < 3) return line
+  const keep = new Uint8Array(line.length); keep[0] = keep[line.length - 1] = 1
+  const stack: [number, number][] = [[0, line.length - 1]]
+  while (stack.length) {
+    const [i, j] = stack.pop()!
+    const [ay, ax] = line[i], [by, bx] = line[j]
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1e-12
+    let far = -1, best = tol
+    for (let k = i + 1; k < j; k++) {
+      const d = Math.abs(dy * (line[k][1] - ax) - dx * (line[k][0] - ay)) / len
+      if (d > best) { best = d; far = k }
+    }
+    if (far > 0) { keep[far] = 1; stack.push([i, far], [far, j]) }
+  }
+  return line.filter((_, k) => keep[k])
+}
+export function fitRoad<R extends { coordinates: Point[]; rmpChunkCuts?: number[]; snapped?: { at: Point }[] }>(road: R): R {
+  if (JSON.stringify(road).length <= ROAD_BYTES) return road
+  const cuts = road.rmpChunkCuts ?? []
+  const line = road.coordinates
+  // Every vertex a stop snapped to stays (driveStatus walks the line through them), as do the cuts.
+  const snapAt = new Set((road.snapped ?? []).map(s => s.at[0] + ',' + s.at[1]))
+  const fixed = new Set([0, line.length - 1, ...cuts])
+  line.forEach((p, k) => { if (snapAt.has(p[0] + ',' + p[1])) fixed.add(k) })
+  const bounds = [...fixed].sort((x, y) => x - y)
+  const cutSet = new Set(cuts)
+  for (let tol = 0.00001; tol < 0.01; tol *= 2) {
+    const coordinates: Point[] = []
+    const newCuts: number[] = []
+    bounds.slice(1).forEach((end, n) => {
+      const part = thin(line.slice(bounds[n], end + 1), tol)
+      coordinates.push(...(n ? part.slice(1) : part))
+      if (cutSet.has(end)) newCuts.push(coordinates.length - 1)
+    })
+    const next = { ...road, coordinates, ...(road.rmpChunkCuts ? { rmpChunkCuts: newCuts } : {}) }
+    if (JSON.stringify(next).length <= ROAD_BYTES) return next
+  }
+  return road
 }

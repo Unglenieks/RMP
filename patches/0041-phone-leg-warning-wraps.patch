@@ -1,0 +1,24 @@
+diff --git a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+index 44efbc3..d70a1c1 100644
+--- a/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
++++ b/client/src/mobile/screens/trip/plan/MPlanTimelineRows.tsx
+@@ -500,15 +500,16 @@ function TravelLine({ seg }: { seg: RouteSegment }) {
+   return (
+     <>
+       <span className="h-px flex-1 bg-[color:var(--m-rowbr)]" />
+-      <span className="inline-flex items-center gap-[6px] whitespace-nowrap rounded-full border border-[color:var(--m-rowbr)] bg-[color:var(--m-ic)] px-2.5 py-[3px] font-geist text-[0.6875rem] leading-none">
++      {/* RMP: a long warning (the drive's destination and shortfall) wraps inside the pill instead of being clipped (Panel v1 R2 Astra 8). */}
++      <span className="inline-flex min-w-0 max-w-[88%] flex-wrap items-center gap-[6px] whitespace-nowrap rounded-[12px] border border-[color:var(--m-rowbr)] bg-[color:var(--m-ic)] px-2.5 py-[3px] font-geist text-[0.6875rem] leading-tight">
+         <Icon size={12} strokeWidth={2.2} className="flex-none text-m-muted" />
+         {/* Each figure in its own direction, so "5 km" does not turn into "km 5" in Arabic. */}
+         <span dir="auto" className="font-semibold text-m-ink">{durationText}</span>
+         {seg.distanceText && <span dir="auto" className="text-m-muted">{seg.distanceText}</span>}
+         {/* Extra text a plugin route attached to this leg (e.g. "25 min charge"). */}
+         {seg.noteText && (
+-          <span className="inline-flex items-center gap-[3px] text-m-muted">
+-            <Zap size={11} strokeWidth={2} />
++          <span className="inline-flex min-w-0 items-center gap-[3px] whitespace-normal text-m-muted">
++            <Zap size={11} strokeWidth={2} className="flex-none" />
+             {seg.noteText}
+           </span>
+         )}

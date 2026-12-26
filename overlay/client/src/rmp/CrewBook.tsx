@@ -3,14 +3,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Car, ChevronDown, Fuel, Phone, Users } from 'lucide-react'
 import { collabApi, tripsApi } from '../api/client'
 import type { CollabNoteData } from '../components/Collab/collabModel'
-import { rmpPhoneParts } from './SharedBrief'
+import { rmpContactLine, rmpPhoneParts } from './SharedBrief'
 import { keyValues } from './printModel'
-import { FIELDS_METRIC, FIELDS_US, toFields, type Fields } from './fuelFields'
+import { FIELDS_METRIC, FIELDS_US, rmpCarConflicts, toFields, type Fields } from './fuelFields'
 import { volU } from './FuelTable'
 import ServiceStop, { serviceAt, useServiceIndex } from './ServiceStop'
 import { fuelInputs, rmpPlanMetric, setNoteValues } from './fuel'
 import NoteFuelPlan, { rmpNoteFuel } from './NoteFuelPlan'
 import { beginNoteWrite, usePendingNote } from './phoneNoteWrites'
+import { rmpGuardNextSave, rmpIsConflict } from './noteGuard'
 import './crewBook.css'
 
 type Section = 'Car' | 'Fuel' | 'Contacts'
@@ -79,13 +80,14 @@ function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolea
       const defs = rmpPlanMetric(raw, bookNotes(res.notes ?? res).Fuel?.content ?? '') ? FIELDS_METRIC : FIELDS_US
       setSourceMetric(defs === FIELDS_METRIC)
       const fields = toFields(keyValues(raw), defs)
+      const conflicted = new Set(rmpCarConflicts(keyValues(raw), defs).map(c => c.key)) // never copy a figure written twice that disagrees
       const preview: Partial<Fields> = {}
       for (const k of copyable) {
         const value = fields[k]
         const def = defs.find(f => f.key === k)!
         const n = def.parse(value)
         const unit = defs === FIELDS_METRIC ? (k === 'tank' ? ' L' : ' L/100km') : (k === 'tank' ? ' gal' : ' mpg')
-        if (n && Number.isFinite(n) && n > 0) preview[k] = value.replace(/^(\d+(?:\.\d+)?)(?=\s*(?:$|[(#]))/, '$1' + unit)
+        if (n && Number.isFinite(n) && n > 0 && !conflicted.has(k)) preview[k] = value.replace(/^(\d+(?:\.\d+)?)(?=\s*(?:$|[(#]))/, '$1' + unit)
       }
       setValues(preview); say(Object.keys(preview).length ? 'Choose the values to bring into this draft.' : 'No usable car figures on this plan.')
     } catch { if (seq.current === token) say('Could not load that plan. Your draft is unchanged.') }
@@ -147,10 +149,12 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     if (car && !release) return
     active.current = true; setSaving(true)
     try {
-      if (car) await book.update(car.id, { content })
+      if (car) { await rmpGuardNextSave(car.id, text); await book.update(car.id, { content }) }
       else await book.create({ title: 'Car', content })
       setDraft(undefined); nextCopyRound(n => n + 1)
-    } catch { setError('Save failed. Your values are still here. Try again.') }
+    } catch (e) {
+      setError(rmpIsConflict(e) ? 'This car was changed on another device since you opened it, so your save was not applied. Your values are still here: reload the note, then enter them again.' : 'Save failed. Your values are still here. Try again.')
+    }
     finally { release?.(); active.current = false; setSaving(false) }
   }
   return <>
@@ -178,10 +182,10 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
 
 function Directory({ text }: { text: string }) {
   return <>{text.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).map((line, i) => {
-    const bare = line.includes(':') ? null : /[+(]?\d[\d\s().-]{6,}\d.*$/.exec(line)
-    const [name,...rest] = line.includes(':') ? line.split(':') : bare ? [line.slice(0, bare.index).trim() || 'Phone', bare[0]] : [line]
-    const parts = rmpPhoneParts(name, rest.join(':').trim())
-    return <div className="cb-row" key={i}><div><b>{name}</b><small>{parts.map(p => p.text).join('')}</small></div>
+    const [label, detail] = rmpContactLine(line)
+    const parts = rmpPhoneParts(label, detail)
+    const name = label || (parts.some(p => p.tel) ? 'Phone' : detail)
+    return <div className="cb-row" key={i}><div><b>{name}</b><small>{name !== detail ? parts.map(p => p.text).join('') : ''}</small></div>
       {parts.map((p, j) => p.tel && <a key={j} href={'tel:' + p.tel} aria-label={'Call ' + name + ' ' + p.text}><Phone size={16}/> Call</a>)}
     </div>
   })}</>

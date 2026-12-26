@@ -3,15 +3,18 @@
 //   node --experimental-strip-types tools/fuel_check.mts < notes.json
 import { readFileSync } from 'node:fs'
 import { fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from '../overlay/client/src/rmp/fuel.ts'
+import { rmpBookNote } from '../overlay/shared/src/rmp/crewBrief.ts'
 
-const notes: { title: string; content: string }[] = JSON.parse(readFileSync(0, 'utf8')).notes || []
+const notes: { id?: number; title: string; content: string }[] = JSON.parse(readFileSync(0, 'utf8')).notes || []
+// The same Car and Fuel notes the app's Crew Book uses (Panel v1 R2 Astra 3).
+const carNote = rmpBookNote(notes, 'car'), fuelNote = rmpBookNote(notes, 'fuel')
 const kv: Record<string, string> = {}
-for (const line of (notes.find(n => /^car\b/i.test(n.title))?.content || '').split('\n')) {
+for (const line of (carNote?.content || '').split('\n')) {
   const m = /^\s*[-*]?\s*([^:]{1,40}):\s*(.+?)\s*$/.exec(line)
   if (m) kv[m[1].trim().toLowerCase()] = m[2]
 }
-const sched = parseFuelSchedule(notes.find(n => /^fuel\b/i.test(n.title))?.content || '')
-const carText = notes.find(n => /^car\b/i.test(n.title))?.content || '', fuelText = notes.find(n => /^fuel\b/i.test(n.title))?.content || ''
+const sched = parseFuelSchedule(fuelNote?.content || '')
+const carText = carNote?.content || '', fuelText = fuelNote?.content || ''
 const p = planFuel(sched, fuelInputs(kv, rmpPlanMetric(carText, fuelText)))
 const r1 = (n: number) => Math.round(n * 10) / 10
 console.log(JSON.stringify({ items: sched.items.length, skipped: sched.skipped.length, missing: p.missing, stage: r1(p.stageMiles), transit: r1(p.transitMiles),

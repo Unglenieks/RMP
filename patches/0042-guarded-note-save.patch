@@ -1,0 +1,67 @@
+diff --git a/server/src/nest/collab/collab.controller.ts b/server/src/nest/collab/collab.controller.ts
+index c496f09..14fec35 100644
+--- a/server/src/nest/collab/collab.controller.ts
++++ b/server/src/nest/collab/collab.controller.ts
+@@ -24,7 +24,7 @@ import {
+   CollabMessageCreateDto,
+   CollabReactionDto,
+ } from './collab.dto';
+-import { CollabService } from './collab.service';
++import { CollabService, RmpNoteConflict } from './collab.service';
+ import {
+   Body,
+   Controller,
+@@ -205,15 +205,17 @@ export class CollabController {
+     @Param('id') id: string,
+     @Body() body: CollabNoteUpdateDto,
+     @Headers('x-socket-id') socketId?: string,
++    @Headers('x-rmp-if-content-sha256') rmpIfContentSha?: string, // RMP: a Crew Book save made from older content is refused
+   ) {
+     const note = await this.collab.updateNote(tripId, id, {
++      rmpIfContentSha: /^[0-9a-f]{64}$/.test(rmpIfContentSha ?? '') ? rmpIfContentSha : undefined,
+       title: body.title,
+       content: body.content,
+       category: body.category,
+       color: body.color,
+       pinned: body.pinned,
+       website: body.website,
+-    });
++    }).catch((e: unknown) => { if (e instanceof RmpNoteConflict) throw new HttpException({ error: 'This note changed since you opened it. Reload to see the newer version.' }, 409); throw e; });
+     if (!note) {
+       throw new HttpException({ error: 'Note not found' }, 404);
+     }
+diff --git a/server/src/nest/collab/collab.service.ts b/server/src/nest/collab/collab.service.ts
+index 1d9bd48..25624ba 100644
+--- a/server/src/nest/collab/collab.service.ts
++++ b/server/src/nest/collab/collab.service.ts
+@@ -1,3 +1,4 @@
++import { createHash } from 'node:crypto'; // RMP: guarded note saves
+ import { CollabLinks } from '../../db/entities/CollabLinks.entity';
+ import { CollabMessageReactions } from '../../db/entities/CollabMessageReactions.entity';
+ import { CollabMessages } from '../../db/entities/CollabMessages.entity';
+@@ -354,6 +355,8 @@ export class CollabService {
+       color?: string | null;
+       pinned?: number | boolean;
+       website?: string | null;
++      /** RMP: SHA-256 of the content this save was made from; a newer save in between refuses it (Panel v1 R2 Astra 4). */
++      rmpIfContentSha?: string;
+     },
+   ): Promise<Awaited<ReturnType<CollabService['formatNote']>> | null> {
+     const idNum = toRowId(noteId);
+@@ -361,6 +364,9 @@ export class CollabService {
+     if (idNum === null || tripIdNum === null) return null;
+     const existing = await this.notesRepo.findInTrip(idNum, tripIdNum);
+     if (!existing) return null;
++    if (data.rmpIfContentSha && createHash('sha256').update(String(existing.content ?? ''), 'utf8').digest('hex') !== data.rmpIfContentSha) {
++      throw new RmpNoteConflict();
++    }
+ 
+     await this.notesRepo.update(existing.id, {
+       title: data.title || existing.title,
+@@ -915,3 +921,6 @@ export class CollabService {
+       .catch(() => {});
+   }
+ }
++
++/** RMP: the note changed since the client read it (a guarded Crew Book save). */
++export class RmpNoteConflict extends Error {}

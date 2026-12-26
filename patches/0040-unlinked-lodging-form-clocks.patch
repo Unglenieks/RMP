@@ -1,0 +1,17 @@
+diff --git a/client/src/components/Planner/reservationFormModel.ts b/client/src/components/Planner/reservationFormModel.ts
+index 89c2389..f124a71 100644
+--- a/client/src/components/Planner/reservationFormModel.ts
++++ b/client/src/components/Planner/reservationFormModel.ts
+@@ -102,9 +102,10 @@ export function reservationFieldsFrom(
+     // the times were written on it, or whose stay was edited from the plan,
+     // keeps them on the accommodation, and the empty field showed the
+     // "15:00" hint as if it were the saved check-in.
+-    meta_check_in_time: meta.check_in_time || acc?.check_in || '',
++    // RMP: a lodging booking with no linked stay keeps its clocks in its own times (Panel v1 R2 Astra 1).
++    meta_check_in_time: meta.check_in_time || acc?.check_in || (res.type === 'hotel' && !acc ? (res.reservation_time || '').slice(11, 16) : ''),
+     ...(withCheckInEnd ? { meta_check_in_end_time: meta.check_in_end_time || acc?.check_in_end || '' } : {}),
+-    meta_check_out_time: meta.check_out_time || acc?.check_out || '',
++    meta_check_out_time: meta.check_out_time || acc?.check_out || (res.type === 'hotel' && !acc ? (res.reservation_end_time || '').slice(11, 16) : ''),
+     hotel_place_id: acc?.place_id || '',
+     hotel_start_day: acc?.start_day_id || '',
+     hotel_end_day: acc?.end_day_id || '',

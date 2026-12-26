@@ -27,9 +27,16 @@ export function useServiceIndex(parsed: RmpNoteFuel): [number, (i: number) => vo
   const [index, setIndex] = useState(0)
   const last = useRef<string[]>(labels)
   useEffect(() => {
-    const was = last.current[index]
+    const old = last.current
     last.current = labels
-    const now = was == null ? -1 : labels.indexOf(was)
+    const was = old[index]
+    // The schedule up to and including the chosen stop is unchanged: keep it, whatever changed after it.
+    if (was != null && labels.slice(0, index + 1).join('\u0001') === old.slice(0, index + 1).join('\u0001')) return
+    // Otherwise follow the same visit: the same name, counted the same number of times from the start
+    // (the second "Atlanta" stays the second, Panel v1 R2 Astra 2).
+    const nth = old.slice(0, index + 1).filter(l => l === was).length - 1
+    const hits = labels.flatMap((l, i) => (l === was ? [i] : []))
+    const now = hits[nth] ?? (hits.length === 1 ? hits[0] : -1)
     if (now !== index) setIndex(now >= 0 ? now : 0)
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   return [index, setIndex]

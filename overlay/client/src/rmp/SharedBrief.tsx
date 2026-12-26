@@ -20,6 +20,14 @@ const CODE_LINE = /\b(code|conf(irmation)?|booking|reservation|ref(erence)?|acco
 const EMERGENCY = /(?<![\w-])(911|112|999)(?![\w-])/g
 const EMERGENCY_ROLE = /\b(emergency|medical|ems|ambulance|police|fire|sheriff|rescue)\b/i
 
+/** A contact line as its label and detail. A line without a colon ("Booking ref 800-555-0199", "Emergency 911")
+ *  is split before its first number, so the label rules (codes, emergency) apply to it too (Panel v1 R2 Neon 3). */
+export function rmpContactLine(line: string): [string, string] {
+  if (line.includes(':')) { const [role, ...rest] = line.split(':'); return [role.trim(), rest.join(':').trim()] }
+  const m = /[+(]?\d/.exec(line)
+  return m && m.index > 0 ? [line.slice(0, m.index).trim(), line.slice(m.index).trim()] : ['', line.trim()]
+}
+
 export function rmpPhoneParts(role: string, detail: string): { text: string; tel?: string }[] {
   if (CODE_LINE.test(role)) return [{ text: detail }]
   // 911 on an emergency or medical line is a number to call too (Panel v1 R1 Neon 4).
@@ -42,8 +50,7 @@ function ContactLines({ content }: { content: string }) {
     <ul className="m-0 list-none p-0">
       {lines.map((l, i) => {
         // A line without a colon ("Tow dispatch 906-555-0188") still gets its call link (Panel v1 R1 Neon 4).
-        const [role, ...rest] = l.includes(':') ? l.split(':') : ['', l]
-        const detail = rest.join(':').trim()
+        const [role, detail] = rmpContactLine(l)
         return (
           <li key={i} className="border-b border-edge-faint py-1.5 text-[13px]">
             {detail ? <>{role.trim() && <><b>{role.trim()}</b>: </>}{rmpPhoneParts(role, detail).map((p, k) => (p.tel

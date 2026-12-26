@@ -138,3 +138,37 @@ it('links numbers on lines without a colon and 911 on emergency lines (Panel v1 
   assert.deepEqual(rmpPhoneParts('Radio', 'Ch 911').filter(p => p.tel), [])
   assert.deepEqual(rmpPhoneParts('Confirmation code', '906-555-0188').filter(p => p.tel), [])
 })
+
+it('applies the same code and emergency rules to lines without a colon (Panel v1 R2 Neon 3)', async () => {
+  const { rmpContactLine, rmpPhoneParts } = await import('./SharedBrief')
+  const parts = (l: string) => { const [r, d] = rmpContactLine(l); return rmpPhoneParts(r, d).filter(p => p.tel).map(p => p.tel) }
+  assert.deepEqual(parts('Booking ref 800-555-0199'), [])
+  assert.deepEqual(parts('Emergency 911'), ['911'])
+  assert.deepEqual(parts('Tow dispatch 906-555-0188'), ['9065550188'])
+  assert.deepEqual(parts('Medical (urgent): 911'), ['911'])
+})
+
+it('flags a tank written twice with different figures and holds the stop callouts (Panel v1 R2 Astra 5)', async () => {
+  const { rmpNoteFuel } = await import('./NoteFuelPlan')
+  const { serviceAt } = await import('./ServiceStop')
+  const p = rmpNoteFuel('Units: metric\nTank (gal): 12\nTank (L): 60\nReserve %: 15\nStage L/100km: 40\nTransit L/100km: 15', 'Transit: Start → A, 10 km\nFuel: A\nStage: SS1, 20 km\nFuel: B')
+  assert.ok(p.problems.some(x => /Tank is written twice/.test(x)), p.problems.join(' | '))
+  assert.equal(serviceAt(p, 0).showAdd, false)
+  const ok = rmpNoteFuel('Tank (gal): 12\nMPG: 10\nStage MPG: 8\nTransit MPG: 12', 'Fuel: A')
+  assert.ok(!ok.problems.some(x => /written twice/.test(x)))
+})
+
+it('keeps the second visit to a service park chosen when the schedule after it changes (Panel v1 R2 Astra 2)', async () => {
+  const { renderHook } = await import('@testing-library/react')
+  const { useServiceIndex } = await import('./ServiceStop')
+  const { rmpNoteFuel } = await import('./NoteFuelPlan')
+  const car = 'Tank (gal): 15\nReserve %: 15\nStage MPG: 8\nTransit MPG: 20'
+  const fuel = 'Transit: Start → Atlanta, 10\nFuel: Atlanta\nStage: SS1, 20\nFuel: Remote\nStage: SS2, 20\nFuel: Atlanta\nStage: SS3, 10'
+  const { result, rerender } = renderHook(({ text }) => useServiceIndex(rmpNoteFuel(car, text)), { initialProps: { text: fuel } })
+  const { act } = await import('@testing-library/react')
+  act(() => result.current[1](2))
+  rerender({ text: fuel + '\nTransit: SS3 → Finish, 5\nFuel: Remote' })
+  assert.equal(result.current[0], 2)
+  rerender({ text: 'Transit: Start → Atlanta, 10\nFuel: Atlanta\nStage: SS1, 20\nFuel: Atlanta\nStage: SS3, 10' })
+  assert.equal(result.current[0], 1, 'the second Atlanta is still the second')
+})

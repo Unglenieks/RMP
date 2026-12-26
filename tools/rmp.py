@@ -657,7 +657,9 @@ def cmd_branch(api: Api, args) -> None:
     nid = new['id']
     # Collab notes first, while this account is the copy's only member: a note added after the crew are on the
     # plan notifies each of them ("admin sent a message"; field test 2, B9).
-    for n in snotes:
+    # Oldest first, so the copy's note ids keep the source's order and the Crew Book picks the same Car and Fuel
+    # notes on the branch as on the source (Panel v1 R2 Astra 3).
+    for n in sorted(snotes, key=lambda n: int(n.get('id') or 0)):
         content = n.get('content') or ''
         if re.match(r'^\s*car\b', n.get('title') or '', re.I):
             content = car_note_for(content, args.car)
