@@ -1,7 +1,7 @@
 import { createZodDto } from 'nestjs-zod'
 import { z } from 'zod'
 
-// Wire shape of a saved trip road (POST /api/trips/:id/rmp-roads). readRoad()
+// Wire shape of a saved trip road (PUT /api/trips/:id/roads). readRoad()
 // in roadModel.ts still does the full checks (ends near the stops, cuts, size).
 const point = z.tuple([z.number().finite(), z.number().finite()])
 export const rmpRoadSchema = z.object({

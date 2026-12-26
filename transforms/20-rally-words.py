@@ -342,3 +342,9 @@ replace(EN + 'dashboard.ts', [
     ("'dashboard.subscribeAllTrips': 'Subscribe to all trips'", "'dashboard.subscribeAllTrips': 'Subscribe to all plans'"),
     ("'dashboard.confirm.copy.confirm': 'Copy trip'", "'dashboard.confirm.copy.confirm': 'Copy plan'"),
 ])
+# Example values that still said "trek" (Panel v1 R1 Neon 6). docsync's /TREK is a real default folder and stays.
+replace(EN + 'settings.ts', [("'my-trek-alerts'", "'my-rmp-alerts'")])
+replace(EN + 'admin.ts', [("'trek-admin-alerts'", "'rmp-admin-alerts'"), ('e.g. trek.example.org.', 'e.g. rmp.example.org.'), ('e.g. https://trek.example.org.', 'e.g. https://rmp.example.org.')])
+replace(EN + 'help.ts', [('such as trek.example.org,', 'such as rmp.example.org,'), ('(trek+…@your-domain)', '(rmp+…@your-domain)')])
+replace(EN + 'storage.ts', [('e.g. trek/prod.', 'e.g. rmp/prod.')])
+replace(EN + 'native.ts', [("'https://trek.example.com'", "'https://rmp.example.com'")])

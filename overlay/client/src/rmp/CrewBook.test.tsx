@@ -118,3 +118,23 @@ it('picks the same Car note for every reader whatever the board order (Panel v1 
   assert.deepEqual(rmpBriefNotes([newer, older]).map(n => n.content), ['Car: 900'])
   assert.equal(rmpBookNote([{ id: 2, title: 'Car repairs' }], 'car'), undefined)
 })
+
+it('keeps every stop callout when another stop has a harmless warning, and shows the warning by its own stop (Panel v1 R1 Neon 1)', async () => {
+  const { rmpNoteFuel } = await import('./NoteFuelPlan')
+  const { serviceAt } = await import('./ServiceStop')
+  const p = rmpNoteFuel('Tank (gal): 10\nReserve %: 15\nStage MPG: 10\nTransit MPG: 20',
+    'Transit: Start → Service A, 10\nFuel: Service A\nStage: SS1, 20\nFuel: Remote, splash 5\nStage: SS2, 20\nFuel: Service B')
+  assert.ok(p.plan && p.plan.warnings > 0, 'the splash should not fit')
+  assert.equal(serviceAt(p, 0).showAdd, true)
+  assert.equal(serviceAt(p, 2).showAdd, true)
+  const remote = serviceAt(p, 1)
+  assert.equal(remote.showAdd, true)
+  assert.ok(remote.stop?.warn)
+})
+
+it('links numbers on lines without a colon and 911 on emergency lines (Panel v1 R1 Neon 4)', async () => {
+  const { rmpPhoneParts } = await import('./SharedBrief')
+  assert.deepEqual(rmpPhoneParts('Medical (urgent)', '911').map(p => p.tel), ['911'])
+  assert.deepEqual(rmpPhoneParts('Radio', 'Ch 911').filter(p => p.tel), [])
+  assert.deepEqual(rmpPhoneParts('Confirmation code', '906-555-0188').filter(p => p.tel), [])
+})

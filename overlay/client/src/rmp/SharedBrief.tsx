@@ -17,11 +17,16 @@ const PHONE = /(?<![\w-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s
 const CODE_LINE = /\b(code|conf(irmation)?|booking|reservation|ref(erence)?|account|policy|#)\b/i
 
 /** A contact line's detail as text and phone-number parts. */
+const EMERGENCY = /(?<![\w-])(911|112|999)(?![\w-])/g
+const EMERGENCY_ROLE = /\b(emergency|medical|ems|ambulance|police|fire|sheriff|rescue)\b/i
+
 export function rmpPhoneParts(role: string, detail: string): { text: string; tel?: string }[] {
   if (CODE_LINE.test(role)) return [{ text: detail }]
+  // 911 on an emergency or medical line is a number to call too (Panel v1 R1 Neon 4).
+  const pattern = EMERGENCY_ROLE.test(role) ? new RegExp(PHONE.source + '|' + EMERGENCY.source, 'g') : PHONE
   const out: { text: string; tel?: string }[] = []
   let at = 0
-  for (const m of detail.matchAll(PHONE)) {
+  for (const m of detail.matchAll(pattern)) {
     const i = m.index ?? 0
     if (i > at) out.push({ text: detail.slice(at, i) })
     out.push({ text: m[0], tel: m[0].replace(/[^\d+]/g, '') })
@@ -36,11 +41,12 @@ function ContactLines({ content }: { content: string }) {
   return (
     <ul className="m-0 list-none p-0">
       {lines.map((l, i) => {
-        const [role, ...rest] = l.split(':')
+        // A line without a colon ("Tow dispatch 906-555-0188") still gets its call link (Panel v1 R1 Neon 4).
+        const [role, ...rest] = l.includes(':') ? l.split(':') : ['', l]
         const detail = rest.join(':').trim()
         return (
           <li key={i} className="border-b border-edge-faint py-1.5 text-[13px]">
-            {detail ? <><b>{role.trim()}</b>: {rmpPhoneParts(role, detail).map((p, k) => (p.tel
+            {detail ? <>{role.trim() && <><b>{role.trim()}</b>: </>}{rmpPhoneParts(role, detail).map((p, k) => (p.tel
               ? <a key={k} className="underline" href={`tel:${p.tel}`}>{p.text}</a>
               : <span key={k}>{p.text}</span>))}</> : l}
           </li>

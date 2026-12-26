@@ -7,10 +7,14 @@ export function serviceAt(parsed: RmpNoteFuel, index: number) {
   const stops = (parsed.plan?.rows ?? []).filter(row => row.item.kind === 'fuel')
   const stop = stops[index] ?? stops[0]
   const arrival = stop ? stop.after - (stop.add ?? 0) : 0
-  // An unread line, bad input or unknown refuel invalidates the callout.
-  // Estimates are explicitly identified in the adjacent complete schedule.
-  const showAdd = stop && Number.isFinite(stop.add) && !parsed.plan?.warnings && stop.item.kind === 'fuel' && stop.item.mode !== 'unknown' &&
-    !parsed.schedule.skipped.length && !parsed.plan?.missing.length && !stop.warn && arrival >= 0 &&
+  // An unread line, bad input, an unknown refuel or a dry tank up to this stop invalidates the callout. A warning
+  // elsewhere in the rally (a splash that doesn't fit, a short reserve later on) doesn't: the callout shows this
+  // stop's figures with its own warning next to them (Panel v1 R1 Neon 1).
+  const rows = parsed.plan?.rows ?? []
+  const upTo = stop ? rows.slice(0, rows.indexOf(stop) + 1) : []
+  const showAdd = stop && Number.isFinite(stop.add) && stop.item.kind === 'fuel' && stop.item.mode !== 'unknown' &&
+    !parsed.schedule.skipped.length && !parsed.plan?.missing.length && arrival >= 0 &&
+    !upTo.some(r => r.after < 0 || (r.item.kind === 'fuel' && r.item.mode === 'unknown')) &&
     !parsed.problems.some(s => s.startsWith('Car note:') || s.includes('one of them is wrong'))
   return { stops, stop, arrival, showAdd }
 }
@@ -46,6 +50,7 @@ export default function ServiceStop({ parsed, index, choose, car }: {
         : <><small>Estimated add</small><strong>{volume(stop.add)}</strong></>}
       <div>Arrival {volume(arrival)} · Depart {volume(stop.after)}</div>
       <div>Reserve {volume(parsed.plan?.reserveGal)} · Next stretch {volume(stop.nextGal)}</div>
+      {stop.warn && <p className="cb-warn">! {stop.warn}</p>}
     </> : <p className="cb-warn">Check the plan before fueling. No reliable top-up for this stop.</p>}
     {car && <button type="button" onClick={car}>Check saved car figures →</button>}
   </div>

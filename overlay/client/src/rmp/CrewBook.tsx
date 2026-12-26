@@ -54,6 +54,7 @@ function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolea
   const [selected, select] = useState<Partial<Fields>>({})
   const [message, say] = useState('')
   const [sourceMetric, setSourceMetric] = useState(false)
+  const [picked, pick] = useState('')
   const seq = useRef(0)
   async function load(id?: number) {
     const token = ++seq.current
@@ -91,7 +92,7 @@ function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolea
   }
   return <div className="cb-copy">
     {!plans?.length ? <button type="button" onClick={() => load()}>Copy from prior plan</button> :
-      <select aria-label="Prior plan" defaultValue="" onChange={e => load(Number(e.target.value))}>
+      <select aria-label="Prior plan" value={picked} onChange={e => { pick(e.target.value); load(Number(e.target.value)) }}>
         <option disabled value="">Choose a prior plan</option>
         {plans.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
       </select>}
@@ -100,7 +101,7 @@ function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolea
       onChange={e => select({ ...selected, [k]: e.target.checked ? values[k] : undefined })} />
       {k === 'tank' ? 'Tank' : k === 'stageMpg' ? 'Stage economy' : 'Transit economy'} · {values[k]}</label>)}
     {Object.values(values).length > 0 && <button type="button" disabled={!Object.values(selected).some(Boolean)}
-      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v).map(([k,v]) => [k, sourceMetric === metric ? bare(v as string) : v]))); setValues({}); select({}); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
+      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v).map(([k,v]) => [k, sourceMetric === metric ? bare(v as string) : v]))); setValues({}); select({}); pick(''); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
   </div>
 }
 
@@ -172,7 +173,8 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
 
 function Directory({ text }: { text: string }) {
   return <>{text.split('\n').filter(l => l.trim() && !l.trim().startsWith('#')).map((line, i) => {
-    const [name,...rest] = line.split(':')
+    const bare = line.includes(':') ? null : /[+(]?\d[\d\s().-]{6,}\d.*$/.exec(line)
+    const [name,...rest] = line.includes(':') ? line.split(':') : bare ? [line.slice(0, bare.index).trim() || 'Phone', bare[0]] : [line]
     const parts = rmpPhoneParts(name, rest.join(':').trim())
     return <div className="cb-row" key={i}><div><b>{name}</b><small>{parts.map(p => p.text).join('')}</small></div>
       {parts.map((p, j) => p.tel && <a key={j} href={'tel:' + p.tel} aria-label={'Call ' + name + ' ' + p.text}><Phone size={16}/> Call</a>)}

@@ -41,6 +41,10 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | 0033-phone-note-pending-save | Serializes writes for a phone draft and relays the saved row to a replacement editor. | MCollabNotes |
 | 0034-crew-book | Shares Car setup, Fuel at service and Contacts across both note boards. Keeps editor, attachment and deletion actions. | CollabNotes, MCollabNotes |
 | 0035-saved-roads | Reads and saves authorized trip roads, hydrates map lines, shows route status and adds the signed-out Map. | Trip planner, both renderers, day and overview hooks, share page, trip and share API |
+| 0036-saved-roads-body-contract | Gives the saved-road PUT a zod DTO so TREK's body-contract guard lets the server boot. | trips controller |
+| 0037-unlinked-lodging-keeps-times | A lodging booking with no linked stay keeps its check-in/out on edit. | reservations service |
+| 0038-day-list-saved-roads | The day list answers legs from saved trip roads, probes the router only for misses and saves what it routes. | dayRouteLeg, DayPlanSidebar |
+| 0039-phone-group-legs-first | The phone plan assigns group legs before the walk down the list. | planTimelineModel |
 
 ## Editing a patch
 
