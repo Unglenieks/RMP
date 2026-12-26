@@ -2841,6 +2841,24 @@ def refile_bookings(api: Api, tid: int, bad: list[dict]) -> None:
                   **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {'end_day_id': None} if r.get('_clear_end') else {})})
 
 
+def crew_map_estimates(api: Api, trip_id: int) -> dict:
+    """Drives the crew link's map shows as dashed estimates, per day id: legs with no saved road (Panel v1 R2, Opus F1).
+    Empty when the trip has no share link or the link has no map."""
+    try:
+        cur = api.call('GET', f"/trips/{trip_id}/share-link", ok404=True) or {}
+        tok = cur.get('token')
+        if not tok:
+            return {}
+        shared = api.call('GET', f"/shared/{tok}", ok404=True) or {}
+    except SystemExit:
+        return {}
+    out: dict = {}
+    for leg in shared.get('rmp_roads') or []:
+        if not leg.get('routed'):
+            out[leg.get('day')] = out.get(leg.get('day'), 0) + 1
+    return out
+
+
 def cmd_check(api: Api, args) -> None:
     t = find_trip(api, args.trip)
     b = api.call('GET', f"/trips/{t['id']}/bundle")
@@ -2874,11 +2892,15 @@ def cmd_check(api: Api, args) -> None:
         print(f'  gave {len(tags)} row(s) their people from a "[…]" tag')
         tags = []
     print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
+    estimates = crew_map_estimates(api, t['id'])
     for d in sorted(b['days'], key=lambda d: d['day_number']):
         a = d.get('assignments', [])
         n = d.get('notes_items', [])
         auto = sum(1 for x in n if str(x.get('text', '')).startswith(AUTO))
         print(f"  {d['date']} {d.get('title') or '':28} stops {len(a):3}  notes {len(n):3}  ⚙ {auto}")
+        if estimates.get(d['id']):
+            k = estimates[d['id']]
+            print(f"    crew map: {k} drive{'s' if k != 1 else ''} not routed yet (dashed); open this day on the planner's map to save {'them' if k != 1 else 'it'}")
     # The crew: the owner and the plan's guests, as the app counts them; an admin or agent that set the plan up is not
     # a person on it (P5 R3, Opus R3-8, Neon).
     crew = [m for m in b.get('members', []) if m.get('is_guest') or str(m.get('username') or '').startswith('guest-') or m.get('id') == t.get('user_id')]

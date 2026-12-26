@@ -40,3 +40,15 @@
 .cb-plan th,.cb-plan td {overflow-wrap:normal;word-break:normal;hyphens:manual}
 .cb-plan [aria-current=true] {scroll-margin:96px 0}
 @container (max-width:440px){.cb-body{padding:10px}.cb .cb-fold{padding:12px 10px;gap:6px}.cb-fold span{font-size:12px}.cb .cb-actions button{font-size:13px;padding:6px}.cb-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.cb-plan th{font-size:11px;letter-spacing:0}}
+
+.cb-extra {display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0;font-size:13px}
+.cb-extra div {display:contents}
+.cb-extra dt {font-weight:650}
+.cb-extra dd {margin:0}
+/* Phone: the stop card stays in view while its line of the plan scrolls in (Panel v1 R2 Opus F3), and the plan
+   leaves room under the floating notes pill and back button (Opus F6). */
+@media (max-width:480px){
+  .cb-service {position:sticky;top:64px;z-index:2;box-shadow:0 6px 14px -10px rgba(0,0,0,.45);background:color-mix(in srgb,var(--aqua) 7%,Canvas)}
+  .cb-plan {scroll-margin-top:72px}
+  .cb .cb-plan [aria-current=true] {scroll-margin:300px 0 24px}
+}

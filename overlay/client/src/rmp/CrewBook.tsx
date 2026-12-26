@@ -118,6 +118,9 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
   const active = useRef(false)
   const pending = usePendingNote(car || null)
   const stale = draft && (draft.source !== text || draft.metric !== metric)
+  // The Car note's other lines (tyres, VIN, plate…) stay in the note; show them read-only here (Panel v1 R2 Opus F5).
+  const known = new Set(definitions.flatMap(f => [f.note, ...f.aliases.map(a => a[0])]).map(k => k.toLowerCase()).concat(['car', 'units', 'unit']))
+  const extra = text.split('\n').map(l => /^\s*[-*]?\s*([^:#\n]{1,40}):\s*(.+?)\s*$/.exec(l)).filter((m): m is RegExpExecArray => !!m && !known.has(m[1].trim().toLowerCase())).map(m => [m[1].trim(), m[2]] as [string, string])
   const values = draft?.values ?? base
   const invalid = definitions.filter(f => {
     const value = values[f.key].trim()
@@ -158,6 +161,8 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
           onChange={e => change({ [f.key]: e.target.value })} />
       </label>)}</div>
     </fieldset>
+    {extra.length > 0 && <dl className="cb-extra" aria-label="Other car lines">{extra.map(([k, v], i) =>
+      <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
     {draft && <small role="status">Unsaved changes · Fuel still uses the saved figures.</small>}
     <small>Fuel uses these figures for every stop. A blank start means full.</small>
     {invalid.length > 0 && <p className="cb-warn">Check {invalid.map(f => f.note).join(', ')}. Enter positive figures with matching units. Reserve may be 0–90%.</p>}
