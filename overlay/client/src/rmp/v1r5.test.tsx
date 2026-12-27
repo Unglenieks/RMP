@@ -42,3 +42,22 @@ it('says a new exact "Car" will take over from an older variant, and that a seco
   const c = render(<RmpNoteFuelPlan title="Car #2" content="Tank (L): 30" notes={exact} noteId={null} />)
   assert.match(c.container.textContent!, /not this one/)
 })
+
+it('does not show a disputed tank on the folded Car line (R5 Neon 3)', () => {
+  const p = book('Tank (gal): 12\nTank (L): 60\nStage MPG: 9\nTransit MPG: 21')
+  const view = render(<CrewBook {...p}/>)
+  const car = screen.getByRole('button', { name: /^Car\b/ })
+  assert.match(car.textContent!, /Check car/)
+  assert.doesNotMatch(car.textContent!, /60|12|15\.9/)
+  view.unmount()
+})
+
+it('says "Same place, no drive" only when nothing else is drawn (R5 Neon 4)', async () => {
+  const { default: RoadStatus } = await import('./RoadStatus')
+  const seg = (rmpStatus: string) => ({ rmpStatus }) as never
+  const mixed = render(<RoadStatus segments={[seg('routed'), seg('coincident')]}/>)
+  assert.equal(mixed.getByRole('status').textContent, 'Routed drives · 1')
+  mixed.unmount()
+  const alone = render(<RoadStatus segments={[seg('coincident')]}/>)
+  assert.equal(alone.getByRole('status').textContent, 'Same place, no drive · 1')
+})

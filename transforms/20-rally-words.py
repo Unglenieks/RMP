@@ -350,3 +350,5 @@ replace(EN + 'storage.ts', [('e.g. trek/prod.', 'e.g. rmp/prod.')])
 replace(EN + 'native.ts', [("'https://trek.example.com'", "'https://rmp.example.com'")])
 # The overview toggle's label (Panel v1 R3 Neon 4).
 replace(EN + 'map.ts', [("'map.overview.show': 'Show whole trip'", "'map.overview.show': 'Show whole plan'"), ("'map.overview.hide': 'Hide whole trip'", "'map.overview.hide': 'Hide whole plan'")])
+# The phone map's hint says "plan" like the overview buttons (Panel v1 R4/R5 Neon).
+replace(EN + 'mobileTrip.ts', [("'mobileTrip.rtNoDayHint': 'The map is showing the whole trip.", "'mobileTrip.rtNoDayHint': 'The map is showing the whole plan.")])

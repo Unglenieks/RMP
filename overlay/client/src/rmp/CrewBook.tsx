@@ -239,9 +239,11 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
     const cur = lifted[n]
     return [n, cur ? bookNotes(notes.filter(x => x.id !== cur.id))[n] : undefined]
   })) as Record<Section, N | undefined>
-  const tankSize = fuelInputs(values, parsed.metric).tank
+  // A disputed tank is not shown on the folded Car line, which would quietly pick one of the two (R5 Neon 3).
+  const tankSize = rmpCarConflicts(car, parsed.metric).some(c => c.key === 'tank') ? null : fuelInputs(values, parsed.metric).tank
+  const carShort = rmpCarConflicts(car, parsed.metric).length ? 'Check car' : ''
   const short = {
-    Car: [values.car && '#' + values.car, tankSize && tankSize > 0 && volU(tankSize,parsed.metric).split(' (')[0]].filter(Boolean).join(' · ') || 'Setup',
+    Car: [values.car && '#' + values.car, tankSize && tankSize > 0 && volU(tankSize,parsed.metric).split(' (')[0], carShort].filter(Boolean).join(' · ') || 'Setup',
     Fuel: showAdd ? stop.item.label + ((stop.add ?? 0) < 0.05 ? ' · No fuel needed' : ' · Est. ' + volU(stop.add,parsed.metric).split(' (')[0]) : 'Check plan',
     Contacts: 'Crew & event',
   }
