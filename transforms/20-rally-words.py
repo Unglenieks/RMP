@@ -348,3 +348,5 @@ replace(EN + 'admin.ts', [("'trek-admin-alerts'", "'rmp-admin-alerts'"), ('e.g. 
 replace(EN + 'help.ts', [('such as trek.example.org,', 'such as rmp.example.org,'), ('(trek+…@your-domain)', '(rmp+…@your-domain)')])
 replace(EN + 'storage.ts', [('e.g. trek/prod.', 'e.g. rmp/prod.')])
 replace(EN + 'native.ts', [("'https://trek.example.com'", "'https://rmp.example.com'")])
+# The overview toggle's label (Panel v1 R3 Neon 4).
+replace(EN + 'map.ts', [("'map.overview.show': 'Show whole trip'", "'map.overview.show': 'Show whole plan'"), ("'map.overview.hide': 'Hide whole trip'", "'map.overview.hide': 'Hide whole plan'")])

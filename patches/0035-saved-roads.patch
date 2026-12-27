@@ -91,7 +91,7 @@ diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/compon
 +          {unrouted > ambiguous && 'No route found.'} Solid day color = routed. Dashed = estimate only.
          </div>
        )}
-+      {!!overview.coincidentLegs && <div className="text-content-muted px-3 pb-2 text-xs">Same place, no drive · {overview.coincidentLegs}</div>}
++      {!!overview.coincidentLegs && !overview.totalDistance && !unrouted && <div className="text-content-muted px-3 pb-2 text-xs">Same place, no drive · {overview.coincidentLegs}</div>}
        {/* RMP: travel days stay off this card (rmp/overviewDays); selecting one still draws its own route. */}
        {rmpEventDaysOnly && (
          <div className="text-content-muted" style={{ padding: '0 14px 8px', fontSize: 'calc(11px * var(--fs-scale-caption, 1))' }} data-rmp-event-days-note>

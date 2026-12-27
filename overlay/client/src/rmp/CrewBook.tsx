@@ -46,15 +46,18 @@ export function ordinaryNotes<N extends Note>(notes: N[], shown: N[]) {
 const copyable = ['tank', 'stageMpg', 'transitMpg'] as const
 type Prior = { id: number; title: string }
 
-// Strip the unit we added for the preview when the field label already carries it (Panel v1 R1 Opus F3).
-const bare = (v: string) => v.replace(/^(\d+(?:\.\d+)?)\s*(?:gal|mpg|L\/100km|L)\s*$/i, '$1')
+// Strip a unit only when it is the destination field's own unit ("15.5 gal" into Tank (gal) → "15.5"). Any other unit
+// stays written, so an explicit "54 L" in a US plan is still litres after the copy (Panel v1 R1 Opus F3, R3 Astra 1).
+const fieldUnit = (k: string, metric: boolean) => metric ? (k === 'tank' ? 'L' : 'L/100km') : (k === 'tank' ? 'gal' : 'mpg')
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
+export const rmpCopyValue = (k: string, v: string, metric: boolean) =>
+  v.replace(new RegExp('^(\\d+(?:\\.\\d+)?)\\s*' + esc(fieldUnit(k, metric)) + '\\s*$', 'i'), '$1')
 
 function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolean, apply: (v: Partial<Fields>) => void }) {
   const [plans, setPlans] = useState<Prior[]>()
   const [values, setValues] = useState<Partial<Fields>>({})
   const [selected, select] = useState<Partial<Fields>>({})
   const [message, say] = useState('')
-  const [sourceMetric, setSourceMetric] = useState(false)
   const [picked, pick] = useState('')
   const seq = useRef(0)
   async function load(id?: number) {
@@ -78,9 +81,8 @@ function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolea
       // Include explicit units to avoid misinterpreting a copy between metric and US plans.
       const raw = src?.content ?? ''
       const defs = rmpPlanMetric(raw, bookNotes(res.notes ?? res).Fuel?.content ?? '') ? FIELDS_METRIC : FIELDS_US
-      setSourceMetric(defs === FIELDS_METRIC)
       const fields = toFields(keyValues(raw), defs)
-      const conflicted = new Set(rmpCarConflicts(keyValues(raw), defs).map(c => c.key)) // never copy a figure written twice that disagrees
+      const conflicted = new Set(rmpCarConflicts(raw, defs === FIELDS_METRIC).map(c => c.key)) // never copy a figure written twice that disagrees
       const preview: Partial<Fields> = {}
       for (const k of copyable) {
         const value = fields[k]
@@ -103,7 +105,7 @@ function CopyFigures({ tripId, metric, apply }: { tripId: number, metric: boolea
       onChange={e => select({ ...selected, [k]: e.target.checked ? values[k] : undefined })} />
       {k === 'tank' ? 'Tank' : k === 'stageMpg' ? 'Stage economy' : 'Transit economy'} · {values[k]}</label>)}
     {Object.values(values).length > 0 && <button type="button" disabled={!Object.values(selected).some(Boolean)}
-      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v).map(([k,v]) => [k, sourceMetric === metric ? bare(v as string) : v]))); setValues({}); select({}); pick(''); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
+      onClick={() => { apply(Object.fromEntries(Object.entries(selected).filter(([,v]) => v).map(([k,v]) => [k, rmpCopyValue(k, v as string, metric)]))); setValues({}); select({}); pick(''); say('Copied to draft. Check the units before saving.') }}>Use selected values</button>}
   </div>
 }
 
@@ -211,6 +213,11 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
   }, [index])
   const { stop, showAdd } = serviceAt(parsed,index)
   const values = keyValues(car)
+  // Which note takes over a role if the current one is deleted (Panel v1 R3 Astra 5).
+  const successor = Object.fromEntries((Object.keys(sections) as Section[]).map(n => {
+    const cur = lifted[n]
+    return [n, cur ? bookNotes(notes.filter(x => x.id !== cur.id))[n] : undefined]
+  })) as Record<Section, N | undefined>
   const tankSize = fuelInputs(values, parsed.metric).tank
   const short = {
     Car: [values.car && '#' + values.car, tankSize && tankSize > 0 && volU(tankSize,parsed.metric).split(' (')[0]].filter(Boolean).join(' · ') || 'Setup',
@@ -246,6 +253,7 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
           {note && <div className="cb-actions">
             <button type="button" onClick={() => book.view(note)}>Original note</button>
             {canEdit && <button type="button" aria-label={'Delete ' + name + ' note'} onClick={() => book.remove(note.id)}>Delete</button>}
+            {canEdit && successor[name] && <small className="cb-successor">If you delete this one, the Crew Book uses “{successor[name]!.title}” (note #{successor[name]!.id}) for {name}.</small>}
             {canEdit && name !== 'Fuel' && <button type="button" onClick={() => book.edit(note)}>Edit {name === 'Car' ? 'original text' : 'contacts'}</button>}
           </div>}
         </div>

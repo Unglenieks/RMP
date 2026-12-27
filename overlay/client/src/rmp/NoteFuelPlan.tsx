@@ -2,7 +2,7 @@ import { rmpBookNote } from './crewRoles'
 // Car owns the figures, Fuel owns the schedule and its live calculation. Existing notes remain the source for print and crew links.
 import { useMemo } from 'react'
 import { crossCheck, fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric, type FuelPlan, type FuelSchedule } from './fuel'
-import { rmpCarFigureProblems } from './fuelFields'
+import { rmpCarConflicts, rmpCarFigureProblems } from './fuelFields'
 import FuelTable, { FuelSummary } from './FuelTable'
 import { keyValues } from './printModel'
 import './print.css'
@@ -29,11 +29,12 @@ export function rmpNoteFuel(carText: string, fuelText: string, hasCar = true): R
   const kv = keyValues(carText)
   const schedule = parseFuelSchedule(fuelText)
   const metric = rmpPlanMetric(carText, fuelText)
-  const inputs = fuelInputs(kv, metric)
+  // A tank or start fuel written twice with different figures gives no plan anywhere until one line goes (R3 Astra 2).
+  const inputs = { ...fuelInputs(kv, metric), ...(rmpCarConflicts(carText, metric).length ? { tank: null } : {}) }
   const plan = schedule.items.length ? planFuel(schedule, inputs) : null
   const problems: string[] = []
   if (!hasCar) problems.push('No Car note yet: add a note titled “Car” with the tank, reserve and consumption figures.')
-  problems.push(...rmpCarFigureProblems(kv, metric))
+  problems.push(...rmpCarFigureProblems(kv, metric, carText))
   for (const s of schedule.skipped) problems.push(`Fuel note line ${s.line} “${s.text}” isn't read: start it with Stage:, Transit: or Fuel:, and end a stage or transit with its distance (${metric ? '22.9 km' : '14.2'}).`)
   if (plan?.missing.length) problems.push(`The plan needs ${plan.missing.join(', ')} in the Car note to work out.`)
   for (const it of schedule.items) if (it.kind !== 'fuel' && it.est) problems.push(`Fuel note line ${it.line} “${it.label}” is an estimate (~), not a distance from the itinerary.`)

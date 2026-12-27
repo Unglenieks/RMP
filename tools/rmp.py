@@ -2847,17 +2847,23 @@ def crew_map_estimates(api: Api, trip_id: int) -> dict:
     """Drives the crew link's map shows as dashed estimates, per day id: legs with no saved road (Panel v1 R2, Opus F1).
     Empty when the trip has no share link or the link has no map."""
     try:
-        cur = api.call('GET', f"/trips/{trip_id}/share-link", ok404=True) or {}
-        tok = cur.get('token')
-        if not tok:
+        cur = api.call('GET', f"/trips/{trip_id}/share-link", ok404=True)
+        tok = cur.get('token') if isinstance(cur, dict) else None
+        if not isinstance(tok, str) or not tok:
             return {}
-        shared = api.call('GET', f"/shared/{tok}", ok404=True) or {}
+        shared = api.call('GET', f"/shared/{tok}", ok404=True)
     except SystemExit:
         return {}
+    legs = shared.get('rmp_roads') if isinstance(shared, dict) else None
+    # The whole answer has the expected shape, or nothing is reported: never a partial count (Panel v1 R3).
+    if not isinstance(legs, list) or not all(
+            isinstance(l, dict) and isinstance(l.get('routed'), bool) and isinstance(l.get('day'), int) and not isinstance(l.get('day'), bool)
+            and isinstance(l.get('path'), list) for l in legs):
+        return {}
     out: dict = {}
-    for leg in shared.get('rmp_roads') or []:
-        if not leg.get('routed'):
-            out[leg.get('day')] = out.get(leg.get('day'), 0) + 1
+    for leg in legs:
+        if not leg['routed']:
+            out[leg['day']] = out.get(leg['day'], 0) + 1
     return out
 
 

@@ -45,6 +45,11 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | 0037-unlinked-lodging-keeps-times | A lodging booking with no linked stay keeps its check-in/out on edit. | reservations service |
 | 0038-day-list-saved-roads | The day list answers legs from saved trip roads, probes the router only for misses and saves what it routes. | dayRouteLeg, DayPlanSidebar |
 | 0039-phone-group-legs-first | The phone plan assigns group legs before the walk down the list. | planTimelineModel |
+| 0040-unlinked-lodging-form-clocks | The lodging form opens an unlinked stay with its own check-in/out clocks. | reservationFormModel |
+| 0041-phone-leg-warning-wraps | The phone leg pill wraps a long shortfall warning. | MPlanTimelineRows |
+| 0042-guarded-note-save | A note PUT with `X-RMP-If-Content-SHA256` is refused with 409 when the note changed since (Crew Book Car saves). | collab controller, service |
+| 0043-leg-note-wraps-and-note-errors | The desktop leg pill wraps its note; the phone notes board passes the save error on. | DayPlanSidebarRouteConnector, MCollabNotes |
+| 0044-phone-stay-checkout-date | A phone lodging card with no linked end day shows its checkout date. | transportsModel |
 
 ## Editing a patch
 

@@ -153,7 +153,7 @@ it('flags a tank written twice with different figures and holds the stop callout
   const { serviceAt } = await import('./ServiceStop')
   const p = rmpNoteFuel('Units: metric\nTank (gal): 12\nTank (L): 60\nReserve %: 15\nStage L/100km: 40\nTransit L/100km: 15', 'Transit: Start → A, 10 km\nFuel: A\nStage: SS1, 20 km\nFuel: B')
   assert.ok(p.problems.some(x => /Tank is written twice/.test(x)), p.problems.join(' | '))
-  assert.equal(serviceAt(p, 0).showAdd, false)
+  assert.ok(!serviceAt(p, 0).showAdd)
   const ok = rmpNoteFuel('Tank (gal): 12\nMPG: 10\nStage MPG: 8\nTransit MPG: 12', 'Fuel: A')
   assert.ok(!ok.problems.some(x => /written twice/.test(x)))
 })
@@ -171,4 +171,25 @@ it('keeps the second visit to a service park chosen when the schedule after it c
   assert.equal(result.current[0], 2)
   rerender({ text: 'Transit: Start → Atlanta, 10\nFuel: Atlanta\nStage: SS1, 20\nFuel: Atlanta\nStage: SS3, 10' })
   assert.equal(result.current[0], 1, 'the second Atlanta is still the second')
+})
+
+it('keeps an explicit litre tank through two copies into US plans (Panel v1 R3 Astra 1)', async () => {
+  const { rmpCopyValue } = await import('./CrewBook')
+  const once = rmpCopyValue('tank', '54 L', false)
+  assert.equal(once, '54 L')
+  assert.equal(rmpCopyValue('tank', once, false), '54 L')
+  assert.equal(rmpCopyValue('tank', '15.5 gal', false), '15.5')
+  assert.equal(rmpCopyValue('tank', '60 L', true), '60')
+  assert.equal(rmpCopyValue('stageMpg', '26 L/100km', false), '26 L/100km')
+  const g = fuelInputs(keyValues('Tank (gal): ' + once)).tank!
+  assert.ok(Math.abs(g - 14.27) < 0.05, String(g))
+})
+
+it('withholds the plan when one figure is written on two identical lines that disagree (Panel v1 R3 Astra 2)', async () => {
+  const { rmpNoteFuel } = await import('./NoteFuelPlan')
+  const p = rmpNoteFuel('Units: metric\nTank (L): 45\nTank (L): 60\nStage L/100km: 40\nTransit L/100km: 15', 'Transit: Start → A, 10 km\nFuel: A\nStage: SS1, 20 km\nFuel: B')
+  assert.ok(p.problems.some(x => /Tank is written twice/.test(x)), p.problems.join(' | '))
+  assert.ok(p.plan && p.plan.missing.length > 0, 'no stop-by-stop adds')
+  const same = rmpNoteFuel('Tank (L): 60\nTank (L): 60\nStage L/100km: 40\nTransit L/100km: 15', 'Fuel: A')
+  assert.ok(!same.problems.some(x => /written twice/.test(x)))
 })

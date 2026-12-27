@@ -334,3 +334,25 @@ export function rmpPlanMetric(carNote: string, fuelNote: string): boolean {
   const miLines = (fuelNote.match(/^\s*(stage|transit|ss|liaison)[^\n]*,\s*~?\s*[\d.]+\s*(mi|miles)?\s*$/gim) || []).length
   return metricKeys + kmLines > imperialKeys + miLines
 }
+
+/** A tank or start fuel written twice with figures that disagree ("Tank (gal): 12" and "Tank (L): 60", or two
+ *  "Tank (L):" lines), read from the Car note's own lines before key/value reading keeps one (Panel v1 R2 Astra 5,
+ *  R3 Astra 2). Every reader (Crew Book, brief, print, CLI) withholds the plan's adds while one is found. */
+export function rmpCarConflicts(text: string, metric: boolean): { key: 'tank' | 'startGal'; label: string; lines: string[] }[] {
+  const lines = text.split('\n').map(l => /^\s*[-*]?\s*([^:#\n]{1,40}):\s*(.+?)\s*$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+  const groups = [
+    { key: 'tank' as const, label: 'Tank', keys: ['tank (gal)', 'tank (l)', 'tank'] },
+    { key: 'startGal' as const, label: 'Start fuel', keys: ['start fuel (gal)', 'start fuel (l)', 'start fuel'] },
+  ]
+  const out: { key: 'tank' | 'startGal'; label: string; lines: string[] }[] = []
+  for (const g of groups) {
+    const seen = lines.filter(m => g.keys.includes(m[1].trim().toLowerCase())).map(m => {
+      const k = m[1].trim().toLowerCase()
+      const unit = /\(l\)/.test(k) ? 'l' : /\(gal\)/.test(k) ? 'gal' : metric ? 'l' : 'gal'
+      return { line: `${m[1].trim()}: ${m[2].trim()}`, n: toGal(m[2], unit) }
+    }).filter(x => x.n != null) as { line: string; n: number }[]
+    const vals = seen.map(x => x.n)
+    if (vals.length > 1 && Math.max(...vals) - Math.min(...vals) > 0.02 * Math.max(...vals)) out.push({ key: g.key, label: g.label, lines: seen.map(x => x.line) })
+  }
+  return out
+}

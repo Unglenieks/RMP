@@ -40,6 +40,11 @@ class Fake:
                 next(n for n in notes if n['id'] == nid).update(body)
             return {}
         if method == 'GET':
+            if path.endswith('/share-link'):
+                # As the server answers a trip without a share link (rmp.py asks with ok404): nothing.
+                return self.b.get('_share_link')
+            if path.startswith('/shared/'):
+                return self.b.get('_shared')
             if path.endswith('/export.ics'):
                 return self.b.get('_ics', '')
             return self.b if path.endswith('/bundle') else [{'id': 1, 'title': 'Test'}]
@@ -1349,6 +1354,8 @@ check('Opus N3: memory_lines ignores report lines that start with a date', rmp.m
 # P5 R3: check counts the crew (owner and guests, not the admin) and warns about a flight whose ends name no zone.
 class _CheckFake(Fake):
     def call(self, method, path, body=None, **kw):
+        if method == 'GET' and (path.endswith('/share-link') or path.startswith('/shared/')):
+            return super().call(method, path, body, **kw)
         if method == 'GET' and not path.endswith('/bundle') and '/collab/notes' not in path:
             return [{'id': 1, 'title': 'Test', 'user_id': 7}]
         return super().call(method, path, body, **kw)
@@ -1551,6 +1558,23 @@ with contextlib.redirect_stdout(out):
     rmp.cmd_check(_CheckFake(_b15), SimpleNamespace(trip='1', fix=False, plan=None))
 check('check warns about the clock conflict', "⚠ clock: 2026-11-05 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT' is timed 21:30, written" in out.getvalue(), out.getvalue())
 
+# Panel v1 R3: check names the crew map's not-yet-routed drives per day, from the share link's own answer, and reports
+# nothing (never a partial count) when there is no link or the answer has an unexpected shape.
+_legs = [{'day': 1, 'routed': True, 'path': [[45, -84], [45.1, -84.1]]}, {'day': 1, 'routed': False, 'path': [[45, -84], [46, -85]]},
+         {'day': 2, 'routed': False, 'path': [[45, -84], [46, -85]]}, {'day': 2, 'routed': False, 'path': [[45, -84], [46, -85]]}]
+for _shared, _want in [({'rmp_roads': _legs}, {1: 1, 2: 2}), ({'rmp_roads': []}, {}), (None, {}), ({'rmp_roads': 'x'}, {}),
+                       ({'rmp_roads': _legs + [{'day': 3, 'routed': 'no', 'path': []}]}, {}), ({'rmp_roads': _legs + [{'day': True, 'routed': False, 'path': []}]}, {}),
+                       ({'rmp_roads': _legs[:1] + [{'routed': False, 'path': []}]}, {}), ({'rmp_roads': [dict(_legs[1], path=None)]}, {})]:
+    _f = Fake({'days': [], '_share_link': {'token': 't'}, '_shared': _shared})
+    check(f'R3: crew-map estimates {str(_shared)[:40]}', rmp.crew_map_estimates(_f, 1) == _want)
+check('R3: no share link, no estimates', rmp.crew_map_estimates(Fake({'days': []}), 1) == {})
+check('R3: a link answer that is not an object', rmp.crew_map_estimates(Fake({'days': [], '_share_link': [{'id': 1}]}), 1) == {})
+_b2 = dict(_b, _share_link={'token': 't'}, _shared={'rmp_roads': [{'day': 1, 'routed': False, 'path': [[45, -84], [46, -85]]}]})
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b2), SimpleNamespace(trip='1', fix=False, plan=None))
+check('R3: check prints the day\'s crew-map line', 'crew map: 1 drive not routed yet' in out.getvalue())
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)
 
@@ -1590,3 +1614,4 @@ _o14 = _out14.getvalue()
 check('check: a flight linked to its origin airport is still asked for its arrival (Sol 3)', "'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25' names no zone or airport for its arrival" in _o14, _o14)
 check('check: a flight linked to its destination venue is not asked (Sol 3)', "'DL 3911" not in _o14, _o14)
 check('check: a typed flight with no endpoints gets the form advice (Fable F5)', 'pick its airports' in (lambda: (contextlib.redirect_stdout(_o := io.StringIO()).__enter__(), rmp.cmd_check(_CheckFake(dict(_b, reservations=[{'id': 3, 'type': 'flight', 'title': 'DL 1712', 'location': '', 'travelers': [{'user_id': 1}], 'endpoints': []}])), SimpleNamespace(trip='1', fix=False, plan=None)), _o.getvalue())[-1])(), '')
+

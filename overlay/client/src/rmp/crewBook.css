@@ -7,7 +7,7 @@
 }
 :root.dark .cb,.dark .cb,[data-theme="dark"] .cb { --aqua:#58e4eb; --ink:#e6f0f6 }
 .cb h2,.cb h3 {font-size:16px;font-weight:750; margin:10px 0}
-.cb-card {margin:8px 0;border-radius:15px; border:1px solid var(--edge);overflow:hidden;background:color-mix(in srgb,currentColor 3%,transparent)}
+.cb-card {margin:8px 0;border-radius:15px; border:1px solid var(--edge);overflow:clip;background:color-mix(in srgb,currentColor 3%,transparent)}
 .cb button,.cb a {display:inline-flex; align-items:center; justify-content:center;gap:7px; min-height:44px; padding:7px 12px; border-radius:10px; cursor:pointer; font-weight:650; color:var(--aqua)}
 .cb button:hover,.cb a:hover,.cb .cb-fold[aria-expanded=true] {background:color-mix(in srgb,var(--aqua) 11%,transparent)}
 .cb button:disabled {opacity:.55; cursor:default}
@@ -51,5 +51,5 @@
 @media (max-width:480px){
   .cb-service {position:sticky;top:64px;z-index:2;box-shadow:0 6px 14px -10px rgba(0,0,0,.45);background:color-mix(in srgb,var(--aqua) 7%,Canvas)}
   .cb-plan {scroll-margin-top:72px}
-  .cb .cb-plan [aria-current=true] {scroll-margin:300px 0 24px}
+  .cb .cb-plan [aria-current=true] {scroll-margin:300px 0 96px}
 }

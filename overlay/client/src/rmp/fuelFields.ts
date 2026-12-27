@@ -1,7 +1,7 @@
 // RMP: the Car note's fuel figures, each read with the unit its key or value names (field test 2, B4; Panel FT3 R2). The
 // note's live fuel plan (NoteFuelPlan) uses them to say which figure it could not read. They were the Fuel page's fields
 // (retired, P9: the plan works itself out in the note).
-import { DEFAULT_RESERVE_PCT, consumptionMpg, volumeGal, type FuelInputs } from './fuel'
+import { DEFAULT_RESERVE_PCT, consumptionMpg, rmpCarConflicts, volumeGal, type FuelInputs } from './fuel'
 
 export type Fields = Record<Exclude<keyof FuelInputs, 'jugGal' | 'maxStageMi'>, string> & { jugL: string }
 // Each figure is read as the car sheet gives it: "10.6" or "40 L" for the tank, "9" or "26 L/100km" for consumption; a
@@ -40,32 +40,14 @@ export const toFields = (kv: Record<string, string>, FIELDS: typeof FIELDS_US = 
   return out
 }
 
-/** Figures written twice that disagree ("Tank (gal): 12" and "Tank (L): 60"): each field's keys with their values. */
-export function rmpCarConflicts(kv: Record<string, string>, FIELDS: typeof FIELDS_US = FIELDS_US) {
-  const out: { key: keyof Fields; label: string; lines: string[] }[] = []
-  // Volumes only: a general "MPG:" beside "Stage MPG:" is a deliberate default, not a conflict.
-  for (const f of FIELDS.filter(x => x.key === 'tank' || x.key === 'startGal')) {
-    const seen = [[f.note, ''] as [string, string], ...f.aliases]
-      .filter(([k], i, all) => all.findIndex(([x]) => x.toLowerCase() === k.toLowerCase()) === i)
-      .map(([k, unit]) => {
-        const raw = (kv[k.toLowerCase()] ?? '').trim()
-        const m = /^(\s*\d+(?:\.\d+)?)(\s*(?:[(#].*)?)$/.exec(raw)
-        return { k, raw, n: raw ? f.parse(unit && m ? `${m[1].trim()} ${unit}` : raw) : null }
-      }).filter(x => x.raw && x.n != null)
-    const vals = seen.map(x => x.n as number)
-    if (vals.length > 1 && Math.max(...vals) - Math.min(...vals) > 0.02 * Math.max(...vals)) {
-      out.push({ key: f.key, label: f.label.replace(/\s*\(.*\)$/, ''), lines: seen.map(x => `${x.k}: ${x.raw}`) })
-    }
-  }
-  return out
-}
+export { rmpCarConflicts } from './fuel'
 
 /** The Car note's figures the plan can't read, in plain words: "Tank (gal): 40 qt" (an unknown unit, a decimal comma). */
-export function rmpCarFigureProblems(kv: Record<string, string>, metric: boolean): string[] {
+export function rmpCarFigureProblems(kv: Record<string, string>, metric: boolean, text = ''): string[] {
   const set = metric ? FIELDS_METRIC : FIELDS_US
   const fs = toFields(kv, set)
   // Two lines for one figure that disagree: say so; the plan and the stop callouts wait until one is removed (Panel v1 R2 Astra 5).
-  const twice = rmpCarConflicts(kv, set).map(c => `Car note: ${c.label} is written twice and the figures disagree (${c.lines.join(', ')}). Keep one line.`)
+  const twice = rmpCarConflicts(text, metric).map(c => `Car note: ${c.label} is written twice and the figures disagree (${c.lines.join(', ')}). Keep one line.`)
   return twice.concat(set.filter(f => fs[f.key].trim() !== '' && f.parse(fs[f.key]) == null)
     .map(f => `Car note: ${f.label.replace(/\s*\(.*\)$/, '')} “${fs[f.key]}” isn't a figure the plan can read. Write a number, with gal, L, mpg or L/100km where it isn't the key's unit (${f.hint}).`))
 }

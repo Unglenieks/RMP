@@ -1,3 +1,4 @@
+import { rmpCarConflicts } from './fuelFields'
 import { rmpBookNote } from './crewRoles'
 // RMP print module: the trip re-framed as a Radix movement plan, US Letter,
 // black-and-white safe. Sections follow the Sno*Drift 2026 REV 02-01 plan.
@@ -180,7 +181,8 @@ export default function PrintPlanPage() {
   const fuelNote = rmpBookNote(notes,'fuel')
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')
-  const fuelIn = fuelInputs(kv, metric)
+  const carConflicts = rmpCarConflicts(carNote?.content || '', metric)
+  const fuelIn = { ...fuelInputs(kv, metric), ...(carConflicts.length ? { tank: null } : {}) } // no adds from figures that disagree (R3 Astra 2)
   // The car summary in the plan's units, the other in brackets (Panel FT3 R1, Astra: page 4 led with gallons on a
   // metric plan while the fuel table led with litres).
   const vol = (g: number) => metric ? `${r1(g * L_PER_GAL)} L (${r1(g)} gal)` : `${r1(g)} gal (${r1(g * L_PER_GAL)} L)`
@@ -296,7 +298,7 @@ export default function PrintPlanPage() {
                       <tr><td>Transit miles</td><td>{fuelPlan.transitMiles.toFixed(1)}</td></tr>
                       <tr><td>Total competitive + transit</td><td><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b></td></tr>
                     </tbody></table>
-                    <p className="rmp-sub">The stop-by-stop fuel plan needs {fuelPlan.missing.join(', ')} in the Car note.</p>
+                    <p className="rmp-sub">{carConflicts.length ? carConflicts.map(c => `${c.label} is written twice and the figures disagree (${c.lines.join(', ')}). Keep one line in the Car note; there is no stop-by-stop plan until then.`).join(' ') : `The stop-by-stop fuel plan needs ${fuelPlan.missing.join(', ')} in the Car note.`}</p>
                   </>
                 : <p className="rmp-lede"><b>{dist(fuelPlan.stageMiles + fuelPlan.transitMiles)}</b> ({dist(fuelPlan.stageMiles)} stage, {dist(fuelPlan.transitMiles)} transit) · <b>{vol(fuelPlan.burnGal)}</b> burned · add <b>{vol(fuelPlan.addGal)}</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: the Fuel plan page of this printout.</p>}
             </>
