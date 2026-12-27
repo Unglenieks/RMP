@@ -137,12 +137,12 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
   const start = definitions.find(f => f.key === 'startGal')!.parse(values.startGal)
   const overfilled = tank != null && start != null && start > tank
   function change(updates: Partial<Fields>) {
-    if (active.current || stale || pending) return
+    if (active.current || stale || pending || conflicts.length) return
     setError('')
     setDraft({ source: text, metric, values: { ...values, ...updates } })
   }
   async function save() {
-    if (!draft || active.current || overfilled || invalid.length || stale || pending) return
+    if (!draft || active.current || overfilled || invalid.length || stale || pending || conflicts.length) return
     // Only update changed fields. Preserve unrelated lines, the event number and itinerary totals.
     // A shared MPG alias may feed both fields, so materialize both when changing either.
     const economy = values.stageMpg !== base.stageMpg || values.transitMpg !== base.transitMpg
@@ -161,7 +161,9 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     finally { release?.(); active.current = false; setSaving(false) }
   }
   return <>
-    <fieldset disabled={saving || !!pending || !book.canEdit || !!stale}>
+    {/* While two saved lines disagree, any structured save would quietly keep one of them, even when the chief only changed
+        another field or copied one (R5 Astra 1). The chief chooses in the note's own text instead. */}
+    <fieldset disabled={saving || !!pending || !book.canEdit || !!stale || conflicts.length > 0}>
       {book.canEdit && <CopyFigures key={copyRound} tripId={book.tripId} metric={metric} apply={change} />}
       <div className="cb-fields">{definitions.map(f => <label key={f.key}>{f.note}
         <input aria-invalid={invalid.includes(f)} value={values[f.key]} placeholder={f.hint}
@@ -172,14 +174,14 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
       <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
     {draft && <small role="status">Unsaved changes · Fuel still uses the saved figures.</small>}
     <small>Fuel uses these figures for every stop. A blank start means full.</small>
-    {conflicts.length > 0 && <p role="alert">{conflicts.map(c => `${c.label} is written twice in the Car note and the figures disagree (${c.lines.join(', ')}).`).join(' ')} Fuel has no stop-by-stop plan until one line goes: use Edit original text to remove one.</p>}
+    {conflicts.length > 0 && <p role="alert">{conflicts.map(c => `${c.label} is written twice in the Car note and the figures disagree (${c.lines.join(', ')}).`).join(' ')} Fuel has no stop-by-stop plan until one line goes, and these fields are locked so a save can't pick one for you: use Edit original text to remove the wrong line.</p>}
     {invalid.length > 0 && <p className="cb-warn">Check {invalid.map(f => f.note).join(', ')}. Enter positive figures with matching units. Reserve may be 0–90%.</p>}
     {overfilled && <p className="cb-warn">Start fuel exceeds tank capacity.</p>}
     {stale && <p role="alert">This car changed elsewhere. Save is blocked. Keep a copy of your edits or discard them to reload.</p>}
     {error && <p role="alert">{error}</p>}
     {book.canEdit && <div className="cb-actions">
       <button type="button" disabled={!draft || saving} onClick={() => { setDraft(undefined); setError(''); nextCopyRound(n => n + 1) }}>Discard edits</button>
-      <button type="button" className="cb-primary" disabled={!draft || saving || !!pending || !!stale || overfilled || invalid.length > 0} onClick={save}>{saving ? 'Saving…' : 'Save car'}</button>
+      <button type="button" className="cb-primary" disabled={!draft || saving || !!pending || !!stale || overfilled || invalid.length > 0 || conflicts.length > 0} onClick={save}>{saving ? 'Saving…' : 'Save car'}</button>
     </div>}
   </>
 }
@@ -217,7 +219,18 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
       const top = parseFloat(getComputedStyle(card).top) || 0
       row.style.scrollMarginTop = `${Math.ceil(card.getBoundingClientRect().height + top + 16)}px`
     }
-    row?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    row?.scrollIntoView?.({ block: 'nearest' })
+    // The sticky offset is measured against a different box than the one that scrolls, so a backward pick could still land
+    // under the card (R5 Opus F2, Astra 4). After layout, compare the real rectangles and scroll back by the overlap.
+    if (!row || !card) return
+    let frame = requestAnimationFrame(function clear() {
+      const gap = row.getBoundingClientRect().top - (card.getBoundingClientRect().bottom + 12)
+      if (gap >= 0) return
+      for (let el = row.parentElement; el; el = el.parentElement) {
+        if (el.scrollTop > 0) { el.scrollTop = Math.max(0, el.scrollTop + gap); break }
+      }
+    })
+    return () => cancelAnimationFrame(frame)
   }, [index])
   const { stop, showAdd } = serviceAt(parsed,index)
   const values = keyValues(car)

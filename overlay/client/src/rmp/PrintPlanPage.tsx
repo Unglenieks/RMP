@@ -308,15 +308,17 @@ export default function PrintPlanPage() {
           : carNote
           ? <table className="rmp-table rmp-kv"><tbody>
               {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
+              {/* A conflict makes fuelPlan null, so the paper says so here, beside the figures (R5 Opus F1, Astra 2). */}
+              {carConflicts.map(c => <tr key={'conflict-' + c.key}><td>{c.label}</td><td className="rmp-warn">Conflict: {c.lines.join(' / ')}. Keep one line in the Car note; there is no fuel plan or estimate until then.</td></tr>)}
               {stageMi != null && <tr><td>Stage miles</td><td>{stageMi}</td></tr>}
               {transitMi != null && <tr><td>Transit miles</td><td>{transitMi}</td></tr>}
               {totalMi != null && <tr><td>Total competitive + transit</td><td><b>{totalMi.toFixed(1)} mi</b></td></tr>}
               {!carConflicts.some(c => c.key === 'tank') && (tank != null || kv['tank (gal)'] || kv['tank (l)'] || kv['tank']) && <tr><td>Tank</td><td>{tank != null ? vol(tank) : (kv['tank (gal)'] ?? kv['tank (l)'] ?? kv['tank'])}</td></tr>}
               {(mpg != null || kv['mpg']) && <tr><td>Fuel economy</td><td>{mpg != null ? `${mpg} mpg` : kv['mpg']}</td></tr>}
-              {fuelGal == null && totalMi != null && <tr><td>Estimated fuel</td><td className="rmp-sub">needs this car's MPG (and tank) in the Car note</td></tr>}
-              {fuelGal != null && <tr><td>Estimated fuel</td><td><b>{fuelGal.toFixed(1)} gal</b>{tank ? ` (${(fuelGal / tank).toFixed(1)} tanks)` : ''}</td></tr>}
-              {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)', 'tank (l)'].includes(k) && !carConflicts.some(c => (c.key === 'startGal' && k.startsWith('start fuel')) || (c.key === 'stageMpg' && k.startsWith('stage ')) || (c.key === 'transitMpg' && k.startsWith('transit ')))).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
-              <tr className="no-print"><td>Fuel plan</td><td className="rmp-sub">add a “Fuel” note with the stage and transit schedule for stop-by-stop fuel</td></tr>
+              {!carConflicts.length && fuelGal == null && totalMi != null && <tr><td>Estimated fuel</td><td className="rmp-sub">needs this car's MPG (and tank) in the Car note</td></tr>}
+              {!carConflicts.length && fuelGal != null && <tr><td>Estimated fuel</td><td><b>{fuelGal.toFixed(1)} gal</b>{tank ? ` (${(fuelGal / tank).toFixed(1)} tanks)` : ''}</td></tr>}
+              {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)', 'tank (l)'].includes(k) && !carConflicts.some(c => (c.key === 'startGal' && k.startsWith('start fuel')) || (c.key === 'stageMpg' && k.startsWith('stage ') && k !== 'stage miles') || (c.key === 'transitMpg' && k.startsWith('transit ') && k !== 'transit miles'))).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
+              {!schedule.items.length && <tr className="no-print"><td>Fuel plan</td><td className="rmp-sub">add a “Fuel” note with the stage and transit schedule for stop-by-stop fuel</td></tr>}
             </tbody></table>
           : <p className="rmp-sub">No collab note titled “Car” yet (lines like “Stage miles: 98.4”, “Transit miles: 152”, “MPG: 14”, “Tank (gal): 15”).</p>}
       </section>

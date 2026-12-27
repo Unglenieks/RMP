@@ -72,14 +72,20 @@ export default function RmpNoteFuelPlan({ title, content, notes, noteId, variant
   const fuel = kind === 'fuel' ? String(content ?? '') : String(other?.content ?? '')
   const r = useMemo(() => rmpNoteFuel(car, fuel, kind === 'car' || !!other), [car, fuel, kind, other])
   const used = kind ? rmpBookNote(notes, kind) : undefined
+  // A note being created is judged by the same rule as the book, as the newest note (R5 Astra 3): an exact "Car" over an
+  // older "Car #901" takes over, so say that instead of claiming it will be ignored.
+  const NEW = Number.MAX_SAFE_INTEGER
+  const takesOver = !!kind && noteId == null && !!used && (rmpBookNote([...notes, { id: NEW, title } as NoteLike], kind) as { id?: unknown } | undefined)?.id === NEW
   if (!kind) return null
+  const takeover = takesOver && used ? <p className="rmp-warn" role="status">Once created, the Crew Book uses this note for the {kind === 'car' ? 'car figures' : 'fuel schedule'} instead of “{String(used.title ?? '').trim()}”.</p> : null
   // Another note holds this role (a second "Car", or "Car repairs"): say so instead of claiming the plan uses it (Panel v1 R1 Astra 3).
   // A new note that would lose to an existing one says so while it is written (R4 Astra 5).
-  if (used && (noteId == null ? true : used.id !== noteId)) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
+  if (used && !takesOver && (noteId == null ? true : used.id !== noteId)) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
     <p className="rmp-sub">The Crew Book uses the note “{String(used.title ?? '').trim()}” for the {kind === 'car' ? 'car figures' : 'fuel schedule'}, not this one.</p>
   </section>
   const carProblems = r.problems.filter(p => !p.startsWith('Fuel note line'))
   if (kind === 'car') return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Car figures">
+    {takeover}
     <strong>{other ? 'The Fuel card uses these figures for the full plan.' : 'No Fuel note yet. Add a schedule in Fuel.'}</strong>
     {carProblems.length > 0 && <div data-rmp-fuel-problems className="rmp-notefuel-problems" role="status">{carProblems.map((p,i) => <p className="rmp-warn" key={i}>{p}</p>)}</div>}
     <p className="rmp-sub">{rmpFuelNoteHint(kind, r.metric)}</p>
@@ -87,6 +93,7 @@ export default function RmpNoteFuelPlan({ title, content, notes, noteId, variant
   const small = variant === 'phone'
   return (
     <section data-rmp-note-fuel className={`rmp-notefuel ${small ? 'rmp-notefuel-phone' : ''}`} aria-label="Fuel plan">
+      {takeover}
       <div className="rmp-notefuel-head">Fuel plan <span className="rmp-sub">worked out from the saved car figures and this schedule</span></div>
       {r.problems.length > 0 && (
         <ul data-rmp-fuel-problems className="rmp-notefuel-problems" role="status">
