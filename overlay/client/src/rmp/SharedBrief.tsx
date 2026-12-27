@@ -37,8 +37,10 @@ export function rmpPhoneParts(role: string, detail: string): { text: string; tel
   for (const m of detail.matchAll(pattern)) {
     const i = m.index ?? 0
     if (i > at) out.push({ text: detail.slice(at, i) })
-    out.push({ text: m[0], tel: m[0].replace(/[^\d+]/g, '') })
-    at = i + m[0].length
+    // An extension after the number ("ext 4", "x 4") dials after a pause: tel:+19065550199,4 (R4 Opus F6).
+    const ext = /^\s*(?:ext\.?|extension|x)\s*(\d{1,6})\b/i.exec(detail.slice(i + m[0].length))
+    out.push({ text: m[0] + (ext ? ext[0] : ''), tel: m[0].replace(/[^\d+]/g, '') + (ext ? ',' + ext[1] : '') })
+    at = i + m[0].length + (ext ? ext[0].length : 0)
   }
   if (at < detail.length) out.push({ text: detail.slice(at) })
   return out

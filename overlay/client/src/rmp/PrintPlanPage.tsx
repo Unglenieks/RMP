@@ -182,7 +182,7 @@ export default function PrintPlanPage() {
   const schedule = parseFuelSchedule(fuelNote?.content || '')
   const metric = rmpPlanMetric(carNote?.content || '', fuelNote?.content || '')
   const carConflicts = rmpCarConflicts(carNote?.content || '', metric)
-  const fuelIn = { ...fuelInputs(kv, metric), ...(carConflicts.length ? { tank: null } : {}) } // no adds from figures that disagree (R3 Astra 2)
+  const fuelIn = fuelInputs(kv, metric)
   // The car summary in the plan's units, the other in brackets (Panel FT3 R1, Astra: page 4 led with gallons on a
   // metric plan while the fuel table led with litres).
   const vol = (g: number) => metric ? `${r1(g * L_PER_GAL)} L (${r1(g)} gal)` : `${r1(g)} gal (${r1(g * L_PER_GAL)} L)`
@@ -202,13 +202,15 @@ export default function PrintPlanPage() {
     try { const km = rmpTrackKm(JSON.parse(p.route_geometry)); return `Stage line attached · ${len(km)}${it != null ? ` · itinerary ${len(it * KM_PER_MI)}` : ''}` } catch { return 'Stage line attached' }
   }
   const cons = (mpg: number) => mpg > 0 ? (metric ? `${r1(235.215 / mpg)} L/100 km (${r1(mpg)} mpg)` : `${r1(mpg)} mpg (${r1(235.215 / mpg)} L/100 km)`) : '—'
-  const fuelPlan = schedule.items.length ? planFuel(schedule, fuelIn) : null
+  // No stop-by-stop plan from figures that disagree: the Car section says which, beside the figures (R3/R4 Astra 2-3).
+  const fuelPlan = schedule.items.length && !carConflicts.length ? planFuel(schedule, fuelIn) : null
   // What the paper must say about the fuel plan: disagreeing totals, and Fuel-note lines it had to leave out.
   const fuelNotes = fuelPlan ? [
     ...crossCheck(kv, fuelPlan),
     ...(schedule.skipped.length ? [`Fuel plan incomplete: ${schedule.skipped.length} Fuel note line(s) not understood and left out (${schedule.skipped.map(x => `line ${x.line}`).join(', ')})`] : []),
   ] : []
-  const stageMi = num(kv['stage miles']), transitMi = num(kv['transit miles']), mpg = num(kv['mpg']), tank = num(kv['tank (gal)'] ?? kv['tank'])
+  // The tank in the plan's units, read as the Car fields read it ("Tank (gal): 54 L" is 54 L, R4 Astra 2).
+  const stageMi = num(kv['stage miles']), transitMi = num(kv['transit miles']), mpg = num(kv['mpg']), tank = carConflicts.some(c => c.key === 'tank') ? null : fuelIn.tank
   const totalMi = stageMi != null || transitMi != null ? (stageMi || 0) + (transitMi || 0) : null
   const fuelGal = totalMi != null && mpg ? totalMi / mpg : null
   const myId = me?.id
@@ -284,6 +286,7 @@ export default function PrintPlanPage() {
           ? <>
               <table className="rmp-table rmp-kv"><tbody>
                 {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
+              {carConflicts.map(c => <tr key={c.key}><td>{c.label}</td><td className="rmp-warn">Conflict: {c.lines.join(' / ')}. Keep one line in the Car note; there is no stop-by-stop fuel plan until then.</td></tr>)}
                 <tr><td>Tank</td><td>{fuelIn.tank != null ? vol(fuelIn.tank) : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
                 <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
                 <tr><td>{metric ? 'Stage consumption' : 'Stage MPG'}</td><td>{fuelIn.stageMpg != null ? cons(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
@@ -308,11 +311,11 @@ export default function PrintPlanPage() {
               {stageMi != null && <tr><td>Stage miles</td><td>{stageMi}</td></tr>}
               {transitMi != null && <tr><td>Transit miles</td><td>{transitMi}</td></tr>}
               {totalMi != null && <tr><td>Total competitive + transit</td><td><b>{totalMi.toFixed(1)} mi</b></td></tr>}
-              {(tank != null || kv['tank (gal)'] || kv['tank']) && <tr><td>Tank</td><td>{tank != null ? `${tank} gal` : (kv['tank (gal)'] ?? kv['tank'])}</td></tr>}
+              {!carConflicts.some(c => c.key === 'tank') && (tank != null || kv['tank (gal)'] || kv['tank (l)'] || kv['tank']) && <tr><td>Tank</td><td>{tank != null ? vol(tank) : (kv['tank (gal)'] ?? kv['tank (l)'] ?? kv['tank'])}</td></tr>}
               {(mpg != null || kv['mpg']) && <tr><td>Fuel economy</td><td>{mpg != null ? `${mpg} mpg` : kv['mpg']}</td></tr>}
               {fuelGal == null && totalMi != null && <tr><td>Estimated fuel</td><td className="rmp-sub">needs this car's MPG (and tank) in the Car note</td></tr>}
               {fuelGal != null && <tr><td>Estimated fuel</td><td><b>{fuelGal.toFixed(1)} gal</b>{tank ? ` (${(fuelGal / tank).toFixed(1)} tanks)` : ''}</td></tr>}
-              {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)'].includes(k)).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
+              {Object.entries(kv).filter(([k]) => !['car', 'stage miles', 'transit miles', 'mpg', 'tank', 'tank (gal)', 'tank (l)'].includes(k) && !carConflicts.some(c => (c.key === 'startGal' && k.startsWith('start fuel')) || (c.key === 'stageMpg' && k.startsWith('stage ')) || (c.key === 'transitMpg' && k.startsWith('transit ')))).map(([k, v]) => <tr key={k}><td>{k[0].toUpperCase() + k.slice(1)}</td><td>{v}</td></tr>)}
               <tr className="no-print"><td>Fuel plan</td><td className="rmp-sub">add a “Fuel” note with the stage and transit schedule for stop-by-stop fuel</td></tr>
             </tbody></table>
           : <p className="rmp-sub">No collab note titled “Car” yet (lines like “Stage miles: 98.4”, “Transit miles: 152”, “MPG: 14”, “Tank (gal): 15”).</p>}

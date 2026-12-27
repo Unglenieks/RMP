@@ -1,0 +1,14 @@
+diff --git a/client/src/pages/sharedTrip/SharedChrome.tsx b/client/src/pages/sharedTrip/SharedChrome.tsx
+index 8af45a1..df569e0 100644
+--- a/client/src/pages/sharedTrip/SharedChrome.tsx
++++ b/client/src/pages/sharedTrip/SharedChrome.tsx
+@@ -118,7 +118,8 @@ export function SharedTabBar({ tabs, active, onChange }: { tabs: SharedTab[]; ac
+       style={{ background: 'color-mix(in srgb, var(--bg-secondary) 86%, transparent)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)' }}
+     >
+       <div className="flex justify-center">
+-        <div className="max-w-full overflow-x-auto rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm [scrollbar-width:none]">
++        {/* RMP: on a phone the tabs drop their icons so all of them, Crew brief included, fit without scrolling (R4 Opus F4). */}
++        <div className="max-w-full overflow-x-auto rounded-full border border-edge-faint bg-surface-card p-1 shadow-sm [scrollbar-width:none] max-sm:[&_svg]:hidden">
+           <SlidingTabs
+             tabs={tabs.map(tab => ({ id: tab.id, label: <span className="whitespace-nowrap text-[10.5px] tracking-tight sm:text-[length:inherit] sm:tracking-normal">{tab.label}</span> /* RMP: named on phones too (crew brief) */, ariaLabel: tab.label, icon: tab.icon }))}
+             activeTab={active}

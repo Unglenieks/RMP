@@ -50,6 +50,6 @@
    leaves room under the floating notes pill and back button (Opus F6). */
 @media (max-width:480px){
   .cb-service {position:sticky;top:64px;z-index:2;box-shadow:0 6px 14px -10px rgba(0,0,0,.45);background:color-mix(in srgb,var(--aqua) 7%,Canvas)}
-  .cb-plan {scroll-margin-top:72px}
+  .cb-plan {scroll-margin-top:72px;padding-top:44px} /* clear of the floating notes pill and back button (R4 Opus F3) */
   .cb .cb-plan [aria-current=true] {scroll-margin:300px 0 96px}
 }

@@ -22,6 +22,8 @@ export interface RmpNoteFuel {
   jugGal: number | null
   /** Everything the crew should fix or know, each in plain words. */
   problems: string[]
+  /** Car figures written twice that disagree: no plan is worked out until one line goes. */
+  conflicts: string[]
 }
 
 /** The plan from a Car note's and a Fuel note's text, with its problems; what the notes show under their text. */
@@ -29,9 +31,10 @@ export function rmpNoteFuel(carText: string, fuelText: string, hasCar = true): R
   const kv = keyValues(carText)
   const schedule = parseFuelSchedule(fuelText)
   const metric = rmpPlanMetric(carText, fuelText)
-  // A tank or start fuel written twice with different figures gives no plan anywhere until one line goes (R3 Astra 2).
-  const inputs = { ...fuelInputs(kv, metric), ...(rmpCarConflicts(carText, metric).length ? { tank: null } : {}) }
-  const plan = schedule.items.length ? planFuel(schedule, inputs) : null
+  // A figure written twice that disagrees gives no plan anywhere until one line goes (R3 Astra 2, R4 Astra 1/3).
+  const conflicts = rmpCarConflicts(carText, metric).map(c => c.label)
+  const inputs = fuelInputs(kv, metric)
+  const plan = schedule.items.length && !conflicts.length ? planFuel(schedule, inputs) : null
   const problems: string[] = []
   if (!hasCar) problems.push('No Car note yet: add a note titled “Car” with the tank, reserve and consumption figures.')
   problems.push(...rmpCarFigureProblems(kv, metric, carText))
@@ -50,7 +53,7 @@ export function rmpNoteFuel(carText: string, fuelText: string, hasCar = true): R
     }
     problems.push(...crossCheck(kv, plan).map(s => `${s}: one of them is wrong.`))
   }
-  return { schedule, plan, metric, jugGal: inputs.jugGal ?? null, problems }
+  return { schedule, plan, metric, jugGal: inputs.jugGal ?? null, problems, conflicts }
 }
 
 /** The one-line format hint shown in the Fuel and Car notes (it replaced the retired Fuel page's help). */
@@ -71,7 +74,8 @@ export default function RmpNoteFuelPlan({ title, content, notes, noteId, variant
   const used = kind ? rmpBookNote(notes, kind) : undefined
   if (!kind) return null
   // Another note holds this role (a second "Car", or "Car repairs"): say so instead of claiming the plan uses it (Panel v1 R1 Astra 3).
-  if (noteId != null && used && used.id !== noteId) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
+  // A new note that would lose to an existing one says so while it is written (R4 Astra 5).
+  if (used && (noteId == null ? true : used.id !== noteId)) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
     <p className="rmp-sub">The Crew Book uses the note “{String(used.title ?? '').trim()}” for the {kind === 'car' ? 'car figures' : 'fuel schedule'}, not this one.</p>
   </section>
   const carProblems = r.problems.filter(p => !p.startsWith('Fuel note line'))
@@ -90,7 +94,7 @@ export default function RmpNoteFuelPlan({ title, content, notes, noteId, variant
         </ul>
       )}
       {!r.plan
-        ? <p className="rmp-sub">No schedule lines yet.</p>
+        ? <p className="rmp-sub">{r.conflicts.length ? `No stop-by-stop plan until the Car note's ${r.conflicts.join(' and ').toLowerCase()} figures agree.` : 'No schedule lines yet.'}</p>
         : r.plan.missing.length ? null
           : <div className="rmp-print rmp-notefuel-plan">
               <FuelSummary plan={r.plan} jugGal={r.jugGal} sources={r.schedule.sources} metric={r.metric} />

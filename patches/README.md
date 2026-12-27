@@ -50,6 +50,8 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | 0042-guarded-note-save | A note PUT with `X-RMP-If-Content-SHA256` is refused with 409 when the note changed since (Crew Book Car saves). | collab controller, service |
 | 0043-leg-note-wraps-and-note-errors | The desktop leg pill wraps its note; the phone notes board passes the save error on. | DayPlanSidebarRouteConnector, MCollabNotes |
 | 0044-phone-stay-checkout-date | A phone lodging card with no linked end day shows its checkout date. | transportsModel |
+| 0045-share-no-rates-without-budget | A share link that doesn't share its budget asks no exchange-rate service. | useExchangeRates, useSharedTrip |
+| 0046-share-tabs-fit-phone | The share page's tabs drop their icons on a phone so every tab fits. | SharedChrome |
 
 ## Editing a patch
 

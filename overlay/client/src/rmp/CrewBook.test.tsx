@@ -189,7 +189,24 @@ it('withholds the plan when one figure is written on two identical lines that di
   const { rmpNoteFuel } = await import('./NoteFuelPlan')
   const p = rmpNoteFuel('Units: metric\nTank (L): 45\nTank (L): 60\nStage L/100km: 40\nTransit L/100km: 15', 'Transit: Start → A, 10 km\nFuel: A\nStage: SS1, 20 km\nFuel: B')
   assert.ok(p.problems.some(x => /Tank is written twice/.test(x)), p.problems.join(' | '))
-  assert.ok(p.plan && p.plan.missing.length > 0, 'no stop-by-stop adds')
+  assert.equal(p.plan, null, 'no stop-by-stop adds')
   const same = rmpNoteFuel('Tank (L): 60\nTank (L): 60\nStage L/100km: 40\nTransit L/100km: 15', 'Fuel: A')
   assert.ok(!same.problems.some(x => /written twice/.test(x)))
+})
+
+it('treats explicit stage economy in both units that disagree as a conflict and works out no plan (R4 Astra 1, 3)', async () => {
+  const { rmpNoteFuel } = await import('./NoteFuelPlan')
+  const { rmpCarConflicts } = await import('./fuel')
+  const car = 'Units: metric\nTank (L): 60\nStage MPG: 9\nStage L/100km: 45\nTransit L/100km: 15'
+  assert.deepEqual(rmpCarConflicts(car, true).map(c => c.key), ['stageMpg'])
+  const p = rmpNoteFuel(car, 'Transit: Start → A, 10 km\nFuel: A\nStage: SS1, 20 km\nFuel: B')
+  assert.equal(p.plan, null)
+  assert.deepEqual(p.conflicts, ['Stage consumption'])
+  assert.ok(!p.problems.some(x => /needs/.test(x)), 'no misleading missing-figure line')
+  assert.deepEqual(rmpCarConflicts('Stage MPG: 9\nStage L/100km: 26.1\nMPG: 12', false), [], '9 mpg is 26.1 L/100km')
+})
+
+it('keeps a phone extension in the call link (R4 Opus F6)', async () => {
+  const { rmpPhoneParts } = await import('./SharedBrief')
+  assert.deepEqual(rmpPhoneParts('Hotel desk', '+1 906 555 0199 ext 4').filter(p => p.tel).map(p => p.tel), ['+19065550199,4'])
 })

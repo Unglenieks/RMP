@@ -16,7 +16,13 @@ for (const line of (carNote?.content || '').split('\n')) {
 const sched = parseFuelSchedule(fuelNote?.content || '')
 const carText = carNote?.content || '', fuelText = fuelNote?.content || ''
 const metric = rmpPlanMetric(carText, fuelText)
-const p = planFuel(sched, { ...fuelInputs(kv, metric), ...(rmpCarConflicts(carText, metric).length ? { tank: null } : {}) })
+const conflicts = rmpCarConflicts(carText, metric)
+if (conflicts.length) {
+  // Figures written twice that disagree: no plan, and say which (R4 Astra 3).
+  console.log(JSON.stringify({ items: sched.items.length, skipped: sched.skipped.length, conflict: conflicts.map(c => c.label), missing: [], stops: 0 }))
+  process.exit(0)
+}
+const p = planFuel(sched, fuelInputs(kv, metric))
 const r1 = (n: number) => Math.round(n * 10) / 10
 console.log(JSON.stringify({ items: sched.items.length, skipped: sched.skipped.length, missing: p.missing, stage: r1(p.stageMiles), transit: r1(p.transitMiles),
   burn: r1(p.burnGal), add: r1(p.addGal), stops: p.stops, warnings: p.warnings, finish: r1(p.finishGal) }))

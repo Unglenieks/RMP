@@ -122,6 +122,7 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
   const active = useRef(false)
   const pending = usePendingNote(car || null)
   const stale = draft && (draft.source !== text || draft.metric !== metric)
+  const conflicts = rmpCarConflicts(text, metric) // shown in setup too, not only under Fuel (R4 Opus F2)
   // The Car note's other lines (tyres, VIN, plate…) stay in the note; show them read-only here (Panel v1 R2 Opus F5).
   const known = new Set(definitions.flatMap(f => [f.note, ...f.aliases.map(a => a[0])]).map(k => k.toLowerCase()).concat(['car', 'units', 'unit']))
   const extra = text.split('\n').map(l => /^\s*[-*]?\s*([^:#\n]{1,40}):\s*(.+?)\s*$/.exec(l)).filter((m): m is RegExpExecArray => !!m && !known.has(m[1].trim().toLowerCase())).map(m => [m[1].trim(), m[2]] as [string, string])
@@ -171,6 +172,7 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
       <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
     {draft && <small role="status">Unsaved changes · Fuel still uses the saved figures.</small>}
     <small>Fuel uses these figures for every stop. A blank start means full.</small>
+    {conflicts.length > 0 && <p role="alert">{conflicts.map(c => `${c.label} is written twice in the Car note and the figures disagree (${c.lines.join(', ')}).`).join(' ')} Fuel has no stop-by-stop plan until one line goes: use Edit original text to remove one.</p>}
     {invalid.length > 0 && <p className="cb-warn">Check {invalid.map(f => f.note).join(', ')}. Enter positive figures with matching units. Reserve may be 0–90%.</p>}
     {overfilled && <p className="cb-warn">Start fuel exceeds tank capacity.</p>}
     {stale && <p role="alert">This car changed elsewhere. Save is blocked. Keep a copy of your edits or discard them to reload.</p>}
@@ -209,6 +211,12 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
   useEffect(() => {
     if (!picked.current) return
     const row = root.current?.querySelector<HTMLElement>('.cb-plan [aria-current=true]')
+    // Keep the row clear of the pinned stop card above it, forward or backward (R4 Astra 4): its measured height plus its offset.
+    const card = root.current?.querySelector<HTMLElement>('.cb-service')
+    if (row && card) {
+      const top = parseFloat(getComputedStyle(card).top) || 0
+      row.style.scrollMarginTop = `${Math.ceil(card.getBoundingClientRect().height + top + 16)}px`
+    }
     row?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }, [index])
   const { stop, showAdd } = serviceAt(parsed,index)
@@ -253,7 +261,7 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
           {note && <div className="cb-actions">
             <button type="button" onClick={() => book.view(note)}>Original note</button>
             {canEdit && <button type="button" aria-label={'Delete ' + name + ' note'} onClick={() => book.remove(note.id)}>Delete</button>}
-            {canEdit && successor[name] && <small className="cb-successor">If you delete this one, the Crew Book uses “{successor[name]!.title}” (note #{successor[name]!.id}) for {name}.</small>}
+            {canEdit && successor[name] && <small className="cb-successor">If you delete this one, the Crew Book uses “{successor[name]!.title}” (note #{successor[name]!.id}{name === 'Car' && keyValues(successor[name]!.content ?? '').car ? `, car #${keyValues(successor[name]!.content ?? '').car}` : ''}) for {name}.</small>}
             {canEdit && name !== 'Fuel' && <button type="button" onClick={() => book.edit(note)}>Edit {name === 'Car' ? 'original text' : 'contacts'}</button>}
           </div>}
         </div>
