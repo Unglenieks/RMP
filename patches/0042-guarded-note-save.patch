@@ -18,7 +18,7 @@ index c496f09..14fec35 100644
 +    @Headers('x-rmp-if-content-sha256') rmpIfContentSha?: string, // RMP: a Crew Book save made from older content is refused
    ) {
      const note = await this.collab.updateNote(tripId, id, {
-+      rmpIfContentSha: /^[0-9a-f]{64}$/.test(rmpIfContentSha ?? '') ? rmpIfContentSha : undefined,
++      rmpIfContentSha: rmpIfContentSha === undefined ? undefined : /^[0-9a-f]{64}$/.test(rmpIfContentSha) ? rmpIfContentSha : 'malformed', // a bad guard fails closed (409), never unguarded
        title: body.title,
        content: body.content,
        category: body.category,

@@ -230,3 +230,46 @@ describe('RMP guarded note save', () => {
     expect((await findRow(orm, CollabNotes, { id: note.id }))?.content).toBe('c')
   })
 })
+
+import { HttpException } from '@nestjs/common'
+import { collabNoteUpdateRequestSchema } from '@trek/shared'
+import { CollabController } from '../../../src/nest/collab/collab.controller'
+import { RuntimeEnvService } from '../../../src/nest/app-config/runtime-env.service'
+import type { AddonsService } from '../../../src/nest/addons/addons.service'
+import type { StorageService } from '../../../src/nest/storage/storage.service'
+
+describe('RMP guarded note save, concurrent and through the handler', () => {
+  const C0 = 'Tank (L): 60\nStage MPG: 9\nStage L/100km: 28'
+  it('two concurrent guarded saves from the same base: exactly one lands, the other is refused', async () => {
+    const { user1, trip } = setup()
+    for (let round = 0; round < 10; round++) {
+      const note = await svc.createNote(trip.id, user1.id, { title: 'Car', content: C0 })
+      const base = sha(C0)
+      const results = await Promise.allSettled([
+        svc.updateNote(trip.id, note.id, { content: 'A ' + round, rmpIfContentSha: base }),
+        svc.updateNote(trip.id, note.id, { content: 'B ' + round, rmpIfContentSha: base }),
+      ])
+      const won = results.filter(r => r.status === 'fulfilled')
+      const lost = results.filter(r => r.status === 'rejected') as PromiseRejectedResult[]
+      expect(won.length).toBe(1); expect(lost.length).toBe(1)
+      expect(lost[0].reason).toBeInstanceOf(RmpNoteConflict)
+      const winner = results[0].status === 'fulfilled' ? 'A ' + round : 'B ' + round
+      expect((await findRow(orm, CollabNotes, { id: note.id }))?.content).toBe(winner)
+    }
+  })
+  it('the handler answers a stale save with 409 and keeps the winner; a malformed guard is refused, not unguarded', async () => {
+    const { user1, trip } = setup()
+    const note = await svc.createNote(trip.id, user1.id, { title: 'Car', content: C0 })
+    const ctl = new CollabController(svc, {} as StorageService, new RuntimeEnvService(), { isEnabledForTrip: async () => true } as unknown as AddonsService)
+    const body = (o: object) => collabNoteUpdateRequestSchema.parse(o) as never
+    await ctl.updateNote(user1 as never, String(trip.id), String(note.id), body({ content: 'winner' }), undefined, sha(C0))
+    const stale = await ctl.updateNote(user1 as never, String(trip.id), String(note.id), body({ content: 'stale' }), undefined, sha(C0)).catch(e => e)
+    expect(stale).toBeInstanceOf(HttpException); expect((stale as HttpException).getStatus()).toBe(409)
+    const bad = await ctl.updateNote(user1 as never, String(trip.id), String(note.id), body({ content: 'bad' }), undefined, 'not-a-hash').catch(e => e)
+    expect((bad as HttpException).getStatus?.()).toBe(409)
+    expect((await findRow(orm, CollabNotes, { id: note.id }))?.content).toBe('winner')
+    // Unguarded (no header) keeps upstream behaviour.
+    await ctl.updateNote(user1 as never, String(trip.id), String(note.id), body({ content: 'plain' }), undefined, undefined)
+    expect((await findRow(orm, CollabNotes, { id: note.id }))?.content).toBe('plain')
+  })
+})
