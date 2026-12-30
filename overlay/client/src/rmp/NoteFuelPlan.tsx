@@ -72,16 +72,33 @@ export default function RmpNoteFuelPlan({ title, content, notes, noteId, variant
   const fuel = kind === 'fuel' ? String(content ?? '') : String(other?.content ?? '')
   const r = useMemo(() => rmpNoteFuel(car, fuel, kind === 'car' || !!other), [car, fuel, kind, other])
   const used = kind ? rmpBookNote(notes, kind) : undefined
-  // A note being created is judged by the same rule as the book, as the newest note (R5 Astra 3): an exact "Car" over an
-  // older "Car #901" takes over, so say that instead of claiming it will be ignored.
+  // Judge the note as it will be saved, by the book's own rule (R5 Astra 3, R6 Astra 1): a new note as the newest id, an
+  // existing one at its real id under the title being typed. Renaming an older "Car #985" to "Car" makes it the oldest
+  // exact "Car", so it takes over; renaming the book's Car away hands the role to the next note.
   const NEW = Number.MAX_SAFE_INTEGER
-  const takesOver = !!kind && noteId == null && !!used && (rmpBookNote([...notes, { id: NEW, title } as NoteLike], kind) as { id?: unknown } | undefined)?.id === NEW
+  const me = noteId ?? NEW
+  const self = notes.find(n => n.id === noteId)
+  const after = (k: 'car' | 'fuel') => rmpBookNote(noteId == null ? [...notes, { id: NEW, title } as NoteLike] : notes.map(n => n.id === noteId ? { ...n, title } : n), k) as NoteLike | undefined
+  const winner = kind ? after(kind) : undefined
+  const label = (k: 'car' | 'fuel') => k === 'car' ? 'car figures' : 'fuel schedule'
+  const name = (n?: NoteLike) => `“${String(n?.title ?? '').trim()}”`
+  // The note held a role and the new title gives it up: say who takes over.
+  const oldKind = self ? rmpFuelNoteKind(self.title) : null
+  if (self && oldKind && oldKind !== kind && rmpBookNote(notes, oldKind)?.id === noteId) {
+    const next = after(oldKind)
+    return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Crew Book note changes">
+      <p className="rmp-warn" role="status">Once saved, {next ? <>the Crew Book uses {name(next)} for the {label(oldKind)} instead of this note.</> : <>the Crew Book has no {oldKind === 'car' ? 'Car' : 'Fuel'} note.</>}</p>
+    </section>
+  }
   if (!kind) return null
-  const takeover = takesOver && used ? <p className="rmp-warn" role="status">Once created, the Crew Book uses this note for the {kind === 'car' ? 'car figures' : 'fuel schedule'} instead of “{String(used.title ?? '').trim()}”.</p> : null
-  // Another note holds this role (a second "Car", or "Car repairs"): say so instead of claiming the plan uses it (Panel v1 R1 Astra 3).
-  // A new note that would lose to an existing one says so while it is written (R4 Astra 5).
-  if (used && !takesOver && (noteId == null ? true : used.id !== noteId)) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
-    <p className="rmp-sub">The Crew Book uses the note “{String(used.title ?? '').trim()}” for the {kind === 'car' ? 'car figures' : 'fuel schedule'}, not this one.</p>
+  const takeover = winner?.id === me && used && used.id !== me ? <p className="rmp-warn" role="status">Once {noteId == null ? 'created' : 'saved'}, the Crew Book uses this note for the {label(kind)} instead of {name(used)}.</p> : null
+  // This note is the book's now, and the new title hands the role to another note.
+  if (noteId != null && used?.id === noteId && winner && winner.id !== me) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Crew Book note changes">
+    <p className="rmp-warn" role="status">Once saved, the Crew Book uses {name(winner)} for the {label(kind)} instead of this note.</p>
+  </section>
+  // Another note holds (or will hold) this role: say so instead of claiming the plan uses this one (Panel v1 R1 Astra 3, R4 Astra 5).
+  if (winner && winner.id !== me) return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Not the Crew Book note">
+    <p className="rmp-sub">The Crew Book uses the note {name(winner)} for the {label(kind)}, not this one.</p>
   </section>
   const carProblems = r.problems.filter(p => !p.startsWith('Fuel note line'))
   if (kind === 'car') return <section data-rmp-note-fuel className="rmp-notefuel" aria-label="Car figures">

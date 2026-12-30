@@ -1,0 +1,118 @@
+diff --git a/client/src/components/Collab/CollabNotes.tsx b/client/src/components/Collab/CollabNotes.tsx
+--- a/client/src/components/Collab/CollabNotes.tsx
++++ b/client/src/components/Collab/CollabNotes.tsx
+@@ -30,6 +30,7 @@
+ import { offlineOr } from '../../utils/needsConnection'
+ import { noteReceipt, useInheritedWrites } from '../../rmp/phoneNoteWrites'
+ import CrewBook, { ordinaryNotes } from '../../rmp/CrewBook'
++import { RMP_NOTE_CONFLICT, rmpIsConflict, rmpUpdateNote, rmpWithBase } from '../../rmp/noteGuard' // RMP: guarded Crew Book note saves
+ import RmpNoteFuelPlan from '../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
+ 
+@@ -121,10 +122,10 @@
+     const publish = noteReceipt(Number(tripId), noteId)
+     let result
+     try {
+-      result = await collabApi.updateNote(tripId, noteId, data)
++      result = await rmpUpdateNote(tripId, noteId, data) // RMP: guarded when the edit carries its base
+     } catch (err) {
+       // A batch of writes reports once for the whole run instead of once per note.
+-      if (!opts.silent) toast.error(offlineOr(t, t('common.error')))
++      if (!opts.silent) toast.error(rmpIsConflict(err) ? RMP_NOTE_CONFLICT : offlineOr(t, t('common.error')))
+       throw err
+     }
+     const updated = result?.note || result
+@@ -178,7 +179,7 @@
+     if (!editingNote) return
+     const pendingFiles = data._pendingFiles || []
+     delete data._pendingFiles
+-    await handleUpdateNote(editingNote.id, data)
++    await handleUpdateNote(editingNote.id, rmpWithBase(editingNote, data)) // RMP: base = the note as the editor opened it
+     if (pendingFiles.length > 0) {
+       await uploadNoteFiles(editingNote.id, pendingFiles)
+       const fresh = await collabApi.getNotes(tripId)
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -25,6 +25,7 @@
+ } from '../../../../components/Collab/collabModel'
+ import { offlineOr } from '../../../../utils/needsConnection'
+ import CrewBook, { ordinaryNotes } from '../../../../rmp/CrewBook'
++import { RMP_NOTE_CONFLICT, rmpIsConflict, rmpUpdateNote, rmpWithBase } from '../../../../rmp/noteGuard' // RMP: guarded Crew Book note saves
+ import RmpNoteFuelPlan from '../../../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
+ import { useAuthStore } from '../../../../store/authStore'
+@@ -112,11 +113,11 @@
+     const publish = noteReceipt(tripId, noteId)
+     let updated: CollabNoteData | undefined
+     try {
+-      const res = (await collabApi.updateNote(tripId, noteId, data)) as NoteResponse
++      const res = (await rmpUpdateNote(tripId, noteId, data)) as NoteResponse // RMP: guarded when the edit carries its base
+       updated = res.note
+       if (updated) publish(updated)
+     } catch (err) {
+-      toast.error(offlineOr(t, t('common.error')))
++      toast.error(rmpIsConflict(err) ? RMP_NOTE_CONFLICT : offlineOr(t, t('common.error')))
+       throw err // RMP: the caller can tell a refused (409) Crew Book save from a failed one (Panel v1 R3 Astra 6)
+     }
+     if (pendingFiles.length > 0) {
+@@ -249,10 +250,10 @@
+         onClose={() => setFormTarget(null)}
+         onSubmit={async data => {
+           if (formTarget && formTarget !== 'new') {
+-            await handleUpdate(formTarget.id, {
++            await handleUpdate(formTarget.id, rmpWithBase(formTarget, { // RMP: base = the note as the sheet opened it
+               title: data.title, content: data.content, category: data.category, color: data.color,
+               website: data.website,
+-            }, data.pendingFiles)
++            }), data.pendingFiles)
+           } else {
+             await handleCreate(data)
+           }
+diff --git a/server/src/db/repositories/CollabNotes.repository.ts b/server/src/db/repositories/CollabNotes.repository.ts
+--- a/server/src/db/repositories/CollabNotes.repository.ts
++++ b/server/src/db/repositories/CollabNotes.repository.ts
+@@ -194,6 +194,16 @@
+     );
+   }
+ 
++  /** RMP: `update`, but only while the row still holds `expected` (exact text, or NULL). Returns rows written: 0 means
++   *  another save got there first (patch 0047, Panel v1 R6 Astra 2). */
++  async rmpUpdateIfContent(id: number, expected: string | null, write: Parameters<CollabNotesRepository['update']>[1]): Promise<number> {
++    const platform = this.getEntityManager().getPlatform();
++    return this.nativeUpdate(
++      { id, content: expected },
++      { ...write, updated_at: currentTimestamp(platform) },
++    );
++  }
++
+   /** CB16 (`deleteNote`, inside its transaction, after CB15's attachment sweep) — `DELETE FROM collab_notes WHERE id = ?`. */
+   async delete(id: number): Promise<void> {
+     await this.nativeDelete({ id });
+diff --git a/server/src/nest/collab/collab.service.ts b/server/src/nest/collab/collab.service.ts
+--- a/server/src/nest/collab/collab.service.ts
++++ b/server/src/nest/collab/collab.service.ts
+@@ -368,14 +368,21 @@
+       throw new RmpNoteConflict();
+     }
+ 
+-    await this.notesRepo.update(existing.id, {
++    const write = {
+       title: data.title || existing.title,
+       content: data.content !== undefined ? data.content : existing.content,
+       category: data.category || existing.category,
+       color: data.color || existing.color,
+       pinned: data.pinned !== undefined ? (data.pinned ? 1 : 0) : existing.pinned,
+       website: data.website !== undefined ? data.website : existing.website,
+-    });
++    };
++    // RMP: a guarded save writes only if the row still holds the content it checked, so two saves from the same base
++    // cannot both land (patch 0047, Panel v1 R6 Astra 2). Unguarded saves are unchanged.
++    if (data.rmpIfContentSha) {
++      if ((await this.notesRepo.rmpUpdateIfContent(existing.id, existing.content ?? null, write)) !== 1) throw new RmpNoteConflict();
++    } else {
++      await this.notesRepo.update(existing.id, write);
++    }
+ 
+     const note = (await this.notesRepo.findWithUser(existing.id))!;
+     return this.formatNote(note);

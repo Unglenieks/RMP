@@ -11,7 +11,7 @@ import ServiceStop, { serviceAt, useServiceIndex } from './ServiceStop'
 import { fuelInputs, rmpPlanMetric, setNoteValues } from './fuel'
 import NoteFuelPlan, { rmpNoteFuel } from './NoteFuelPlan'
 import { beginNoteWrite, usePendingNote } from './phoneNoteWrites'
-import { rmpGuardNextSave, rmpIsConflict } from './noteGuard'
+import { rmpIsConflict } from './noteGuard'
 import './crewBook.css'
 
 type Section = 'Car' | 'Fuel' | 'Contacts'
@@ -24,7 +24,7 @@ type Props<N extends Note = Note> = {
   edit: (note: N) => void
   view: (note: N) => void
   remove: (id: number) => void
-  update: (id: number, data: { content: string }) => Promise<void>
+  update: (id: number, data: { content: string, rmpBase?: string }) => Promise<void>
   create: (data: { title: string, content: string }) => Promise<void>
 }
 
@@ -152,7 +152,7 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     if (car && !release) return
     active.current = true; setSaving(true)
     try {
-      if (car) { await rmpGuardNextSave(car.id, text); await book.update(car.id, { content }) }
+      if (car) await book.update(car.id, { content, rmpBase: text }) // guarded from the saved text this edit began with
       else await book.create({ title: 'Car', content })
       setDraft(undefined); nextCopyRound(n => n + 1)
     } catch (e) {
