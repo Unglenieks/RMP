@@ -286,7 +286,6 @@ export default function PrintPlanPage() {
           ? <>
               <table className="rmp-table rmp-kv"><tbody>
                 {kv['car'] && <tr><td>Car</td><td>{kv['car']}</td></tr>}
-              {carConflicts.map(c => <tr key={c.key}><td>{c.label}</td><td className="rmp-warn">Conflict: {c.lines.join(' / ')}. Keep one line in the Car note; there is no stop-by-stop fuel plan until then.</td></tr>)}
                 <tr><td>Tank</td><td>{fuelIn.tank != null ? vol(fuelIn.tank) : confirm(kv['tank (gal)'] ?? kv['tank'])}</td></tr>
                 <tr><td>Reserve</td><td>{fuelIn.reservePct ?? 15} %{fuelIn.reservePct == null ? ' (default)' : ''}</td></tr>
                 <tr><td>{metric ? 'Stage consumption' : 'Stage MPG'}</td><td>{fuelIn.stageMpg != null ? cons(fuelIn.stageMpg) : confirm(kv['stage mpg'] ?? kv['mpg'])}</td></tr>
@@ -301,7 +300,7 @@ export default function PrintPlanPage() {
                       <tr><td>Transit miles</td><td>{fuelPlan.transitMiles.toFixed(1)}</td></tr>
                       <tr><td>Total competitive + transit</td><td><b>{(fuelPlan.stageMiles + fuelPlan.transitMiles).toFixed(1)} mi</b></td></tr>
                     </tbody></table>
-                    <p className="rmp-sub">{carConflicts.length ? carConflicts.map(c => `${c.label} is written twice and the figures disagree (${c.lines.join(', ')}). Keep one line in the Car note; there is no stop-by-stop plan until then.`).join(' ') : `The stop-by-stop fuel plan needs ${fuelPlan.missing.join(', ')} in the Car note.`}</p>
+                    <p className="rmp-sub">{`The stop-by-stop fuel plan needs ${fuelPlan.missing.join(', ')} in the Car note.`}</p>
                   </>
                 : <p className="rmp-lede"><b>{dist(fuelPlan.stageMiles + fuelPlan.transitMiles)}</b> ({dist(fuelPlan.stageMiles)} stage, {dist(fuelPlan.transitMiles)} transit) · <b>{vol(fuelPlan.burnGal)}</b> burned · add <b>{vol(fuelPlan.addGal)}</b> at {fuelPlan.adding} stop{fuelPlan.adding === 1 ? '' : 's'}{fuelPlan.warnings + fuelNotes.length ? <span className="rmp-warn"> · {fuelPlan.warnings + fuelNotes.length} warning{fuelPlan.warnings + fuelNotes.length === 1 ? '' : 's'}</span> : null}. Stop by stop: the Fuel plan page of this printout.</p>}
             </>

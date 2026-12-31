@@ -107,12 +107,13 @@ diff --git a/client/src/components/Map/TripRouteOverview.tsx b/client/src/compon
 diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/components/Map/tripRouteGeometry.ts
 --- a/client/src/components/Map/tripRouteGeometry.ts
 +++ b/client/src/components/Map/tripRouteGeometry.ts
-@@ -1,3 +1,4 @@
-+import { openTripRoads, tripDriving, classifyDrive, routeRun } from '../../rmp/tripRoads'
+@@ -1,3 +1,5 @@
++import { tripDriving, routeRun } from '../../rmp/tripRoads'
++import { rmpChunkStatus, rmpLegTally, rmpRouteTripLegs, type RmpDriveStatus } from '../../rmp/planRoads' // RMP: saved trip roads (0035)
  import type { RouteProfileKey } from './RouteCalculator'
  import { calculateRouteWithRetries, sleepUnlessAborted as sleep } from './routeRetry'
  import { buildDayRouteRuns, type DayRouteInputs, type DayRoutePoint } from './dayRoutePlan'
-@@ -18,7 +19,7 @@
+@@ -18,7 +20,7 @@
    /** The core and casing this day is drawn in — the road trip's palette, so a day is
     *  the same colour whichever way the trip is being read. */
    color: { line: string; casing: string }
@@ -121,7 +122,7 @@ diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/compone
    lines: [number, number][][]
    /** RMP: for each entry of `lines`, whether it is a straight estimate (no road from the router yet, or refused). */
    rmpEstimated?: boolean[]
-@@ -36,6 +37,10 @@
+@@ -36,6 +38,10 @@
     * Those legs add nothing to `distance`, so a day with any of them reads too short.
     */
    unroutedLegs?: number
@@ -130,28 +131,28 @@ diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/compone
 +  /** Per driving request, including those that contributed no geometry. */
 +  legStatus?: DriveStatus[]
  }
-
+ 
  export interface TripRouteSummary {
-@@ -53,6 +58,8 @@
+@@ -53,6 +59,8 @@
    totalDuration: number
    /** `unroutedLegs` over every day: above zero, `totalDistance` is a partial sum. */
    unroutedLegs?: number
 +  ambiguousLegs?: number
 +  coincidentLegs?: number
  }
-
+ 
  /** Neighbouring legs of one run that resolve to the same mode travel as one request,
-@@ -70,7 +77,8 @@
+@@ -70,7 +78,8 @@
  /** A day reduced to the routing requests it needs, in the order they draw. */
  export interface TripRoutePlanDay { day: Day; runs: Chunk[][]; tourLines?: [number, number][][]; rmpStageM?: number /* RMP: stage lines driven */ }
-
+ 
 -type Answer = { coordinates: [number, number][]; legs: RouteSegment[] } | null
-+type DriveStatus = ReturnType<typeof classifyDrive> | 'pending'
++type DriveStatus = RmpDriveStatus
 +type Answer = { coordinates: [number, number][]; legs: RouteSegment[]; status?: DriveStatus } | null
  /** Every leg's answer so far, indexed like the plan: day, run, chunk. */
  export type TripRouteAnswers = Answer[][][]
-
-@@ -84,7 +92,7 @@
+ 
+@@ -84,7 +93,7 @@
    while (i < run.length - 1) {
      const mode = resolveLegMode(run[i], run[i + 1], dayDefaultMode)
      let end = i + 1
@@ -160,7 +161,7 @@ diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/compone
      const points = run.slice(i, end + 1)
      const { waypoints, stopAt } = threadVias(points, (from, to) => viasOnDayLeg(viaLookup, dayId, mode, from, to))
      chunks.push({ points, mode, waypoints, stopAt })
-@@ -135,29 +143,19 @@
+@@ -135,29 +144,18 @@
      const lines: [number, number][][] = []
      const rmpEstimated: boolean[] = [] // RMP: a straight stretch is an estimate, drawn dashed like the day's own (P6 R1, Sol 3)
      const segments: RouteSegment[] = []
@@ -175,8 +176,7 @@ diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/compone
 -        const answer = routed[d]?.[r]?.[c]
 -        if (!answer) unroutedLegs++
 +        const raw = routed[d]?.[r]?.[c]
-+        const status = !raw ? 'unrouted' : raw.status ??
-+          (chunk.mode === 'driving' ? classifyDrive(chunk.waypoints, raw) : 'routed')
++        const status = rmpChunkStatus(chunk, raw)
 +        legStatus.push(status)
 +        const answer = status === 'routed' ? raw : null
          const isEstimate = !answer || answer.coordinates.length < 2
@@ -198,19 +198,16 @@ diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/compone
      })
      const modes: string[] = []
      for (const chunk of runs.flat()) if (!modes.includes(chunk.mode)) modes.push(chunk.mode)
-@@ -174,7 +172,10 @@
+@@ -174,7 +172,7 @@
        distance: segments.reduce((sum, s) => sum + s.distance, 0) + (rmpStageM ?? 0),
        duration: segments.reduce((sum, s) => sum + s.duration, 0),
        modes,
 -      unroutedLegs,
-+      legStatus,
-+      ambiguousLegs: legStatus.filter(s => s === 'ambiguous').length,
-+      coincidentLegs: legStatus.filter(s => s === 'coincident').length,
-+      unroutedLegs: legStatus.filter(s => s === 'ambiguous' || s === 'unrouted' || s === 'pending').length,
++      ...rmpLegTally(legStatus),
      }
    })
  }
-@@ -190,6 +191,8 @@
+@@ -190,6 +188,8 @@
      focusPoints: [...lines.flat(), ...days.flatMap(day => (day.tourLines ?? []).flat())],
      totalDistance: days.reduce((sum, d) => sum + d.distance, 0),
      totalDuration: days.reduce((sum, d) => sum + d.duration, 0),
@@ -219,63 +216,19 @@ diff --git a/client/src/components/Map/tripRouteGeometry.ts b/client/src/compone
      unroutedLegs: days.reduce((sum, d) => sum + (d.unroutedLegs ?? 0), 0),
    }
  }
-@@ -243,10 +246,28 @@
+@@ -242,6 +242,12 @@
+     onProgress?: TripRouteProgress
    },
  ): Promise<Answer[][][]> {
++  // RMP: a trip with saved roads answers its saved drives at once and saves new ones (overlay rmp/planRoads.ts, 0035).
++  const rmp = await rmpRouteTripLegs(plan, { tripId, signal, onAnswer, onProgress }, {
++    route: calculateRouteWithRetries, sleep, fold: (legs, stopAt) => foldViaLegs(legs, stopAt, unit), empty: () => emptyAnswers(plan),
++    timeoutMs: LEG_TIMEOUT_MS, cacheHitMs: CACHE_HIT_MS, spacingMs: REQUEST_SPACING_MS,
++  })
++  if (rmp) return rmp
    const routed = emptyAnswers(plan)
-+  const book = tripId && plan.some(p => p.runs.some(run => run.some(c => c.mode === 'driving'))) ? openTripRoads(tripId) : undefined
-+  if (book) {
-+    await book.ready
-+    if (!signal?.aborted) await Promise.all(plan.flatMap(p => p.runs.flat().map(c => book.hydrate(c.waypoints,c.mode))))
-+  }
-+  if (signal?.aborted) return routed
    const tasks: (() => Promise<void>)[] = []
    plan.forEach(({ day, runs }, d) => {
-     runs.forEach((chunks, r) => {
-       chunks.forEach((chunk, c) => {
-+        // Classify before folding via legs. Keep direction attached to this answer only.
-+        const record = (answer: import('../../types').RouteWithLegs): Answer => {
-+          const status = chunk.mode === 'driving' ? classifyDrive(chunk.waypoints, answer) : 'routed'
-+          return { status, coordinates: answer.coordinates,
-+            legs: status === 'routed' ? foldViaLegs(answer.legs, chunk.stopAt, unit) : [] }
-+        }
-+        const hit = book?.find(chunk.waypoints, chunk.mode)
-+        if (hit) {
-+          routed[d][r][c] = record(hit)
-+          return
-+        }
-+        routed[d][r][c] = { status: 'pending', coordinates: [], legs: [] }
-         tasks.push(async () => {
-           if (signal?.aborted) return
-           const leg = new AbortController()
-@@ -258,11 +279,17 @@
-               chunk.waypoints,
-               { signal: leg.signal, profile: chunk.mode, tripId, dayId: day.id },
-             )
--            routed[d][r][c] = { coordinates: answer.coordinates, legs: foldViaLegs(answer.legs, chunk.stopAt, unit) }
-+            if (leg.signal.aborted || signal?.aborted) return
-+            book?.keep(chunk.waypoints, chunk.mode, answer)
-+            routed[d][r][c] = record(answer)
-             onAnswer?.(routed)
-           } catch {
-             // Refused for good, timed out or aborted: the leg keeps its straight line.
-           } finally {
-+            if (routed[d][r][c]?.status === 'pending') {
-+              routed[d][r][c] = null
-+              if (!signal?.aborted) onAnswer?.(routed)
-+            }
-             clearTimeout(timer)
-             signal?.removeEventListener('abort', abortLeg)
-           }
-@@ -271,6 +298,8 @@
-     })
-   })
-
-+  // Paint every saved leg before waiting for a missing road.
-+  if (tasks.length && book) onAnswer?.(routed)
-   onProgress?.(0, tasks.length)
-   for (let i = 0; i < tasks.length; i++) {
-     if (signal?.aborted) break
 diff --git a/client/src/components/Map/useTripRouteOverview.ts b/client/src/components/Map/useTripRouteOverview.ts
 --- a/client/src/components/Map/useTripRouteOverview.ts
 +++ b/client/src/components/Map/useTripRouteOverview.ts
@@ -312,7 +265,7 @@ diff --git a/client/src/hooks/useRouteCalculation.ts b/client/src/hooks/useRoute
 --- a/client/src/hooks/useRouteCalculation.ts
 +++ b/client/src/hooks/useRouteCalculation.ts
 @@ -1,3 +1,4 @@
-+import { openTripRoads, tripDriving, classifyDrive, routeRun } from '../rmp/tripRoads'
++import { rmpDayRoads, rmpDrawDayRoute } from '../rmp/dayRoute' // RMP: saved trip roads (0035)
  import { useRoadtripSettings } from './useRoadtripSettings'
  import { isServiceStopType } from '../components/Roadtrip/roadtripModel'
  import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
@@ -320,145 +273,59 @@ diff --git a/client/src/hooks/useRouteCalculation.ts b/client/src/hooks/useRoute
    const activeTripId = useTripStore(s => s.trip?.id)
    const toursEnabled = useTripAddonEnabled(activeTripId, 'tours')
    const places = useTripStore(s => s.places)
-+  const shownDay = useRef<string | null>(null)
++  const shownDay = useRef<string | null>(null) // RMP: the day the map shows (0035)
    const routeAbortRef = useRef<AbortController | null>(null)
    const reservationsForSignature = useTripStore((s) => s.reservations)
    // Recompute when the selected day's whole-day default mode changes (#1281) —
-@@ -78,19 +80,7 @@
-     // Anchors count the stored list, the hidden lodging and service rows included.
-     const viaLookup = dayViaLookup(state.assignments || {}, viasByDay)
-
--    const straightLines = (): [number, number][][] =>
--      runsWithHotel.map(r => r.map(p => [p.lat, p.lng] as [number, number]))
--
+@@ -82,6 +84,43 @@
+       runsWithHotel.map(r => r.map(p => [p.lat, p.lng] as [number, number]))
+ 
      if (runsWithHotel.length === 0) { setRoute(null); setRouteWalking([]); setRouteSegments([]); setRouteVias([]); return }
--
--    // Draw straight lines immediately for snappiness, then upgrade to the real
--    // OSRM (or plugin-provided) road geometry.
--    // RMP: a straight line is an estimate, not a road: while the router works, and for a leg it refused, the stretch is
--    // drawn dashed (the walked style), so the map tells a routed road from a pending or unavailable one (P5 R5, Sol 3).
--    setRoute(straightLines())
--    setRouteWalking(straightLines().map(() => true))
--    // RMP: the chips say the drive times are being worked out, instead of showing nothing (P6 R1, Sol 6).
--    setRouteSegments(runsWithHotel.flatMap(run => rmpPlaceholderLegs(run, 'pending', day?.default_transport_mode || profile, hotelBookendOf) as unknown as RouteSegment[]))
-
-     const tripId = useTripStore.getState().trip?.id ?? null
-     const controller = new AbortController()
-@@ -100,51 +90,62 @@
-     // one polyline per run, and each segment is tagged with the mode it drew in so
-     // the connector shows the matching icon and duration.
-     const dayDefaultMode = day?.default_transport_mode || profile
--    try {
-+    const identity = tripId + '/' + dayId
-+    if (identity !== shownDay.current) {
-+      shownDay.current = identity
-+      setRoute(null); setRouteWalking([]); setRouteSegments([]); setRouteVias([])
++
++    // RMP: a trip with saved roads draws them at once and asks the router only for what's missing (overlay
++    // rmp/dayRoute.ts, patch 0035). Without them, TREK's own drawing below runs unchanged.
++    if (rmpDayRoads(useTripStore.getState().trip?.id)) {
++      const tripId = useTripStore.getState().trip?.id ?? null
++      const controller = new AbortController()
++      routeAbortRef.current = controller
++      const dayDefaultMode = day?.default_transport_mode || profile
++      // A new day starts from an empty map, not the previous day's lines.
++      const identity = tripId + '/' + dayId
++      if (identity !== shownDay.current) {
++        shownDay.current = identity
++        setRoute(null); setRouteWalking([]); setRouteSegments([]); setRouteVias([])
++      }
++      try {
++        await rmpDrawDayRoute({
++          runs: runsWithHotel, tripId, signal: controller.signal,
++          legMode: (from, to) => resolveLegMode(from, to, dayDefaultMode),
++          vias: (chunk, mode) => threadVias(chunk, (from, to) => viasOnDayLeg(viaLookup, dayId, mode, from, to)),
++          route: (waypoints, mode) => calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId }),
++          // Leg k runs from chunk[k] to chunk[k + 1]; a hotel bookend says so on the
++          // segment, which is how the phone timeline finds it (#2501).
++          legs: (r, chunk, stopAt, mode) => foldViaLegs(r.legs, stopAt, distanceUnit).map((leg, k) => {
++            const hotelBookend = chunk[k + 1] ? hotelBookendOf(chunk[k], chunk[k + 1]) : undefined
++            const pinned = rmpPinLeg(leg, chunk[k], chunk[k + 1]) // RMP: a stage's leg keeps its venue pin as from/to
++            return hotelBookend ? { ...pinned, mode, hotelBookend } : { ...pinned, mode }
++          }),
++          placeholders: (chunk, status, mode) => rmpPlaceholderLegs(chunk, status, mode, hotelBookendOf) as unknown as RouteSegment[],
++          unreachable: err => err instanceof RoutingRefusedError || err instanceof TypeError,
++          show: (polylines, walking, allLegs, allVias) => { setRoute(polylines); setRouteWalking(walking); setRouteSegments(allLegs); setRouteVias(allVias) },
++        })
++      } catch (err: unknown) {
++        // Aborted (day changed) — newer call owns the state. Anything else: keep straight lines.
++        if (!(err instanceof Error) || err.name !== 'AbortError') { setRouteSegments([]); setRouteVias([]) }
++      }
++      return
 +    }
-+    const book = openTripRoads(tripId)
-+    if (book) {
-+      await book.ready
-+      if (controller.signal.aborted) return
-+      await Promise.all(runsWithHotel.flatMap(run => run.slice(1).map((to,i) => {
-+        const from = run[i]
-+        const mode = resolveLegMode(from,to,dayDefaultMode)
-+        const {waypoints} = threadVias([from,to], (a,b) => viasOnDayLeg(viaLookup,dayId,mode,a,b))
-+        return book.hydrate(waypoints,mode)
-+      })))
-+    }
-+    if (controller.signal.aborted) return
-+    let missing = false
-+    const draw = async (cachedOnly: boolean) => {
-       const polylines: [number, number][][] = []
-       const walking: boolean[] = []
-       const allLegs: RouteSegment[] = []
-       const allVias: RouteVia[] = []
-       for (const run of runsWithHotel) {
--        let polyline: [number, number][] = []
--        let polylineWalks = false
--        const finishPolyline = () => {
--          if (polyline.length >= 2) { polylines.push(polyline); walking.push(polylineWalks) }
--        }
--        // Append a leg's coordinates, dropping the point shared with the previous
--        // leg so concatenated legs don't leave a duplicate at each junction. A switch
--        // between walking and riding starts a new polyline at the shared point, so the
--        // walked part can be drawn in its own style without a gap (#2532).
--        // RMP: a stretch the router gave no road for (`estimated`) is drawn dashed too.
--        const pushCoords = (coords: [number, number][], walksOrEstimated: boolean) => {
--          const walks = walksOrEstimated
--          if (polyline.length > 0 && walks !== polylineWalks) {
--            const joint = polyline[polyline.length - 1]
--            finishPolyline()
--            polyline = [joint]
--          }
--          polylineWalks = walks
--          for (const c of coords) {
--            const last = polyline[polyline.length - 1]
--            if (last && last[0] === c[0] && last[1] === c[1]) continue
--            polyline.push(c)
--          }
--        }
--        // Neighbouring legs that resolve to the SAME mode travel as one
--        // multi-waypoint request — the router answers with one leg per pair, so
--        // the per-connector segments stay exactly as they were, and a day without
--        // per-leg overrides is back to a single call per run.
-+        const pushCoords = routeRun(polylines, walking)
-+        // Saved drives own a single ordered pair, including its vias.
-+        // Other providers retain the original multi-stop request.
-         let i = 0
-         while (i < run.length - 1) {
-           const mode = resolveLegMode(run[i], run[i + 1], dayDefaultMode)
-           let end = i + 1
--          while (end < run.length - 1 && resolveLegMode(run[end], run[end + 1], dayDefaultMode) === mode) end++
-+          while ((!book || !tripDriving(mode)) && end < run.length - 1 && resolveLegMode(run[end], run[end + 1], dayDefaultMode) === mode) end++
-           const chunk = run.slice(i, end + 1)
-           const straight = (): [number, number][] => chunk.map(p => [p.lat, p.lng] as [number, number])
-           const { waypoints, stopAt } = threadVias(chunk, (from, to) => viasOnDayLeg(viaLookup, dayId, mode, from, to))
-+          const hit = book?.find(waypoints, mode)
-+          if (!hit && cachedOnly) {
-+            missing = true
-+            pushCoords(straight(), true)
-+            allLegs.push(...rmpPlaceholderLegs(chunk, 'pending', mode, hotelBookendOf) as unknown as RouteSegment[])
-+            i = end
-+            continue
-+          }
-           try {
-             // A busy router is waited out rather than left as straight lines until the next edit.
--            const r = await calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId })
-+            const r = hit ?? await calculateRouteWithRetries(waypoints, { signal: controller.signal, profile: mode, tripId, dayId })
-+            if (controller.signal.aborted) return
-+            const status = mode === 'driving' ? classifyDrive(waypoints, r) : 'routed'
-+            if (status !== 'routed') {
-+              if (status === 'coincident' && !hit) book?.keep(waypoints, mode, r)
-+              pushCoords(straight(), true)
-+              allLegs.push(...rmpPlaceholderLegs(chunk, status, mode, hotelBookendOf) as unknown as RouteSegment[])
-+              i = end
-+              continue
-+            }
-+            if (!hit) book?.keep(waypoints, mode, r)
-             pushCoords(r.coordinates.length >= 2 ? r.coordinates : straight(), mode === 'walking' || r.coordinates.length < 2) // RMP: no road: dashed
-             // Leg k runs from chunk[k] to chunk[k + 1]; a hotel bookend says so on the
-             // segment, which is how the phone timeline finds it (#2501).
-@@ -164,9 +165,14 @@
-           }
-           i = end
-         }
--        finishPolyline()
-       }
-       if (!controller.signal.aborted) { setRoute(polylines); setRouteWalking(walking); setRouteSegments(allLegs); setRouteVias(allVias) }
-+    }
-+    try {
-+      // The cache-only pass has no awaits. Start missing legs in this same turn.
-+      const first = draw(true)
-+      if (missing && !controller.signal.aborted) await Promise.all([first, draw(false)])
-+      else await first
-     } catch (err: unknown) {
-       // Aborted (day changed) — newer call owns the state. Anything else: keep straight lines.
-       if (!(err instanceof Error) || err.name !== 'AbortError') { setRouteSegments([]); setRouteVias([]) }
-@@ -197,5 +203,6 @@
+ 
+     // Draw straight lines immediately for snappiness, then upgrade to the real
+     // OSRM (or plugin-provided) road geometry.
+@@ -197,5 +236,6 @@
    // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [selectedDayId, selectedDayAssignments, transportSignature, enabled, profile, accommodations, optimizeFromAccommodation, distanceUnit, selectedDayDefaultMode, mirrorServiceStops, toursEnabled, places, viaKey, tourStageStops])
-
-+  useEffect(() => () => routeAbortRef.current?.abort(), [])
+ 
++  useEffect(() => () => routeAbortRef.current?.abort(), []) // RMP: no route request outlives the map (0035)
    return { route, routeWalking, routeSegments, routeVias, routeInfo, setRoute, setRouteInfo, updateRouteForDay }
  }
 diff --git a/client/src/pages/SharedTripPage.tsx b/client/src/pages/SharedTripPage.tsx

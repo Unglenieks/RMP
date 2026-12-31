@@ -614,20 +614,22 @@ diff --git a/client/src/mobile/screens/trip/useTripTabSwitch.ts b/client/src/mob
 index b21338f..3214226 100644
 --- a/client/src/mobile/screens/trip/useTripTabSwitch.ts
 +++ b/client/src/mobile/screens/trip/useTripTabSwitch.ts
-@@ -1,5 +1,6 @@
+@@ -1,5 +1,7 @@
  import { useEffect } from 'react';
  import type { MTripCollabTab, MTripMode } from './MTripShell';
 +import { rmpNoteLink } from '../../../rmp/FuelPlanPage'; // RMP
++import { rmpHidden } from '../../../rmp/hidden'; // RMP
  
  interface TabSwitchPlanner {
    handleTabChange: (tabId: string) => void;
-@@ -22,7 +23,8 @@ export function useTripTabSwitch(
+@@ -22,7 +24,9 @@
    useEffect(() => {
      if (!tabLink) return;
      setMode((m) => (m === 'browse' ? 'go' : m));
 -    if (tabLink.tab === 'collab') setCollabTab('chat');
 +    // RMP: the old Fuel page's link (?tab=collab&rmpNote=fuel) lands on the notes, where the Fuel note opens (P9).
-+    if (tabLink.tab === 'collab') setCollabTab(rmpNoteLink() ? 'notes' : 'chat');
++    // A plain ?tab=collab link lands on the notes too while chat is hidden (Panel 2 R1 Neon 1).
++    if (tabLink.tab === 'collab') setCollabTab(rmpNoteLink() || rmpHidden('collab:chat') ? 'notes' : 'chat');
    }, [tabLink, setMode, setCollabTab]);
  
    return (tabId: string) => {
