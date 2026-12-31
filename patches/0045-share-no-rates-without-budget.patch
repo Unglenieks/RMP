@@ -1,0 +1,35 @@
+diff --git a/client/src/hooks/useExchangeRates.ts b/client/src/hooks/useExchangeRates.ts
+index 0063dc4..22704b9 100644
+--- a/client/src/hooks/useExchangeRates.ts
++++ b/client/src/hooks/useExchangeRates.ts
+@@ -281,11 +281,13 @@ export function crossRate(rates: Record<string, number> | null | undefined, to:
+  * euro trip read as $12,346.05. Both quotes are cached like any other, so the anchor works
+  * offline too; the display quote only stands in while the trip's is missing.
+  */
+-export function useExchangeRates(base: string, tripCurrency?: string | null) {
++export function useExchangeRates(base: string | null, tripCurrency?: string | null) {
++  // RMP: null asks for no rates at all (a share link without its budget makes no third-party request, R4 Opus F5).
++  const off = base === null
+   const upper = (base || 'EUR').toUpperCase()
+   const anchor = (tripCurrency || upper).toUpperCase()
+-  const rates = useRatesFor(upper)
+-  const anchorRates = useRatesFor(anchor === upper ? null : anchor)
++  const rates = useRatesFor(off ? null : upper)
++  const anchorRates = useRatesFor(off || anchor === upper ? null : anchor)
+ 
+   const convert = useCallback(
+     (amount: number, from: string | null | undefined): number => {
+diff --git a/client/src/pages/sharedTrip/useSharedTrip.ts b/client/src/pages/sharedTrip/useSharedTrip.ts
+index 03f86bf..633687a 100644
+--- a/client/src/pages/sharedTrip/useSharedTrip.ts
++++ b/client/src/pages/sharedTrip/useSharedTrip.ts
+@@ -80,7 +80,8 @@ export function useSharedTrip() {
+   // viewer has no settings store, so the base comes from the payload (#1361).
+   const base = String(data?.baseCurrency || data?.trip?.currency || 'EUR').toUpperCase()
+   // Anchored on the trip currency's quote, as the Costs tab converts (#2525).
+-  const { convert } = useExchangeRates(base, data?.trip?.currency)
++  // RMP: rates only when the link shares the budget; otherwise no request to the exchange-rate service (R4 Opus F5).
++  const { convert } = useExchangeRates(data?.permissions?.share_budget ? base : null, data?.trip?.currency)
+ 
+   const toggleDay = (id: number) => {
+     setCollapsedDays(prev => {

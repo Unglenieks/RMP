@@ -1,0 +1,35 @@
+diff --git a/client/src/components/Planner/DayPlanSidebarRouteConnector.tsx b/client/src/components/Planner/DayPlanSidebarRouteConnector.tsx
+index 898fefb..e0ef192 100644
+--- a/client/src/components/Planner/DayPlanSidebarRouteConnector.tsx
++++ b/client/src/components/Planner/DayPlanSidebarRouteConnector.tsx
+@@ -10,11 +10,12 @@ function LegPill({ seg, profile }: { seg: RouteSegment; profile: string }) {
+   const driving = effProfile !== 'walking'
+   const Icon = routeModeIcon(effProfile)
+   return (
+-    <span className="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-secondary px-2 py-[2px] font-geist font-semibold tabular-nums text-content-muted" style={fs(10)}>
++    // RMP: a long router note (a drive's shortfall) wraps inside the pill instead of being cut off (Panel v1 R3 Astra 8).
++    <span className="inline-flex min-w-0 max-w-[85%] flex-wrap items-center gap-x-1.5 whitespace-nowrap rounded-[10px] bg-surface-secondary px-2 py-[2px] font-geist font-semibold tabular-nums text-content-muted" style={fs(10)}>
+       <Icon size={11} strokeWidth={2} className="flex-none" />
+       <span>{seg.durationText ?? (driving ? seg.drivingText : seg.walkingText)}</span>
+       <span className="text-content-faint">{seg.distanceText}</span>
+-      {seg.noteText && <span className="text-content-secondary">{seg.noteText}</span>}
++      {seg.noteText && <span className="min-w-0 whitespace-normal text-content-secondary">{seg.noteText}</span>}
+     </span>
+   )
+ }
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+index 255f4d6..deffdd1 100644
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -115,9 +115,9 @@ function NoteBoard({ planner }: MCollabNotesProps) {
+       const res = (await collabApi.updateNote(tripId, noteId, data)) as NoteResponse
+       updated = res.note
+       if (updated) publish(updated)
+-    } catch {
++    } catch (err) {
+       toast.error(offlineOr(t, t('common.error')))
+-      throw new Error('update failed')
++      throw err // RMP: the caller can tell a refused (409) Crew Book save from a failed one (Panel v1 R3 Astra 6)
+     }
+     if (pendingFiles.length > 0) {
+       await uploadNoteFiles(noteId, pendingFiles)

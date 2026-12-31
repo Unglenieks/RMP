@@ -174,3 +174,33 @@ describe('a connection after the last plan day can be updated (P8 R2, Sol 1)', (
     })
   }
 })
+
+// ---- P9 (Sol 1): the metadata-only connection (airports and legs in metadata, no airport rows) on the last rally night,
+// one layover clock edited (01:45 → 01:50) on either shell: Tuesday stays Tuesday on the booking, both legs and the feed.
+const metaLastNight = () => buildReservation({ id: 32, type: 'flight', title: 'Red-eye home MD-only (last night)', day_id: MON, end_day_id: MON, reservation_time: '2026-11-09T19:30', reservation_end_time: '2026-11-10T03:15', confirmation_number: 'REDEYE1',
+  metadata: { airline: 'Delta', flight_number: 'DL 1700', departure_airport: 'PDX', arrival_airport: 'MQT', departure_timezone: 'America/Los_Angeles', arrival_timezone: 'America/Detroit', legs: [
+    { from: 'PDX', to: 'MSP', airline: 'Delta', flight_number: 'DL 1700', dep_day_id: MON, dep_time: '19:30', arr_day_id: MON, arr_time: '01:05', dep_date: '2026-11-09', arr_date: '2026-11-10' },
+    { from: 'MSP', to: 'MQT', airline: 'Delta', flight_number: 'DL 3900', dep_day_id: MON, dep_time: '01:45', arr_day_id: MON, arr_time: '03:15', dep_date: '2026-11-10', arr_date: '2026-11-10' }] } as never, endpoints: [] as never })
+/** Instant of "YYYY-MM-DD HH:MM" in a zone (for chronology checks). */
+const instant = (when: string, zone: string) => { const [d, t] = when.split(' '); const ms = Date.parse(`${d}T${t}:00Z`); const p = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date(ms)).find(x => x.type === 'timeZoneName')!.value; const m = /GMT([+-])(\d{2}):(\d{2})/.exec(p)!; return ms - (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60000 }
+
+describe('a metadata-only connection after the last plan day keeps Tuesday through a clock edit (P9, Sol 1)', () => {
+  for (const shell of ['desktop', 'phone'] as const) {
+    it(`${shell}: 01:45 → 01:50 saves Tuesday on the booking and both legs; the feed reads each leg in time order`, () => {
+      const r = metaLastNight()
+      const d = opened(r, shell)
+      const rows = d.waypoints.map((w, i) => (i === 1 ? { ...w, depTime: '01:50' } : w))
+      expect(rmpTransportFormMissing(d.form, rows, {}, {}, r, days)).toBeNull()
+      const p = buildTransportPayload({ ...d, waypoints: rows }, days, saveOpts(r, shell))
+      expect([p.reservation_time, p.reservation_end_time, p.day_id, p.end_day_id]).toEqual(['2026-11-09T19:30', '2026-11-10T03:15', MON, MON])
+      const legs = (p.metadata as { legs: Record<string, unknown>[] }).legs
+      expect(legs.map(l => [l.dep_date, l.dep_time, l.arr_date, l.arr_time, l.dep_day_id, l.arr_day_id])).toEqual([['2026-11-09', '19:30', '2026-11-10', '01:05', MON, MON], ['2026-11-10', '01:50', '2026-11-10', '03:15', MON, MON]])
+      const feed = feedLegs(p as never)!
+      expect(feed).toEqual([['2026-11-09 19:30', '2026-11-10 01:05'], ['2026-11-10 01:50', '2026-11-10 03:15']])
+      // Each event's arrival after its departure, and the connection after the first landing (the feed's instants).
+      expect(instant(feed[0][1]!, 'America/Chicago')).toBeGreaterThan(instant(feed[0][0], 'America/Los_Angeles'))
+      expect(instant(feed[1][0], 'America/Chicago')).toBeGreaterThan(instant(feed[0][1]!, 'America/Chicago'))
+      expect(instant(feed[1][1]!, 'America/Detroit')).toBeGreaterThan(instant(feed[1][0], 'America/Chicago'))
+    })
+  }
+})

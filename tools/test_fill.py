@@ -40,6 +40,11 @@ class Fake:
                 next(n for n in notes if n['id'] == nid).update(body)
             return {}
         if method == 'GET':
+            if path.endswith('/share-link'):
+                # As the server answers a trip without a share link (rmp.py asks with ok404): nothing.
+                return self.b.get('_share_link')
+            if path.startswith('/shared/'):
+                return self.b.get('_shared')
             if path.endswith('/export.ics'):
                 return self.b.get('_ics', '')
             return self.b if path.endswith('/bundle') else [{'id': 1, 'title': 'Test'}]
@@ -553,6 +558,41 @@ bad = {r['id']: r for r in rmp.misfiled_bookings(_b)}
 _b2 = {'days': [{'id': 1, 'date': '2026-11-03'}], 'reservations': [{'id': 12, 'type': 'other', 'reservation_time': '2026-11-04T01:30', 'day_id': None}]}
 check('in-trip booking on no day is filed', [r['_rally_day'] for r in rmp.misfiled_bookings(_b2)] == [1], rmp.misfiled_bookings(_b2))
 check('off-trip booking with stale start and end links is repaired', 5 in bad and 6 in bad and bad[6]['_clear_end'], sorted(bad))
+# P9 R1 (Sol 3, Neon 2): a connection's legs follow the server's 04:00 filing: Tue 03:15 on Monday's night, Tue 09:00 on no day.
+_lfids = {'2026-11-08': 8, '2026-11-09': 9}
+_lf = lambda arr_day, arr_time: {'type': 'flight', 'metadata': {'legs': [
+    {'from': 'MQT', 'to': 'MSP', 'dep_date': '2026-11-09', 'dep_time': '22:00', 'dep_day_id': 9, 'arr_date': '2026-11-09', 'arr_time': '23:10', 'arr_day_id': 9},
+    {'from': 'MSP', 'to': 'PDX', 'dep_date': '2026-11-10', 'dep_time': '00:50', 'dep_day_id': 9, 'arr_date': '2026-11-10', 'arr_time': arr_time, 'arr_day_id': arr_day}]}}
+check('leg filing: Tue 03:15 on Monday, Tue 09:00 on no day', rmp.leg_filing_problems(_lf(9, '03:15'), _lfids) == [] and rmp.leg_filing_problems(_lf(None, '09:00'), _lfids) == [],
+      (rmp.leg_filing_problems(_lf(9, '03:15'), _lfids), rmp.leg_filing_problems(_lf(None, '09:00'), _lfids)))
+check('leg filing: Tue 09:00 left on Monday is flagged', len(rmp.leg_filing_problems(_lf(9, '09:00'), _lfids)) == 1 and 'no day' in rmp.leg_filing_problems(_lf(9, '09:00'), _lfids)[0],
+      rmp.leg_filing_problems(_lf(9, '09:00'), _lfids))
+# P9 R2 (Sol 3, Opus 1): a Rental returned before its pickup, by instants in each end's zone.
+_car = lambda st, en, zf=None, zt=None: {'type': 'car', 'reservation_time': st, 'reservation_end_time': en, 'endpoints': [{'role': 'from', 'timezone': zf}, {'role': 'to', 'timezone': zt}]}
+check('rental order: 10:59 PT → 11:45 MT the same day is flagged with zones', rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T11:45', 'America/Los_Angeles', 'America/Boise')) is not None)
+check('rental order: 10:59 PT → 12:30 MT passes', rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T12:30', 'America/Los_Angeles', 'America/Boise')) is None)
+check('rental order: Mon 21:00 → Mon 03:30 is flagged without zones', rmp.rental_order_problem(_car('2026-11-09T21:00', '2026-11-09T03:30')) is not None)
+check('rental order: Mon 21:00 → Tue 03:30 passes; a partial record is not judged', rmp.rental_order_problem(_car('2026-11-09T21:00', '2026-11-10T03:30')) is None and rmp.rental_order_problem(_car('2026-11-09T21:00', '03:30')) is None)
+# P9 R3 (Sol 3, Opus 3): coordinate-only ends (timezone null, as the editors save them) take the export's zones.
+_car0 = dict(_car('2026-11-09T10:59', '2026-11-09T11:45'), id=77)
+check('rental order: zone-less ends are judged by the export zones', rmp.rental_order_problem(_car0) is None
+      and rmp.rental_order_problem(_car0, {(77, 'pickup'): 'America/Los_Angeles', (77, 'dropoff'): 'America/Boise'}) is not None)
+class _Ics:
+    def call(self, m, p, b=None, raw=False, **_):
+        return ('BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:trek-pickup-77@trek\r\nDTSTART;TZID=America/Los_Angeles:20261109T105900\r\nEND:VEVENT\r\n'
+                'BEGIN:VEVENT\r\nUID:trek-dropoff-77@trek\r\nDTSTART;TZID=America/Boise:20261109T114500\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n')
+check('rental zones read from the export', rmp.booking_end_zones(_Ics(), 1) == {(77, 'pickup'): 'America/Los_Angeles', (77, 'dropoff'): 'America/Boise'}, rmp.booking_end_zones(_Ics(), 1))
+# P9 R3 (Opus 5): a leftover workaround track venue at a stage pin that has its own line is named.
+_tb = {'places': [{'id': 5, 'name': 'Bataram', 'lat': 47.1, 'lng': -70.2, 'route_geometry': '[[47.1,-70.2]]'}, {'id': 68, 'name': 'Bataram track · SS5/12 (organiser KMZ)', 'lat': 47.1, 'lng': -70.2, 'route_geometry': '[[47.1,-70.2]]'}],
+       'days': [{'assignments': [{'place_id': 5}]}]}
+# P9 R4 (Opus 6): check --fix writes the leg filing ids its warning computes; (Opus 7) the rental line names the zones.
+_fx = rmp.fixed_leg_ids(_lf(9, '09:00'), _lfids)
+check('fixed_leg_ids: a Tue 09:00 leg end left on Monday is set to no day', _fx is not None and _fx['legs'][1]['arr_day_id'] is None and _fx['legs'][1]['dep_day_id'] == 9, _fx)
+check('fixed_leg_ids: nothing to fix', rmp.fixed_leg_ids(_lf(None, '09:00'), _lfids) is None)
+check('rental line names its zones', '(= 10:45 PST)' in (rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T11:45', 'America/Los_Angeles', 'America/Boise')) or ''),
+      rmp.rental_order_problem(_car('2026-11-09T10:59', '2026-11-09T11:45', 'America/Los_Angeles', 'America/Boise')))
+check('duplicate workaround track venue named', len(rmp.duplicate_track_venues(_tb)) == 1 and '#68' in rmp.duplicate_track_venues(_tb)[0], rmp.duplicate_track_venues(_tb))
+check('no duplicate when the venue is the only line', rmp.duplicate_track_venues({**_tb, 'places': [dict(_tb['places'][0], route_geometry=None), _tb['places'][1]]}) == [])
 class _Put:
     def __init__(self): self.puts = []
     def call(self, m, p, b=None, **_): self.puts.append(b)
@@ -1314,6 +1354,8 @@ check('Opus N3: memory_lines ignores report lines that start with a date', rmp.m
 # P5 R3: check counts the crew (owner and guests, not the admin) and warns about a flight whose ends name no zone.
 class _CheckFake(Fake):
     def call(self, method, path, body=None, **kw):
+        if method == 'GET' and (path.endswith('/share-link') or path.startswith('/shared/')):
+            return super().call(method, path, body, **kw)
         if method == 'GET' and not path.endswith('/bundle') and '/collab/notes' not in path:
             return [{'id': 1, 'title': 'Test', 'user_id': 7}]
         return super().call(method, path, body, **kw)
@@ -1438,7 +1480,7 @@ _b11['places'][0]['route_geometry'] = _b11['places'][1]['route_geometry']
 out = io.StringIO()
 with contextlib.redirect_stdout(out):
     rmp.cmd_check(_CheckFake(_b11), SimpleNamespace(trip='1', fix=False, plan=None))
-check('no track warning once the stage has its own line', '⚠ track:' not in out.getvalue(), out.getvalue())
+check('once the stage has its own line: no "no line" warning, and the leftover #2 is named as a duplicate (P9 R3, Opus 5)', 'has no line of its own' not in out.getvalue() and "'SS7 track (organiser KMZ)' (#2) is used by no day and duplicates" in out.getvalue(), out.getvalue())
 
 # P6 R1 (Astra 1, Sol 2): "to" separates a flight's ends like the arrow; an unknown arrival is flagged either way.
 _b12 = dict(_b, reservations=[{'id': 1, 'type': 'other', 'title': 'DL 4150 MQT to MSP (CT)', 'location': '', 'travelers': []},
@@ -1516,6 +1558,23 @@ with contextlib.redirect_stdout(out):
     rmp.cmd_check(_CheckFake(_b15), SimpleNamespace(trip='1', fix=False, plan=None))
 check('check warns about the clock conflict', "⚠ clock: 2026-11-05 'Pre-event call 20:30 ET / 18:30 MT / 17:30 PT' is timed 21:30, written" in out.getvalue(), out.getvalue())
 
+# Panel v1 R3: check names the crew map's not-yet-routed drives per day, from the share link's own answer, and reports
+# nothing (never a partial count) when there is no link or the answer has an unexpected shape.
+_legs = [{'day': 1, 'routed': True, 'path': [[45, -84], [45.1, -84.1]]}, {'day': 1, 'routed': False, 'path': [[45, -84], [46, -85]]},
+         {'day': 2, 'routed': False, 'path': [[45, -84], [46, -85]]}, {'day': 2, 'routed': False, 'path': [[45, -84], [46, -85]]}]
+for _shared, _want in [({'rmp_roads': _legs}, {1: 1, 2: 2}), ({'rmp_roads': []}, {}), (None, {}), ({'rmp_roads': 'x'}, {}),
+                       ({'rmp_roads': _legs + [{'day': 3, 'routed': 'no', 'path': []}]}, {}), ({'rmp_roads': _legs + [{'day': True, 'routed': False, 'path': []}]}, {}),
+                       ({'rmp_roads': _legs[:1] + [{'routed': False, 'path': []}]}, {}), ({'rmp_roads': [dict(_legs[1], path=None)]}, {})]:
+    _f = Fake({'days': [], '_share_link': {'token': 't'}, '_shared': _shared})
+    check(f'R3: crew-map estimates {str(_shared)[:40]}', rmp.crew_map_estimates(_f, 1) == _want)
+check('R3: no share link, no estimates', rmp.crew_map_estimates(Fake({'days': []}), 1) == {})
+check('R3: a link answer that is not an object', rmp.crew_map_estimates(Fake({'days': [], '_share_link': [{'id': 1}]}), 1) == {})
+_b2 = dict(_b, _share_link={'token': 't'}, _shared={'rmp_roads': [{'day': 1, 'routed': False, 'path': [[45, -84], [46, -85]]}]})
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    rmp.cmd_check(_CheckFake(_b2), SimpleNamespace(trip='1', fix=False, plan=None))
+check('R3: check prints the day\'s crew-map line', 'crew map: 1 drive not routed yet' in out.getvalue())
+
 print('fill: all checks passed' if not fails else f'fill: {fails} check(s) failed')
 sys.exit(1 if fails else 0)
 
@@ -1555,3 +1614,4 @@ _o14 = _out14.getvalue()
 check('check: a flight linked to its origin airport is still asked for its arrival (Sol 3)', "'DL 4150 MQT 06:00 (ET) → Unlisted Field 06:25' names no zone or airport for its arrival" in _o14, _o14)
 check('check: a flight linked to its destination venue is not asked (Sol 3)', "'DL 3911" not in _o14, _o14)
 check('check: a typed flight with no endpoints gets the form advice (Fable F5)', 'pick its airports' in (lambda: (contextlib.redirect_stdout(_o := io.StringIO()).__enter__(), rmp.cmd_check(_CheckFake(dict(_b, reservations=[{'id': 3, 'type': 'flight', 'title': 'DL 1712', 'location': '', 'travelers': [{'user_id': 1}], 'endpoints': []}])), SimpleNamespace(trip='1', fix=False, plan=None)), _o.getvalue())[-1])(), '')
+

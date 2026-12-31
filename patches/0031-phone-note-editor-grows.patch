@@ -1,0 +1,17 @@
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -27,4 +27,5 @@
+ import RmpNoteFuelPlan from '../../../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
++import { RmpGrowTextarea } from '../../../../rmp/GrowTextarea'
+ 
+ interface MCollabNotesProps {
+@@ -453,5 +454,6 @@
+ 
+         <Eyebrow className="mb-[5px] mt-3 uppercase">{t('collab.notes.content')}</Eyebrow>
+-        <textarea
++        <RmpGrowTextarea
++          data-rmp-note-content
+           dir="auto"
+           value={content}

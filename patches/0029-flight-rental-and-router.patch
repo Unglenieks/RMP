@@ -1,12 +1,12 @@
 diff --git a/client/src/components/Planner/TransportModal.tsx b/client/src/components/Planner/TransportModal.tsx
-index 5220589..984ada0 100644
+index 5220589..4b0e4db 100644
 --- a/client/src/components/Planner/TransportModal.tsx
 +++ b/client/src/components/Planner/TransportModal.tsx
 @@ -1,3 +1,8 @@
 +import { rmpHidden, rmpTransportTypeShown } from '../../rmp/hidden' // RMP: Flight and Rental only (P7); no public transit (P7 R1)
 +import { rmpCrewMembers } from '../../rmp/notePeople' // RMP: the crew, not an admin who set the plan up (P7 R1, Neon 4)
 +import { rmpTakeTransportType } from '../../rmp/transportIntent' // RMP: the type the booking chooser picked (P7 R1)
-+import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../rmp/transportDates' // RMP (P7 R2, P8 R1)
++import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpFormEndDate, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../rmp/transportDates' // RMP (P7 R2, P8 R1)
 +import { RmpNightHint } from '../../rmp/transportHints' // RMP (P7 R2)
  import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react'
  import { useParams } from 'react-router'
@@ -137,12 +137,12 @@ index 5220589..984ada0 100644
          <div className={GRID_2}>
            {dayField(isCar ? t('reservations.pickupDate') : t('reservations.date'), form.start_day_id, value => set('start_day_id', value))}
 -          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v))}
-+          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v), form.start_day_id)}
++          {timeField(isCar ? t('reservations.pickupTime') : t('reservations.startTime'), form.departure_time, v => set('departure_time', v), form.start_day_id, rmpFormEndDate(days, reservation, form.start_day_id, 'from'))}
          </div>
          <div className={GRID_2}>
            {dayField(isCar ? t('reservations.returnDate') : t('reservations.endDate'), form.end_day_id, value => set('end_day_id', value))}
 -          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v))}
-+          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v), form.end_day_id)}
++          {timeField(isCar ? t('reservations.returnTime') : t('reservations.endTime'), form.arrival_time, v => set('arrival_time', v), form.end_day_id, rmpFormEndDate(days, reservation, form.end_day_id, 'to'))}
          </div>
        </div>
      </DialogSection>
@@ -156,14 +156,14 @@ index 5220589..984ada0 100644
  
            {form.type === 'flight' ? flightRoute() : stationRoute ? trainRoute() : plainRoute()}
 diff --git a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
-index c713bf0..ee2c458 100644
+index c713bf0..a37893a 100644
 --- a/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MTransportFormSheet.tsx
 @@ -1,5 +1,10 @@
 +import { rmpHidden, rmpTransportTypeShown } from '../../../../rmp/hidden' // RMP: Flight and Rental only (P7); no public transit (P7 R1)
 +import { rmpCrewMembers } from '../../../../rmp/notePeople' // RMP (P7 R1, Neon 4)
 +import { rmpTakeTransportType } from '../../../../rmp/transportIntent' // RMP (P7 R1)
-+import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../../../rmp/transportDates' // RMP (P7 R2, P8 R1)
++import { RMP_TRANSPORT_TITLE_PLACEHOLDER, rmpFormEndDate, rmpMetaRoute, rmpRowCivil, rmpTransportFormMissing } from '../../../../rmp/transportDates' // RMP (P7 R2, P8 R1)
 +import { RmpNightHint } from '../../../../rmp/transportHints' // RMP (P7 R2)
  import { useEffect, useMemo, useState } from 'react'
 -import { ChevronDown, ChevronUp, Plus, TrainFront, TramFront, X } from 'lucide-react'
@@ -245,11 +245,12 @@ index c713bf0..ee2c458 100644
                  <div className="flex flex-col gap-[6px]">
                    {waypoints.map((wp, i) => {
                      const isFirst = i === 0
-@@ -304,14 +317,16 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -303,15 +316,17 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+                           times={wp}
                            onTimesChange={updateWp}
                            dayOptions={dayOptions}
++                          arrHint={<RmpNightHint days={days} dayId={wp.arrDayId} time={wp.arrTime} date={rmpRowCivil(days, wp, 'arr')} className="mt-1 text-[11px] text-m-muted" />/* RMP (P7 R2; P9 R1, Neon 3: the destination's too) */}
                          >
-+                          {!isFirst && <RmpNightHint days={days} dayId={wp.arrDayId} time={wp.arrTime} date={rmpRowCivil(days, wp, 'arr')} className="mt-1 text-[11px] text-m-muted" /> /* RMP (P7 R2) */}
 +                          {!isLast && <RmpNightHint days={days} dayId={wp.depDayId} time={wp.depTime} date={rmpRowCivil(days, wp, 'dep')} className="mt-1 text-[11px] text-m-muted" />}
                            <div className="mt-2 flex gap-2">
                              <div className="min-w-0 flex-[1.2]">
@@ -268,7 +269,7 @@ index c713bf0..ee2c458 100644
                    <div className="min-w-0 flex-1">
                      <Eyebrow className="mb-[5px] uppercase">{form.type === 'car' ? t('reservations.pickupTime') : t('reservations.startTime')}</Eyebrow>
                      <CustomTimePicker value={form.departure_time} onChange={v => set('departure_time', v)} />
-+                    <RmpNightHint days={days} dayId={form.start_day_id} time={form.departure_time} className="mt-1 text-[11px] text-m-muted" />
++                    <RmpNightHint days={days} dayId={form.start_day_id} time={form.departure_time} date={rmpFormEndDate(days, res, form.start_day_id, 'from')} className="mt-1 text-[11px] text-m-muted" />
                    </div>
                  </div>
  
@@ -276,7 +277,7 @@ index c713bf0..ee2c458 100644
                    <div className="min-w-0 flex-1">
                      <Eyebrow className="mb-[5px] uppercase">{form.type === 'car' ? t('reservations.returnTime') : t('reservations.endTime')}</Eyebrow>
                      <CustomTimePicker value={form.arrival_time} onChange={v => set('arrival_time', v)} />
-+                    <RmpNightHint days={days} dayId={form.end_day_id} time={form.arrival_time} className="mt-1 text-[11px] text-m-muted" />
++                    <RmpNightHint days={days} dayId={form.end_day_id} time={form.arrival_time} date={rmpFormEndDate(days, res, form.end_day_id, 'to')} className="mt-1 text-[11px] text-m-muted" />
                    </div>
                  </div>
                </>
@@ -289,15 +290,27 @@ index c713bf0..ee2c458 100644
  
              {/* FILES + COSTS */}
              <MBookingFilesCosts
-@@ -560,7 +577,7 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+@@ -552,6 +569,9 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
+           </button>
+         </div>
+       ) : (
++        <>
++        {/* RMP (P9 R2, Opus 3): why Add/Update is greyed out, beside it; the same line under the title scrolls away */}
++        {form.title.trim() && rmpMissing && <div data-rmp-missing-foot role="status" className="flex-none border-t border-[color:var(--m-rowbr)] px-[18px] pt-2 text-[11px] text-m-muted">{rmpMissing}</div>}
+         <FormSheetFooter
+           onDelete={res ? handleDelete : undefined}
+           deleteLabel={t('common.delete')}
+@@ -560,8 +580,9 @@ export default function MTransportFormSheet({ planner, onOpenExpense }: MTranspo
            cancelLabel={t('common.cancel')}
            onSubmit={handleSubmit}
            submitLabel={isSaving ? t('common.saving') : res ? t('common.update') : t('common.add')}
 -          submitDisabled={!form.title.trim() || isSaving}
 +          submitDisabled={!form.title.trim() || isSaving || !!rmpMissing}
          />
++        </>
        )}
      </MSheet>
+   )
 diff --git a/server/src/nest/app.module.ts b/server/src/nest/app.module.ts
 index cda214f..363ba33 100644
 --- a/server/src/nest/app.module.ts
@@ -442,14 +455,14 @@ index 7d71e42..2916bb7 100644
  }
  
 diff --git a/client/src/components/Planner/transportEndpoints.ts b/client/src/components/Planner/transportEndpoints.ts
-index 702a125..287dcf8 100644
+index 702a125..91bcaa0 100644
 --- a/client/src/components/Planner/transportEndpoints.ts
 +++ b/client/src/components/Planner/transportEndpoints.ts
 @@ -19,6 +19,7 @@ import type { Airport } from './AirportSelect';
  import { importedPriceEntry } from './importedPrice';
  import type { LocationPoint } from './LocationSelect';
  import type { BookingReviewDraft } from './parsedItemToDraft';
-+import { rmpFileTransportPayload, rmpSeedFlightWaypoints, rmpSeedTransportFields } from '../../rmp/transportDates'; // RMP: civil dates and rally-day filing
++import { rmpAfterPlanOption, rmpFileTransportPayload, rmpSeedFlightWaypoints, rmpSeedTransportFields } from '../../rmp/transportDates'; // RMP: civil dates and rally-day filing
  
  /**
   * The transport booking form both shells edit, the desktop TransportModal and the
@@ -480,7 +493,15 @@ index 702a125..287dcf8 100644
        trainWaypoints: [emptyStationWaypoint(), emptyStationWaypoint()],
        fromPick: {},
        toPick: {},
-@@ -753,5 +754,6 @@ export function buildTransportPayload(
+@@ -481,6 +482,7 @@ export function transportDayOptions(
+       const dayBadge = d.title ? t('dayplan.dayN', { n: d.day_number }) : undefined;
+       return { value: d.id, label: d.title || t('dayplan.dayN', { n: d.day_number }), badge: dateBadge ?? dayBadge };
+     }),
++    ...rmpAfterPlanOption(days, locale), // RMP: "After the plan" for an end the morning after the last day (P9, Opus 3)
+   ];
+ }
+ 
+@@ -753,5 +755,6 @@ export function buildTransportPayload(
      const entry = importedPriceEntry(opts.prefill.metadata, form.type);
      if (entry) payload.create_budget_entry = entry;
    }
@@ -501,22 +522,30 @@ index 4e6c29c..12c2a06 100644
          'ed.date as stay_end_date',
          'a.check_in as stay_check_in',
 diff --git a/client/src/components/Planner/useTransportForm.ts b/client/src/components/Planner/useTransportForm.ts
-index ec13573..4ea4397 100644
+index ec13573..b1f4f06 100644
 --- a/client/src/components/Planner/useTransportForm.ts
 +++ b/client/src/components/Planner/useTransportForm.ts
 @@ -1,4 +1,5 @@
 -import { useState } from 'react';
 +import { useEffect, useRef, useState } from 'react';
-+import { rmpFollowDay, rmpFollowStops, rmpFollowWaypoints } from '../../rmp/transportDates'; // RMP (P7 R2, P8 R1)
++import { rmpFollowDay, rmpFollowStops, rmpFollowWaypoints, rmpHoldsEnd } from '../../rmp/transportDates'; // RMP (P7 R2, P8 R1, P9 R3)
  
  import type { Day, Reservation } from '../../types';
  import { usesStationRoute } from '../../utils/flightLegs';
-@@ -62,6 +63,12 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
+@@ -62,6 +63,20 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
    const [isSaving, setIsSaving] = useState(false);
  
    const set = (field: keyof F, value: string | number) => setForm((prev) => ({ ...prev, [field]: value }));
 +  // RMP (P7 R2, Fable 3): an empty return or arrival day follows the pickup or departure day once that is picked.
-+  useEffect(() => setForm((prev) => (rmpFollowDay(prev.start_day_id, prev.end_day_id) === prev.end_day_id ? prev : { ...prev, end_day_id: prev.start_day_id })), [form.start_day_id]);
++  // RMP (P9 R3 / R4, Sol 2 / Opus 2): the same-day autofill is for a return with no date yet. A saved Rental whose return
++  // opened blank to hold a date the plan has no day for keeps it blank (its date) until the chief picks a return day, a
++  // pickup-day change included (P9 R4, Sol 2: Wed 14:00 MT followed the pickup to Sunday).
++  const rmpHeldEnd = useRef(false);
++  useEffect(() => {
++    if (rmpHeldEnd.current) return;
++    setForm((prev) => (rmpFollowDay(prev.start_day_id, prev.end_day_id) === prev.end_day_id ? prev : { ...prev, end_day_id: prev.start_day_id }));
++  }, [form.start_day_id]);
++  useEffect(() => { if (form.end_day_id !== '') rmpHeldEnd.current = false; }, [form.end_day_id]);
 +  useEffect(() => setWaypoints((prev) => rmpFollowWaypoints(prev)), [waypoints[0]?.depDayId]);
 +  // RMP (P8 R1, Opus 2): a stop's departure day follows its arrival day while it was following it.
 +  const rmpPrevRows = useRef<WaypointForm[] | null>(null);
@@ -524,7 +553,7 @@ index ec13573..4ea4397 100644
  
    /** Swaps a stop with its neighbour. Purely local: `sequence` is derived on save. */
    const moveCarStop = (index: number, delta: number): void => {
-@@ -90,6 +97,7 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
+@@ -90,12 +105,16 @@ export function useTransportForm<F extends TransportFields>(emptyForm: F) {
     * seeds the travellers, the files and the mode itself.
     */
    const seed = (src: Reservation | null, days: Day[], opts: TransportSeedOptions<F>) => {
@@ -532,6 +561,16 @@ index ec13573..4ea4397 100644
      if (src) {
        const meta = readTransportMeta(src);
        const type = transportTypeOf(src.type, opts.fallbackType);
+-      setForm({ ...transportFieldsFrom(src, days, type), ...opts.extraFields?.(src, meta) } as F);
++      const fields = { ...transportFieldsFrom(src, days, type), ...opts.extraFields?.(src, meta) } as F;
++      rmpHeldEnd.current = type !== 'flight' && rmpHoldsEnd(src, days); // RMP (P9 R3 / R4)
++      setForm(fields);
+       applyRoute(seedTransportRoute(src, meta, type, days, opts));
+     } else {
++      rmpHeldEnd.current = false; // RMP
+       setForm({ ...emptyForm, start_day_id: opts.dayId, end_day_id: opts.dayId });
+       applyRoute(blankTransportRoute(opts.dayId));
+     }
 diff --git a/client/src/components/Planner/LocationSelect.tsx b/client/src/components/Planner/LocationSelect.tsx
 index aea9e5d..856b2c6 100644
 --- a/client/src/components/Planner/LocationSelect.tsx
@@ -576,7 +615,7 @@ index c5b4cc6..68fea46 100644
            )}
          </>
 diff --git a/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx b/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx
-index 945a16a..bb19274 100644
+index 945a16a..d5b578d 100644
 --- a/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx
 +++ b/client/src/mobile/screens/trip/sheets/MTransportSheet.tsx
 @@ -11,6 +11,9 @@ import { getFlightLegs, getTrainLegs, seatLabel, seatsOfLegs, usesStationRoute,
@@ -589,7 +628,7 @@ index 945a16a..bb19274 100644
  import type { Reservation } from '../../../../types'
  import { useSearchParams } from 'react-router'
  import { isTransportReservationType } from '@trek/shared'
-@@ -155,7 +158,11 @@ export default function MTransportSheet({ planner, shell }: MTripSheetsProps) {
+@@ -155,7 +158,12 @@ export default function MTransportSheet({ planner, shell }: MTripSheetsProps) {
    // The calendar date each time falls on (#3122): a time alone cannot be placed
    // when the sheet is opened from a compact list that shows nothing else.
    const legDate = (dayId?: number | null) => (dayId != null ? planner.days.find(d => d.id === dayId)?.date : null) || null
@@ -599,19 +638,20 @@ index 945a16a..bb19274 100644
 +  const dates = leg ? { start: rmpLegCivilRow?.dep?.date ?? legDate(leg.dep_day_id), end: rmpLegCivilRow?.arr?.date ?? legDate(leg.arr_day_id) } : bookingDates(res, planner.days)
 +  // RMP: each clock's zone and "+1", a leg's own pair (P7 R2, Opus 1).
 +  const rmpTags = rmpDetailClockTags(res, leg ? { ...(leg as unknown as Record<string, unknown>), dep_date: rmpLegCivilRow?.dep?.date, arr_date: rmpLegCivilRow?.arr?.date, index: payload.legIndex ?? 0, total: routeLegs.length } as Parameters<typeof rmpDetailClockTags>[1] : null)
++  const rmpTagsDated = rmpDetailClockTags(res, leg ? { ...(leg as unknown as Record<string, unknown>), dep_date: rmpLegCivilRow?.dep?.date, arr_date: rmpLegCivilRow?.arr?.date, index: payload.legIndex ?? 0, total: routeLegs.length } as Parameters<typeof rmpDetailClockTags>[1] : null, { dated: true }) // RMP: a box under its own date takes its zone only (P9, Opus 1)
    const depDate = dates.start ? bookingDayLabel(dates.start, locale) : null
    const arrDate = dates.end ? bookingDayLabel(dates.end, locale) : null
  
-@@ -285,10 +292,10 @@ export default function MTransportSheet({ planner, shell }: MTripSheetsProps) {
+@@ -285,10 +293,10 @@ export default function MTransportSheet({ planner, shell }: MTripSheetsProps) {
          {statRow && (
            <div className="mt-[14px] flex gap-[6px]">
              {showTimes && depTime && (
 -              <StatBox caption={depDate} value={displayTime(depTime, locale, timeFormat)} label={depLabel} />
-+              <StatBox caption={depDate} value={<RmpTaggedClocks text={displayTime(depTime, locale, timeFormat)} tags={{ dep: rmpTags.dep, arr: '' }} className="text-m-muted" />} label={depLabel} />
++              <StatBox caption={depDate} value={<RmpTaggedClocks text={displayTime(depTime, locale, timeFormat)} tags={{ dep: depDate ? rmpTagsDated.dep : rmpTags.dep, arr: '' }} className="text-m-muted" />} label={depLabel} />
              )}
              {showTimes && arrTime && (
 -              <StatBox caption={arrDate} value={displayTime(arrTime, locale, timeFormat)} label={arrLabel} />
-+              <StatBox caption={arrDate} value={<RmpTaggedClocks text={displayTime(arrTime, locale, timeFormat)} tags={{ dep: rmpTags.arr, arr: '' }} className="text-m-muted" />} label={arrLabel} />
++              <StatBox caption={arrDate} value={<RmpTaggedClocks text={displayTime(arrTime, locale, timeFormat)} tags={{ dep: arrDate ? rmpTagsDated.arr : rmpTags.arr, arr: '' }} className="text-m-muted" />} label={arrLabel} />
              )}
              {platform && <StatBox value={platform} label={t('reservations.meta.platform')} />}
              {ownSeat && <StatBox value={ownSeat} label={t('reservations.meta.seat')} />}
@@ -686,7 +726,7 @@ index 4d13e88..fc19c92 100644
  
    it('TRIP-SVC-024e: a lone timed endpoint without reservation_end_time stays a DTSTART', async () => {
 diff --git a/client/src/components/Planner/bookings/BookingDetailDialog.tsx b/client/src/components/Planner/bookings/BookingDetailDialog.tsx
-index a9733dc..d4a59ef 100644
+index a9733dc..f428b15 100644
 --- a/client/src/components/Planner/bookings/BookingDetailDialog.tsx
 +++ b/client/src/components/Planner/bookings/BookingDetailDialog.tsx
 @@ -28,6 +28,9 @@ import { DeleteButton, DialogButton, DialogFooter, DialogSection as Section, Dia
@@ -709,19 +749,21 @@ index a9733dc..d4a59ef 100644
    if (facts.isHotel) {
      stats.push(...stayStats(facts, meta, t, locale))
    } else {
-@@ -93,8 +97,9 @@ export default function BookingDetailDialog(p: BookingDetailDialogProps) {
+@@ -93,8 +97,11 @@ export default function BookingDetailDialog(p: BookingDetailDialogProps) {
      const to = facts.endpoints[facts.endpoints.length - 1]
      // Each tile formats its own time: a booking with only an end has no "start → end" line to cut up.
      if (liveLegs.length === 0) {
 -      if (facts.startTime) stats.push({ value: formatTime(facts.startTime, locale, timeFormat), label: from?.name || t('reservations.start') })
 -      if (facts.endTime) stats.push({ value: formatTime(facts.endTime, locale, timeFormat), label: to?.name || t('reservations.end') })
-+      const rmpTags = rmpDetailClockTags(r) // RMP: each clock's zone and "+1", as the cards and day list show them (P8 R1, Opus 4 / Neon 2)
++      // RMP: each clock's zone and "+1", as the cards and day list show them (P8 R1, Opus 4 / Neon 2); a one-clock booking's
++      // chip names its civil day, so its tile takes the zone only (P9, Opus 1).
++      const rmpTags = rmpDetailClockTags(r, null, { dated: !facts.endTime })
 +      if (facts.startTime) stats.push({ value: <RmpTaggedClocks text={formatTime(facts.startTime, locale, timeFormat)} tags={{ dep: rmpTags.dep, arr: '' }} />, label: from?.name || t('reservations.start') })
 +      if (facts.endTime) stats.push({ value: <RmpTaggedClocks text={formatTime(facts.endTime, locale, timeFormat)} tags={{ dep: rmpTags.arr, arr: '' }} />, label: to?.name || t('reservations.end') })
      }
      if (transit?.duration) stats.push({ value: fmtTransitDuration(transit.duration, t), label: t('transit.durationLabel') })
      if (transit && transit.legs.length > 0) stats.push({ value: String(transit.transfers), label: t('transit.transfersLabel') })
-@@ -228,7 +233,7 @@ export default function BookingDetailDialog(p: BookingDetailDialogProps) {
+@@ -228,7 +235,7 @@ export default function BookingDetailDialog(p: BookingDetailDialogProps) {
              <div className={`${BOX} flex flex-col gap-2 px-3.5 py-3`}>
                {facts.endpoints.map((ep, i) => (
                  <div key={ep.id ?? i} className="flex items-center gap-2.5" style={fs(13, 'body')}>
@@ -730,7 +772,7 @@ index a9733dc..d4a59ef 100644
                    <span className="h-2.5 w-2.5 flex-none rounded-full border-2" style={{ borderColor: 'var(--text-faint)' }} />
                    <span className="min-w-0 flex-1 truncate font-medium text-content">{ep.code ? <b className="me-1.5">{ep.code}</b> : null}{ep.name}</span>
                  </div>
-@@ -237,6 +242,16 @@ export default function BookingDetailDialog(p: BookingDetailDialogProps) {
+@@ -237,6 +244,16 @@ export default function BookingDetailDialog(p: BookingDetailDialogProps) {
            </Section>
          )}
  
@@ -767,3 +809,32 @@ index a97472b..f83db5e 100644
      setupFiles: ['tests/setup.ts'],
      testTimeout: 15000,
      hookTimeout: 15000,
+diff --git a/client/src/mobile/screens/trip/sheets/MBookingFields.tsx b/client/src/mobile/screens/trip/sheets/MBookingFields.tsx
+index cd6ab9c..4477665 100644
+--- a/client/src/mobile/screens/trip/sheets/MBookingFields.tsx
++++ b/client/src/mobile/screens/trip/sheets/MBookingFields.tsx
+@@ -194,6 +194,8 @@ interface MRouteStopCardProps {
+   dayOptions: { value: string | number; label: string; badge?: string }[];
+   /** Fields of the leg that leaves this stop, under its departure row. */
+   children?: ReactNode;
++  /** RMP (P9 R1, Neon 3): a line under the arrival row (the night hint), the destination's included. */
++  arrHint?: ReactNode;
+ }
+ 
+ /**
+@@ -212,6 +214,7 @@ export function MRouteStopCard({
+   onTimesChange,
+   dayOptions,
+   children,
++  arrHint,
+ }: MRouteStopCardProps) {
+   return (
+     <div className="rounded-[14px] border border-[color:var(--m-rowbr)] bg-[color:var(--m-ic)] p-[11px]">
+@@ -244,6 +247,7 @@ export function MRouteStopCard({
+           </div>
+         </div>
+       )}
++      {!isFirst && arrHint}
+       {!isLast && (
+         <>
+           <div className={`flex gap-2 ${!isFirst ? 'mt-2' : ''}`}>

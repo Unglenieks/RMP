@@ -159,13 +159,14 @@ export function parseFuelSchedule(text: string): FuelSchedule {
 }
 
 /** Fuel inputs from the Car note's key/values (keys lower-cased, as printModel.keyValues gives them). */
-export function fuelInputs(kv: Record<string, string>): FuelInputs {
+// A bare "Tank:" or "Start fuel:" is in the plan's own unit, as the Car fields read it (Panel v1 R1 Astra 2).
+export function fuelInputs(kv: Record<string, string>, metric = false): FuelInputs {
   const pick = (...keys: string[]) => {
     for (const k of keys) { const v = toNum(kv[k]); if (v != null) return v }
     return null
   }
   const gal = (...keys: string[]) => {
-    for (const k of keys) { const v = toGal(kv[k], /\(l\)/.test(k) ? 'l' : 'gal'); if (v != null) return v }
+    for (const k of keys) { const v = toGal(kv[k], /\(l\)/.test(k) || (metric && !/\(/.test(k) && /^(tank|start fuel)$/.test(k)) ? 'l' : 'gal'); if (v != null) return v }
     return null
   }
   // Consumption in L/100 km (as organisers publish it) converts to US mpg; a unit written in the value wins
@@ -332,4 +333,30 @@ export function rmpPlanMetric(carNote: string, fuelNote: string): boolean {
   const kmLines = (fuelNote.match(/^\s*(stage|transit|ss|liaison)[^\n]*\d\s*km\b/gim) || []).length
   const miLines = (fuelNote.match(/^\s*(stage|transit|ss|liaison)[^\n]*,\s*~?\s*[\d.]+\s*(mi|miles)?\s*$/gim) || []).length
   return metricKeys + kmLines > imperialKeys + miLines
+}
+
+/** A tank or start fuel written twice with figures that disagree ("Tank (gal): 12" and "Tank (L): 60", or two
+ *  "Tank (L):" lines), read from the Car note's own lines before key/value reading keeps one (Panel v1 R2 Astra 5,
+ *  R3 Astra 2). Every reader (Crew Book, brief, print, CLI) withholds the plan's adds while one is found. */
+export type RmpCarConflict = { key: 'tank' | 'startGal' | 'stageMpg' | 'transitMpg'; label: string; lines: string[] }
+export function rmpCarConflicts(text: string, metric: boolean): RmpCarConflict[] {
+  const lines = text.split('\n').map(l => /^\s*[-*]?\s*([^:#\n]{1,40}):\s*(.+?)\s*$/.exec(l)).filter((m): m is RegExpExecArray => !!m)
+  // Explicit stage/transit economy in both units counts too ("Stage MPG: 9" beside "Stage L/100km: 45", R4 Astra 1);
+  // a general "MPG:" stays a default for both and is not compared.
+  const groups = [
+    { key: 'tank' as const, label: 'Tank', keys: ['tank (gal)', 'tank (l)', 'tank'], read: (v: string, k: string) => toGal(v, /\(l\)/.test(k) ? 'l' : /\(gal\)/.test(k) ? 'gal' : metric ? 'l' : 'gal') },
+    { key: 'startGal' as const, label: 'Start fuel', keys: ['start fuel (gal)', 'start fuel (l)', 'start fuel'], read: (v: string, k: string) => toGal(v, /\(l\)/.test(k) ? 'l' : /\(gal\)/.test(k) ? 'gal' : metric ? 'l' : 'gal') },
+    { key: 'stageMpg' as const, label: 'Stage consumption', keys: ['stage mpg', 'stage l/100km', 'stage l/100 km'], read: (v: string, k: string) => consumptionMpg(v, /l\/100/.test(k) ? 'l100' : 'mpg') },
+    { key: 'transitMpg' as const, label: 'Transit consumption', keys: ['transit mpg', 'transit l/100km', 'transit l/100 km'], read: (v: string, k: string) => consumptionMpg(v, /l\/100/.test(k) ? 'l100' : 'mpg') },
+  ]
+  const out: RmpCarConflict[] = []
+  for (const g of groups) {
+    const seen = lines.filter(m => g.keys.includes(m[1].trim().toLowerCase())).map(m => {
+      const k = m[1].trim().toLowerCase()
+      return { line: `${m[1].trim()}: ${m[2].trim()}`, n: g.read(m[2], k) }
+    }).filter(x => x.n != null) as { line: string; n: number }[]
+    const vals = seen.map(x => x.n)
+    if (vals.length > 1 && Math.max(...vals) - Math.min(...vals) > 0.02 * Math.max(...vals)) out.push({ key: g.key, label: g.label, lines: seen.map(x => x.line) })
+  }
+  return out
 }

@@ -76,6 +76,8 @@ export class RmpRouterService {
       parts.push(a.body);
     }
     const body = stitchAnswers(parts, q);
+    // A bad join is a provider failure, just like an unusable single answer.
+    if (body.code === 'RouterUnavailable') return { status: 503, body, retryAfter: 30 };
     if (body.code === 'Ok') this.remember(key, body);
     return { status: 200, body };
   }

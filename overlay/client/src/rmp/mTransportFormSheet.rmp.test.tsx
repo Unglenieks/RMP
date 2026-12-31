@@ -410,7 +410,7 @@ describe('MTransportFormSheet', () => {
     const handleSaveTransport = makeSave()
     renderSheet(makePlanner({ handleSaveTransport }))
     typeTitle('Placeholder flight')
-    expect(screen.getByText('Still needed: departure day, departure airport, arrival day, arrival airport.')).toBeInTheDocument()
+    expect(screen.getAllByText('Still needed: departure day, departure airport, arrival day, arrival airport.')).toHaveLength(2) // under the title and by Update (P9 R2, Opus 3)
     expect(screen.getByRole('button', { name: 'common.add' })).toBeDisabled()
     await submit()
     expect(handleSaveTransport).not.toHaveBeenCalled()

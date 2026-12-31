@@ -419,6 +419,26 @@ def stop_zones(api, tid) -> dict[int, str]:
     return out
 
 
+def booking_end_zones(api, tid) -> dict[tuple[int, str], str]:
+    """Each rental hand-over's zone as the server resolved it for the calendar (DTSTART;TZID=… on UID
+    trek-pickup-<id> / trek-dropoff-<id>), keyed (id, 'pickup'|'dropoff'): the editors save a rental's ends with coordinates
+    only (timezone null), and the export knows their zones (P9 R3, Sol 3 / Opus 3). Empty when the export can't be read."""
+    try:
+        ics = api.call('GET', f'/trips/{tid}/export.ics', raw=True)
+    except SystemExit:
+        return {}
+    if not isinstance(ics, str):
+        return {}
+    ics = ics.replace('\r\n ', '').replace('\n ', '')
+    out = {}
+    for ev in ics.split('BEGIN:VEVENT')[1:]:
+        u = re.search(r'^UID:trek-(pickup|dropoff)-(\d+)@', ev, re.M)
+        z = re.search(r'^DTSTART;TZID=([^:\r\n]+):', ev, re.M)
+        if u and z:
+            out[(int(u.group(2)), u.group(1))] = z.group(1)
+    return out
+
+
 _ABBR = {'EST': -5, 'EDT': -4, 'CST': -6, 'CDT': -5, 'MST': -7, 'MDT': -6, 'PST': -8, 'PDT': -7, 'AKST': -9, 'AKDT': -8}
 
 
@@ -548,6 +568,10 @@ def validate_plan(plan: dict) -> None:
                 errs.append(f"bookings[{i}] who {w!r} unknown")
         if bk.get('venue') and bk['venue'] not in vkeys:
             errs.append(f"bookings[{i}] venue {bk['venue']!r} unknown")
+        # P9 R5 (Sol 3): the schema's required keys are checked here, before import or --replace writes anything
+        for k in ('title', 'check_in_date', 'check_out_date'):
+            if not bk.get(k):
+                errs.append(f"bookings[{i}] {bk.get('title') or ''!r}: {k} is missing (required)")
         for k in ('check_in_date', 'check_out_date'):
             if bk.get(k) and bk[k] not in dates:
                 errs.append(f"bookings[{i}] {k} {bk[k]!r} not in days")
@@ -564,7 +588,7 @@ def validate_plan(plan: dict) -> None:
         sys.exit('rmp: plan JSON has problems:\n  ' + '\n  '.join(errs))
 
 
-# The Fuel note's grammar, as the Fuel page and printout read it (overlay/client/src/rmp/fuel.ts).
+# The Fuel note's grammar, as the Fuel and Car notes and the printout read it (overlay/client/src/rmp/fuel.ts).
 FUEL_LINE = re.compile(r'^(stage|ss|transit|liaison|road|fuel|refuel)\s*:\s*(.*)$', re.I)
 FUEL_MILES = re.compile(r'(?:^|,\s*|\s+)(?<![-\d.\w,])(\d+(?:\.\d+)?)\s*(?:mi|miles?|km|kms|kilomet(?:re|er)s?)?\s*$', re.I)
 
@@ -633,7 +657,9 @@ def cmd_branch(api: Api, args) -> None:
     nid = new['id']
     # Collab notes first, while this account is the copy's only member: a note added after the crew are on the
     # plan notifies each of them ("admin sent a message"; field test 2, B9).
-    for n in snotes:
+    # Oldest first, so the copy's note ids keep the source's order and the Crew Book picks the same Car and Fuel
+    # notes on the branch as on the source (Panel v1 R2 Astra 3).
+    for n in sorted(snotes, key=lambda n: int(n.get('id') or 0)):
         content = n.get('content') or ''
         if re.match(r'^\s*car\b', n.get('title') or '', re.I):
             content = car_note_for(content, args.car)
@@ -1403,6 +1429,114 @@ def leg_order_problems(r: dict) -> list[str]:
             parr = at(prev.get('arr_date'), prev.get('arr_time'), prev.get('to'))
             if parr and dep < parr:
                 out.append(f"leg {i + 1} departs before leg {i} lands ({leg.get('from')} {leg.get('dep_date')} {leg.get('dep_time')}): fix the connection's departure day")
+    return out
+
+
+def duplicate_track_venues(b: dict) -> list[str]:
+    """P9 R3 (Opus 5): a leftover workaround venue (an imported "… track" place no day uses) that still carries a line at the
+    pin of a stage that now has its own: the map draws both. Name it so the chief can delete it."""
+    pl = [p for p in b.get('places', []) if p.get('lat') is not None and p.get('lng') is not None]
+    used = {a.get('place_id') for d in b.get('days', []) for a in d.get('assignments', [])}
+    at = lambda p, q: abs(float(p['lat']) - float(q['lat'])) < 1e-7 and abs(float(p['lng']) - float(q['lng'])) < 1e-7
+    out = []
+    for p in pl:
+        if not (p.get('route_geometry') and p['id'] in used):
+            continue
+        for q in pl:
+            if q['id'] != p['id'] and q['id'] not in used and q.get('route_geometry') and at(p, q):
+                out.append(f"'{q['name']}' (#{q['id']}) is used by no day and duplicates the line of '{p['name']}' (#{p['id']}), which has its own: delete #{q['id']} (the map draws both)")
+    return out
+
+
+def fixed_leg_ids(r: dict, id_of: dict) -> dict | None:
+    """P9 R4 (Opus 6): the booking's metadata with each leg end's filing id set by the 04:00 rule from its civil date and
+    clock (what leg_filing_problems checks), or None when nothing changes. `check --fix` writes it: an agent's or API's
+    flight saved with dates and no ids could not be repaired by an unchanged Update, which keeps the stored schedule."""
+    meta = r.get('metadata') or {}
+    try:
+        for _ in range(2):
+            if isinstance(meta, str):
+                meta = json.loads(meta or '{}')
+    except ValueError:
+        return None
+    legs = meta.get('legs') if isinstance(meta, dict) else None
+    if str(r.get('type') or '').lower() != 'flight' or not isinstance(legs, list) or len(legs) < 2:
+        return None
+    changed, out = False, []
+    for leg in legs:
+        leg = dict(leg)
+        for side in ('dep', 'arr'):
+            date, time = str(leg.get(f'{side}_date') or ''), str(leg.get(f'{side}_time') or '')
+            if re.fullmatch(r'\d{4}-\d{2}-\d{2}', date) and re.match(r'\d{2}:\d{2}', time):
+                want = rally_day_of(f"{date}T{time[:5]}", id_of)
+                if leg.get(f'{side}_day_id') != want:
+                    leg[f'{side}_day_id'] = want
+                    changed = True
+        out.append(leg)
+    return {**meta, 'legs': out} if changed else None
+
+
+def rental_order_problem(r: dict, zones: dict | None = None) -> str | None:
+    """P9 R2 (Sol 3, Opus 1): a Rental car returned before its pickup, by instants: each clock in its endpoint's zone when
+    both are known (the app's rmpRentalOrderProblem); otherwise by the wall clocks, flagged only past the widest gap the
+    zones could explain (3 h), so a 10:59 PT pickup and an 11:45 MT return need the zones to be caught."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    if str(r.get('type') or '').lower() != 'car':
+        return None
+    st, en = str(r.get('reservation_time') or ''), str(r.get('reservation_end_time') or '')
+    pat = r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}'
+    if not (re.match(pat, st) and re.match(pat, en)):
+        return None
+    eps = r.get('endpoints') or []
+    zf = next((e.get('timezone') for e in eps if e.get('role') == 'from' and e.get('timezone')), None)
+    zt = next((e.get('timezone') for e in eps if e.get('role') == 'to' and e.get('timezone')), None)
+    # Coordinate-only ends (as the editors save them): the zones the calendar export resolved (booking_end_zones).
+    zf = zf or (zones or {}).get((r.get('id'), 'pickup'))
+    zt = zt or (zones or {}).get((r.get('id'), 'dropoff'))
+    a, b = _dt.datetime.fromisoformat(st[:16]), _dt.datetime.fromisoformat(en[:16])
+    try:
+        if zf or zt:
+            a, b = a.replace(tzinfo=ZoneInfo(zf or zt)), b.replace(tzinfo=ZoneInfo(zt or zf))
+            bad = b < a
+        else:
+            bad = (b - a) < _dt.timedelta(hours=-3)
+    except Exception:
+        return None
+    if not bad:
+        return None
+    # With the zones, each clock in its own and the return in the pickup's (P9 R4, Opus 7): "10:59 PST → 11:45 MST (= 10:45 PST)".
+    if a.tzinfo is not None:
+        when = f"{st[:10]} {a.strftime('%H:%M %Z')} → {en[:10]} {b.strftime('%H:%M %Z')} (= {b.astimezone(a.tzinfo).strftime('%H:%M %Z')})"
+    else:
+        when = f"{st[:16]} → {en[:16]}"
+    return f"returned before its pickup ({when}): fix the return day (a return after midnight is on the next day)"
+
+
+def leg_filing_problems(r: dict, id_of: dict, trip: int | str = 'TRIP') -> list[str]:
+    """P9 R1 (Sol 3, Neon 2): a multi-leg Flight's legs filed off the 04:00 rule the server files the booking's ends by: each
+    leg end with a civil date and clock (dep_date/dep_time, arr_date/arr_time) belongs on its rally day (rally_day_of),
+    and an end the plan has no day for (Tuesday 09:00 after the last day) on none. The last leg's arrival therefore
+    agrees with the booking's end_day_id once the server has filed it."""
+    try:
+        meta = r.get('metadata') or {}
+        for _ in range(2):
+            if isinstance(meta, str):
+                meta = json.loads(meta or '{}')
+        legs = meta.get('legs') if isinstance(meta, dict) else None
+    except Exception:
+        return []
+    if str(r.get('type') or '').lower() != 'flight' or not isinstance(legs, list) or len(legs) < 2:
+        return []
+    out = []
+    for i, leg in enumerate(legs):
+        for side, word in (('dep', 'departure'), ('arr', 'arrival')):
+            date, time = str(leg.get(f'{side}_date') or ''), str(leg.get(f'{side}_time') or '')
+            if not (re.fullmatch(r'\d{4}-\d{2}-\d{2}', date) and re.match(r'\d{2}:\d{2}', time)):
+                continue
+            want, have = rally_day_of(f"{date}T{time[:5]}", id_of), leg.get(f'{side}_day_id')
+            if have != want:
+                out.append(f"leg {i + 1} {word} {date} {time[:5]} is filed on day {have}, the 04:00 rule says {want if want is not None else 'no day'}: rmp check {trip} --fix writes it")
     return out
 
 
@@ -2514,6 +2648,7 @@ def cmd_fill(api: Api, args) -> None:
     dismissed = sorted(k for k in fresh if k not in rewrite.values() and line_of[k] in remembered)
     to_add = [k for k in fresh if k not in rewrite.values() and k not in dismissed]
     updated = 0
+    gone: list[str] = []  # P9 R5 (Opus 2): each removed ⚙ row is named, not only counted
     for key, nid in old_auto.items():
         if key in wanted:
             kept += 1
@@ -2528,9 +2663,11 @@ def cmd_fill(api: Api, args) -> None:
             continue
         api.call('DELETE', f'/trips/{tid}/days/{key[0]}/notes/{nid}')
         removed += 1
+        gone.append(f"{date_of.get(key[0])} {key[1]} {key[2][len(AUTO) + 1:] if key[2].startswith(AUTO) else key[2]}")
     for did, nid in dup_auto:
         api.call('DELETE', f'/trips/{tid}/days/{did}/notes/{nid}')
         removed += 1
+        gone.append(f"{date_of.get(did)} duplicate ⚙ row #{nid}")
     for did, t, text in to_add:
         ids = people_for(did, text, t)
         api.call('POST', f'/trips/{tid}/days/{did}/notes', {'text': text, 'time': t, **({'rmp_people': ids} if ids else {})})
@@ -2562,6 +2699,9 @@ def cmd_fill(api: Api, args) -> None:
         print(f'  TOO TIGHT: {line}', file=sys.stderr)
     for line in checks:
         print(f'  CHECK: {line}', file=sys.stderr)
+    if gone:
+        print(f"  REMOVED: {len(gone)} ⚙ row(s) no longer on the plan (the plan's people, bookings or rules changed): "
+              + '; '.join(gone[:20]) + (' …' if len(gone) > 20 else ''), file=sys.stderr)
     if dismissed:
         print(f"  DISMISSED: {len(dismissed)} ⚙ row(s) the chief deleted were not added again; delete their lines in the "
               f"{mem_title!r} note to bring them back: " + '; '.join(f"{date_of.get(did)} {t} {text[2:]}" for did, t, text in dismissed[:12]), file=sys.stderr)
@@ -2703,6 +2843,30 @@ def refile_bookings(api: Api, tid: int, bad: list[dict]) -> None:
                   **({'end_day_id': r['_rally_end_day']} if r.get('_rally_end_day') else {'end_day_id': None} if r.get('_clear_end') else {})})
 
 
+def crew_map_estimates(api: Api, trip_id: int) -> dict:
+    """Drives the crew link's map shows as dashed estimates, per day id: legs with no saved road (Panel v1 R2, Opus F1).
+    Empty when the trip has no share link or the link has no map."""
+    try:
+        cur = api.call('GET', f"/trips/{trip_id}/share-link", ok404=True)
+        tok = cur.get('token') if isinstance(cur, dict) else None
+        if not isinstance(tok, str) or not tok:
+            return {}
+        shared = api.call('GET', f"/shared/{tok}", ok404=True)
+    except SystemExit:
+        return {}
+    legs = shared.get('rmp_roads') if isinstance(shared, dict) else None
+    # The whole answer has the expected shape, or nothing is reported: never a partial count (Panel v1 R3).
+    if not isinstance(legs, list) or not all(
+            isinstance(l, dict) and isinstance(l.get('routed'), bool) and isinstance(l.get('day'), int) and not isinstance(l.get('day'), bool)
+            and isinstance(l.get('path'), list) for l in legs):
+        return {}
+    out: dict = {}
+    for leg in legs:
+        if not leg['routed']:
+            out[leg['day']] = out.get(leg['day'], 0) + 1
+    return out
+
+
 def cmd_check(api: Api, args) -> None:
     t = find_trip(api, args.trip)
     b = api.call('GET', f"/trips/{t['id']}/bundle")
@@ -2736,11 +2900,15 @@ def cmd_check(api: Api, args) -> None:
         print(f'  gave {len(tags)} row(s) their people from a "[…]" tag')
         tags = []
     print(f"{t['title']} (#{t['id']}) {t.get('start_date')} → {t.get('end_date')}")
+    estimates = crew_map_estimates(api, t['id'])
     for d in sorted(b['days'], key=lambda d: d['day_number']):
         a = d.get('assignments', [])
         n = d.get('notes_items', [])
         auto = sum(1 for x in n if str(x.get('text', '')).startswith(AUTO))
         print(f"  {d['date']} {d.get('title') or '':28} stops {len(a):3}  notes {len(n):3}  ⚙ {auto}")
+        if estimates.get(d['id']):
+            k = estimates[d['id']]
+            print(f"    crew map: {k} drive{'s' if k != 1 else ''} not routed yet (dashed); open this day on the planner's map to save {'them' if k != 1 else 'it'}")
     # The crew: the owner and the plan's guests, as the app counts them; an admin or agent that set the plan up is not
     # a person on it (P5 R3, Opus R3-8, Neon).
     crew = [m for m in b.get('members', []) if m.get('is_guest') or str(m.get('username') or '').startswith('guest-') or m.get('id') == t.get('user_id')]
@@ -2757,6 +2925,7 @@ def cmd_check(api: Api, args) -> None:
     # airport code; "MQT (ET) → Mystery" names none for its arrival, and "UIN" is not an airport the app knows (P5 R4–R5, Neon 3).
     # A plan that names people somewhere (row participants or booking travelers) tells "nobody" from "everyone".
     _named = any(a.get('participants') for d in b.get('days', []) for a in d.get('assignments', [])) or any(x.get('travelers') for x in b.get('reservations', []))
+    _rental_zones = booking_end_zones(api, t['id']) if any(str(x.get('type') or '').lower() == 'car' for x in b.get('reservations', [])) else {}
     for r in b.get('reservations', []):
         if r.get('accommodation_id') is not None:
             continue
@@ -2774,6 +2943,17 @@ def cmd_check(api: Api, args) -> None:
                 print(f"  ⚠ people: '{(r.get('title') or '')[:50]}' has no travelers: the plan can't tell who {who_does} (its drives and the map treat it as nobody's)")
         for msg in leg_order_problems(r):
             print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
+        _ids = {d.get('date'): d['id'] for d in b.get('days', [])}
+        _fixed = fixed_leg_ids(r, _ids) if getattr(args, 'fix', False) else None
+        if _fixed is not None:
+            api.call('PUT', f"/trips/{t['id']}/reservations/{r['id']}", {'metadata': _fixed})
+            print(f"  fixed the leg filing days of '{(r.get('title') or '')[:50]}' (04:00 rule)")
+            r = {**r, 'metadata': _fixed}
+        for msg in leg_filing_problems(r, _ids, t['id']):  # the real trip id in the hint (P9 R5, Opus 4)
+            print(f"  ⚠ legs: '{(r.get('title') or '')[:50]}' {msg}")
+        _ro = rental_order_problem(r, _rental_zones)
+        if _ro:
+            print(f"  ⚠ rental: '{(r.get('title') or '')[:50]}' {_ro}")
         # Each end's zone basis by the shared rule (flight_ends = rally.ts bookingEnds): a zone written for it, a known
         # airport named for it, or the booking's linked place (P6 R2, Sol 2: "MSP 13:10 (CT), arrival ABE 15:30" has none
         # for its arrival, whatever the separator). A typed Flight/Rental's own endpoint zones come first (P7).
@@ -2816,6 +2996,8 @@ def cmd_check(api: Api, args) -> None:
         else:
             print(f"  ⚠ track: '{p['name']}' has no line of its own; {names} at the same pin have one, and none is clearly this stage's"
                   f" (drives run via the pin, marked est.): pick the one that is this stage's line and run rmp track TRIP '{p['name']}' --from-venue ID --remove-source")
+    for msg in duplicate_track_venues(b):
+        print(f"  ⚠ track: {msg}")
     # A stage line saved finish → start: its drives run via the pin until it is reversed (P6 R1, Opus N2).
     for p in _pl:
         try:

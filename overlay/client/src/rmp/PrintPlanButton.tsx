@@ -1,15 +1,11 @@
-// RMP: "Print plan" and "Fuel" pills in the trip header (desktop). Open the Radix printout
-// and the fuel planner.
-import { Fuel, Printer } from 'lucide-react'
+// RMP: the "Print plan" pill in the trip header (desktop): opens the Radix printout. (P9: the Fuel pill is gone; the fuel
+// plan works itself out in the Fuel and Car notes, and /trips/:id/fuel opens the Fuel note.)
+import { Printer } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router'
 
 export function rmpPrintPath(tripId: number | string, mine = false): string {
   return `/trips/${tripId}/print${mine ? '?mine=1' : ''}`
-}
-
-export function rmpFuelPath(tripId: number | string): string {
-  return `/trips/${tripId}/fuel`
 }
 
 function Pill({ to, icon: Icon, label }: { to: string; icon: LucideIcon; label: string }) {
@@ -28,7 +24,6 @@ export default function PrintPlanButton({ tripId }: { tripId: number | string })
   return (
     <>
       <Pill to={rmpPrintPath(tripId)} icon={Printer} label="Print plan" />
-      <Pill to={rmpFuelPath(tripId)} icon={Fuel} label="Fuel" />
     </>
   )
 }

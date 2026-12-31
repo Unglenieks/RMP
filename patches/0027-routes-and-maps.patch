@@ -1,12 +1,12 @@
 diff --git a/client/src/components/Map/dayRoutePlan.ts b/client/src/components/Map/dayRoutePlan.ts
-index 967b8f7..69b1b20 100644
+index 967b8f7..1222bd0 100644
 --- a/client/src/components/Map/dayRoutePlan.ts
 +++ b/client/src/components/Map/dayRoutePlan.ts
 @@ -4,6 +4,7 @@ import { getDayBookendHotels, shouldDrawMorningLeg, shouldDrawEveningLeg, type C
  import { withinDriveRange } from '@trek/shared/roadtrip'
  import type { Accommodation, AssignmentsMap, Day, Place, Reservation } from '../../types'
  import { projectedById, type TourStageStops } from './dayTourProjection'
-+import { rmpIsFlightLike, rmpRouteGroups, rmpSplitAtStages, rmpStageIn, rmpStageOut, rmpStageRows, rmpTooFarToDrive, rmpRouteWhoOf, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
++import { rmpIsFlightLike, rmpRouteGroups, rmpSplitAtStages, rmpStageIn, rmpStageOut, rmpStageRows, rmpTooFarToDrive, rmpDayNamesPeople, rmpRouteEnds, rmpRouteWhoOf, rmpTravelerIds } from '../../rmp/routeGroups' // RMP
  
  export const TRANSPORT_TYPES = ['flight', 'train', 'bus', 'car', 'taxi', 'bicycle', 'cruise', 'ferry', 'cable_car', 'transit', 'transport_other']
  
@@ -20,7 +20,7 @@ index 967b8f7..69b1b20 100644
      dayId,
      dayAssignmentIds: da.map(a => a.id),
      days: allDays,
-@@ -88,9 +90,9 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -88,9 +90,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
    const projected = projectedById(da, input.toursEnabled ?? false, input.places, input.tourStageStops)
  
    type Entry =
@@ -29,10 +29,11 @@ index 967b8f7..69b1b20 100644
      | { kind: 'tour'; start: { lat: number; lng: number } | null; end: { lat: number; lng: number } | null; pos: number; time: string | null; mode: string | null; incoming: string | null }
 -    | { kind: 'transport'; from: { lat: number; lng: number } | null; to: { lat: number; lng: number } | null; pos: number; carrier: boolean }
 +    | { kind: 'transport'; from: { lat: number; lng: number } | null; to: { lat: number; lng: number } | null; pos: number; carrier: boolean; flight?: boolean; who?: number[] }
++  const rmpNamesPeople = rmpDayNamesPeople(merged.map(it => (it.type === 'place' || it.type === 'transport' ? it.data : {}))) // RMP (P9)
    const entries: Entry[] = merged.flatMap((item): Entry[] => {
      if (item.type === 'place') {
        const a = item.data
-@@ -108,11 +110,12 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -108,11 +111,13 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
          mode: (a as { leg_transport_mode?: string | null }).leg_transport_mode ?? null,
          // Boundary-leg mode (#1281 follow-up): mode of the leg arriving at this place.
          incoming: (a as { incoming_leg_transport_mode?: string | null }).incoming_leg_transport_mode ?? null,
@@ -40,13 +41,15 @@ index 967b8f7..69b1b20 100644
        }]
      }
      if (item.type !== 'transport') return []
-     const { from, to } = getTransportRouteEndpoints(item.data, dayId)
+-    const { from, to } = getTransportRouteEndpoints(item.data, dayId)
 -    return [{ kind: 'transport', from, to, pos: item.sortKey, carrier: isCarrierTransport(item.data) }]
++    // RMP: a Flight or Rental car nobody is on is no run's end on a day that names people (P9, Opus 2).
++    const { from, to } = rmpRouteEnds(item.data, rmpNamesPeople, () => getTransportRouteEndpoints(item.data, dayId))
 +    return [{ kind: 'transport', from, to, pos: item.sortKey, carrier: isCarrierTransport(item.data), flight: rmpIsFlightLike(item.data), who: rmpRouteWhoOf(item.data) }]
    })
  
    // Group located places into driving runs. A transport WITH a location anchors the
-@@ -130,7 +133,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -130,7 +135,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
      currentRun = []
      runHasPlace = false
    }
@@ -58,7 +61,7 @@ index 967b8f7..69b1b20 100644
      if (entry.kind === 'tour') {
        if (entry.start) {
          const prev = currentRun[currentRun.length - 1]
-@@ -148,6 +154,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -148,6 +156,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
        // The open run may be nothing but a far-away arrival endpoint — break rather
        // than draw the ocean.
        if (prev && !prev.isPlace && !withinDriveRange(prev, entry)) closeRun()
@@ -66,7 +69,7 @@ index 967b8f7..69b1b20 100644
        currentRun.push({ lat: entry.lat, lng: entry.lng, isPlace: true, leg_transport_mode: entry.mode, incoming_leg_transport_mode: entry.incoming, assignmentId: entry.id })
        runHasPlace = true
      } else if (entry.from || entry.to) {
-@@ -155,9 +162,14 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -155,9 +164,14 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
        if (entry.from && (!prev || withinDriveRange(prev, entry.from))) currentRun.push({ ...entry.from, isPlace: false })
        closeRun()
        if (entry.to) currentRun.push({ ...entry.to, isPlace: false })
@@ -81,7 +84,7 @@ index 967b8f7..69b1b20 100644
  
    // Bookend the route with the day's accommodation, so the drawn line matches the
    // sidebar's hotel legs.
-@@ -205,8 +217,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -205,8 +219,10 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
    // air/rail/sea — the check-in hotel is then the day's destination and the
    // check-out hotel its origin, which the no-time bookend default respects (#2157).
    const dayHasCarrier = dayTransports.some(r => hasCarrierEndpointOnDay(r, dayId))
@@ -94,7 +97,7 @@ index 967b8f7..69b1b20 100644
    const morningHotel = hotelPt(bookends?.morning, 'morning')
    const eveningHotel = hotelPt(bookends?.evening, 'evening')
    const drawMorning = !!bookends && !!day && !(firstStop?.kind === 'tour' && !firstStop.start) && shouldDrawMorningLeg(bookends, day, edgeInfo(firstStop, 'first'), dayHasCarrier)
-@@ -214,7 +228,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
+@@ -214,7 +230,7 @@ export function buildDayRouteRuns(dayId: number, input: DayRouteInputs): DayRout
    const drawEvening = !!bookends && !!day && !(lastStop?.kind === 'tour' && !lastStop.end) && shouldDrawEveningLeg(bookends, day, edgeInfo(lastStop, 'last'), dayHasCarrier)
      && (!eveningHotel || !lastWay || lastWay.isPlace || withinDriveRange(eveningHotel, lastWay))
    const runsWithHotel: DayRoutePoint[][] = withHotelBookends(

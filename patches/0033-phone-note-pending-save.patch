@@ -1,0 +1,228 @@
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useEffect, useRef, useState } from 'react'
++import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+ import Markdown from 'react-markdown'
+ import remarkGfm from 'remark-gfm'
+ import remarkBreaks from 'remark-breaks'
+@@ -26,6 +26,8 @@
+ import { offlineOr } from '../../../../utils/needsConnection'
+ import RmpNoteFuelPlan from '../../../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
++import { useAuthStore } from '../../../../store/authStore'
++import { beginNoteWrite, usePendingNote, noteReceipt, useInheritedWrites } from '../../../../rmp/phoneNoteWrites'
+ import { RmpGrowTextarea } from '../../../../rmp/GrowTextarea'
+ 
+ interface MCollabNotesProps {
+@@ -59,11 +61,17 @@
+  * item), built in the same visual language as MTransportsTab.
+  */
+ export default function MCollabNotes({ planner }: MCollabNotesProps) {
++  const userId = useAuthStore(state => state.user?.id)
++  return <NoteBoard key={JSON.stringify([userId, planner.tripId])} planner={planner} />
++}
++
++function NoteBoard({ planner }: MCollabNotesProps) {
+   const { t, tripId, toast } = planner
+   const canEdit = planner.can('collab_edit', planner.trip)
+   const canUploadFiles = planner.can('file_upload', planner.trip)
+ 
+   const { notes, setNotes, loading, uploadNoteFiles } = useCollabNotesData({ tripId, t, toast })
++  useInheritedWrites(tripId, loading, setNotes)
+   const [activeCategory, setActiveCategory] = useState<string | null>(null)
+   const [formTarget, setFormTarget] = useState<NoteFormTarget | null>(null)
+   const [viewingNote, setViewingNote] = useState<CollabNoteData | null>(null)
+@@ -100,10 +108,12 @@
+     data: { title?: string; content?: string; category?: string; color?: string; pinned?: boolean; website?: string | null },
+     pendingFiles: File[] = [],
+   ) => {
++    const publish = noteReceipt(tripId, noteId)
+     let updated: CollabNoteData | undefined
+     try {
+       const res = (await collabApi.updateNote(tripId, noteId, data)) as NoteResponse
+       updated = res.note
++      if (updated) publish(updated)
+     } catch {
+       toast.error(offlineOr(t, t('common.error')))
+       throw new Error('update failed')
+@@ -356,7 +366,7 @@
+   )
+ }
+ 
+-function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onClose, onSubmit, onDeleteExistingFile, t, rmpNotes = [] }: {
++export function NoteFormSheet({ open, target, categories, colorMap, canUploadFiles, onClose, onSubmit, onDeleteExistingFile, t, rmpNotes = [] }: {
+   open: boolean
+   target: NoteFormTarget | null
+   categories: string[]
+@@ -384,23 +394,36 @@
+   const [submitting, setSubmitting] = useState(false)
+   const fileInputRef = useRef<HTMLInputElement>(null)
+ 
+-  useEffect(() => {
++  // The sheet stays mounted across drafts. A completed request may only
++  // close or unlock the draft that started it, even on same-note reopen.
++  const activeSave = useRef<symbol | null>(null)
++  const pending = usePendingNote(note)
++
++  useLayoutEffect(() => {
+     if (!open) return
+-    setTitle(note?.title || '')
+-    setContent(note?.content || '')
+-    setCategory(note?.category || null)
++    setSubmitting(false)
++    // Seed once on open. A late response must never reset subsequent edits.
++    const draft = pending ?? note
++    setTitle(draft?.title || '')
++    setContent(draft?.content || '')
++    setCategory(draft?.category || null)
+     setAddingCategory(false)
+     setNewCategoryDraft('')
+-    setWebsite(note?.website || '')
++    setWebsite(draft?.website || '')
+     setPendingFiles([])
+     setExistingFiles(note?.attachments || [])
+     setRemovedFileIds([])
+-  }, [open, note])
+-
+-  const canSubmit = title.trim().length > 0 && !submitting
++    return () => { activeSave.current = null }
++  }, [open, target])
++
++  const canSubmit = title.trim().length > 0 && !submitting && !pending
+ 
+   const handleSubmit = async () => {
+-    if (!canSubmit) return
++    if (!open || !canSubmit || activeSave.current) return
++    const release = note && beginNoteWrite(note, { title, content, category, website })
++    if (note && !release) return
++    const request = Symbol()
++    activeSave.current = request
+     setSubmitting(true)
+     try {
+       await onSubmit({
+@@ -416,15 +439,20 @@
+       if (note) {
+         for (const fileId of removedFileIds) await onDeleteExistingFile(note.id, fileId)
+       }
+-      onClose()
++      if (activeSave.current === request) onClose()
+     } catch {
+       // onSubmit already surfaced a toast
+     } finally {
+-      setSubmitting(false)
++      release?.()
++      if (activeSave.current === request) {
++        activeSave.current = null
++        setSubmitting(false)
++      }
+     }
+   }
+ 
+   const confirmNewCategory = () => {
++    if (activeSave.current) return
+     const name = newCategoryDraft.trim()
+     if (name) setCategory(name)
+     setAddingCategory(false)
+@@ -446,7 +474,8 @@
+           type="text"
+           dir="auto"
+           value={title}
+-          onChange={e => setTitle(e.target.value)}
++          readOnly={submitting}
++          onChange={e => { if (!activeSave.current) setTitle(e.target.value) }}
+           maxLength={200}
+           placeholder={t('collab.notes.titlePlaceholder')}
+           className={FIELD_CLS}
+@@ -457,7 +486,8 @@
+           data-rmp-note-content
+           dir="auto"
+           value={content}
+-          onChange={e => setContent(e.target.value)}
++          readOnly={submitting}
++          onChange={e => { if (!activeSave.current) setContent(e.target.value) }}
+           rows={5}
+           placeholder={t('collab.notes.contentPlaceholder')}
+           className={FIELD_AREA_CLS}
+@@ -474,6 +504,7 @@
+               <button
+                 key={cat}
+                 type="button"
++                disabled={submitting}
+                 onClick={() => setCategory(prev => (prev === cat ? null : cat))}
+                 className="rounded-full px-3 py-[5px] font-geist text-[0.6875rem] font-bold"
+                 style={{
+@@ -491,13 +522,15 @@
+               <input
+                 autoFocus
+                 value={newCategoryDraft}
+-                onChange={e => setNewCategoryDraft(e.target.value)}
++                readOnly={submitting}
++                onChange={e => { if (!activeSave.current) setNewCategoryDraft(e.target.value) }}
+                 onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmNewCategory() } }}
+                 placeholder={t('collab.notes.newCategory')}
+                 className="w-[130px] rounded-full border border-[color:var(--m-rowbr)] bg-[color:var(--m-ic)] px-3 py-[5px] font-[inherit] text-[0.6875rem] text-m-ink outline-none placeholder:text-m-faint"
+               />
+               <button
+                 type="button"
++                disabled={submitting}
+                 onClick={confirmNewCategory}
+                 aria-label={t('common.add')}
+                 className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full bg-m-act text-m-actfg"
+@@ -508,6 +541,7 @@
+           ) : (
+             <button
+               type="button"
++              disabled={submitting}
+               onClick={() => setAddingCategory(true)}
+               className="flex items-center gap-1 rounded-full border border-dashed border-[color:var(--m-rowbr)] px-3 py-[5px] font-geist text-[0.6875rem] font-bold text-m-faint"
+             >
+@@ -522,7 +556,8 @@
+           inputMode="url"
+           dir="ltr"
+           value={website}
+-          onChange={e => setWebsite(e.target.value)}
++          readOnly={submitting}
++          onChange={e => { if (!activeSave.current) setWebsite(e.target.value) }}
+           placeholder={t('collab.notes.websitePlaceholder')}
+           className={FIELD_CLS}
+         />
+@@ -533,11 +568,12 @@
+             <input
+               ref={fileInputRef}
+               type="file"
++              disabled={submitting}
+               multiple
+               className="hidden"
+               onChange={e => {
+                 const files = e.target.files
+-                if (files?.length) setPendingFiles(prev => [...prev, ...Array.from(files)])
++                if (!activeSave.current && files?.length) setPendingFiles(prev => [...prev, ...Array.from(files)])
+                 e.target.value = ''
+               }}
+             />
+@@ -550,6 +586,7 @@
+                   {f.original_name.length > 20 ? `${f.original_name.slice(0, 17)}...` : f.original_name}
+                   <button
+                     type="button"
++                    disabled={submitting}
+                     onClick={() => {
+                       setExistingFiles(prev => prev.filter(x => x.id !== f.id))
+                       setRemovedFileIds(prev => [...prev, f.id])
+@@ -569,6 +606,7 @@
+                   {f.name.length > 20 ? `${f.name.slice(0, 17)}...` : f.name}
+                   <button
+                     type="button"
++                    disabled={submitting}
+                     onClick={() => setPendingFiles(prev => prev.filter((_, j) => j !== i))}
+                     aria-label={t('collab.notes.removeFile', { name: f.name })}
+                     className="text-m-faint"
+@@ -579,6 +617,7 @@
+               ))}
+               <button
+                 type="button"
++                disabled={submitting}
+                 onClick={() => fileInputRef.current?.click()}
+                 aria-label={t('collab.notes.attachFiles')}
+                 className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[10px] border border-dashed border-[color:var(--m-rowbr)] text-m-faint"

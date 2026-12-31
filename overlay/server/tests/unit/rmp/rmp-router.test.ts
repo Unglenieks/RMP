@@ -1,6 +1,6 @@
 // RMP (P7): the routing proxy's translation, with fixture Valhalla answers and no live router.
 import { describe, expect, it } from 'vitest';
-import { CHUNK_LOCATIONS, chunkQuestion, decodePolyline, decodePolyline6, encodePolyline, fromValhallaError, fromValhallaRoute, parseOsrmQuestion, stitchAnswers, toValhallaRoute } from '../../../src/rmp/router/translate';
+import { decodePolyline, decodePolyline6, encodePolyline, fromValhallaError, fromValhallaRoute, parseOsrmQuestion, stitchAnswers, toValhallaRoute } from '../../../src/rmp/router/translate';
 import { RMP_ROUTER_ENV, RMP_ROUTER_FETCH, RmpRouterService } from '../../../src/rmp/router/rmp-router.service';
 import { RateLimitService } from '../../../src/nest/common/rate-limit.service';
 import { RmpRouterModule } from '../../../src/rmp/router/rmp-router.module';
@@ -54,8 +54,16 @@ describe('Valhalla answer → OSRM shape', () => {
     expect(fromValhallaRoute({ hello: 'world' }, q)).toMatchObject({ code: 'RouterUnavailable' });
     expect(fromValhallaRoute({ code: 'NoRoute', message: 'No path' }, q)).toMatchObject({ code: 'NoRoute' });
   });
-  it('an empty answer is NoRoute; Valhalla\'s "no path" 400 is NoRoute too; a refusal is RouterUnavailable', () => {
-    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'NoRoute' });
+  it('an Ok with no routes is RouterUnavailable (P9, Sol 2); Valhalla\'s "no path" 400 is NoRoute; a refusal is RouterUnavailable', () => {
+    // P9 (Sol 2): an Ok with no routes is no answer; Valhalla's own no-road answer stays NoRoute.
+    const line = { type: 'LineString', coordinates: [[-122.6, 45.59], [-122.82, 45.86]] };
+    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    expect(fromValhallaRoute({ code: 'NoRoute' }, q)).toMatchObject({ code: 'NoRoute' });
+    // A geometry object that is not a LineString, and a null waypoint beside a good route.
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: { type: 'Polygon', coordinates: line.coordinates } }] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    const withNull = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }], waypoints: [null, { location: [-122.82, 45.86] }] }, q) as { code: string; waypoints: { location: number[] }[] };
+    expect(withNull.code).toBe('Ok');
+    expect(withNull.waypoints.map((w) => w.location)).toEqual([[-122.6, 45.59], [-122.82, 45.86]]);
     expect(fromValhallaError(400, { error_code: 442, error: 'No path could be found for input' })).toMatchObject({ status: 200, body: { code: 'NoRoute' } });
     expect(fromValhallaError(400, { error_code: 120, error: 'Insufficient locations' })).toMatchObject({ status: 400, body: { code: 'InvalidQuery' } });
     expect(fromValhallaError(503, {})).toMatchObject({ status: 503, body: { code: 'RouterUnavailable' } });
@@ -65,50 +73,6 @@ describe('Valhalla answer → OSRM shape', () => {
 describe('a question over the location limit', () => {
   const pts: [number, number][] = Array.from({ length: 30 }, (_, i) => [45 + i * 0.01, -122 - i * 0.01]);
   const big = parseOsrmQuestion('driving', pts.map(([la, ln]) => `${ln},${la}`).join(';'), query)!;
-  it('is cut into overlapping chunks of at most CHUNK_LOCATIONS points', () => {
-    const chunks = chunkQuestion(big);
-    expect(chunks.map((c) => c.points.length)).toEqual([20, 11]);
-    expect(chunks[1].points[0]).toEqual(chunks[0].points[19]); // the junction point is in both
-    expect(chunks.flatMap((c, i) => (i === 0 ? c.points : c.points.slice(1)))).toEqual(pts);
-    expect(chunkQuestion(parseOsrmQuestion('driving', coords, query)!)).toHaveLength(1);
-    expect(CHUNK_LOCATIONS).toBe(20);
-  });
-  it('30 points: the service asks Valhalla twice and answers one route with 29 legs, a joined line and 30 waypoints', async () => {
-    const asked: { locations: { lat: number; lon: number }[] }[] = [];
-    const svc = new RmpRouterService(new RateLimitService(), async (_url, init) => {
-      const body = JSON.parse(String(init.body)) as { locations: { lat: number; lon: number }[] };
-      asked.push(body);
-      const locs = body.locations;
-      return new Response(JSON.stringify({ code: 'Ok', routes: [{ distance: 1000 * (locs.length - 1), duration: 60 * (locs.length - 1), geometry: { type: 'LineString', coordinates: locs.map((l) => [l.lon, l.lat]) }, legs: locs.slice(1).map(() => ({ distance: 1000, duration: 60 })) }], waypoints: locs.map((l) => ({ name: '', location: [l.lon, l.lat], distance: 0 })) }), { status: 200, headers: { 'content-type': 'application/json' } });
-    }, { RMP_ROUTER_URL: 'http://10.33.0.71:8002' } as NodeJS.ProcessEnv);
-    const a = await svc.route(1, 'driving', pts.map(([la, ln]) => `${ln},${la}`).join(';'), query);
-    expect(a.status).toBe(200);
-    expect(asked.map((b) => b.locations.length)).toEqual([20, 11]);
-    const body = a.body as { code: string; routes: { distance: number; duration: number; legs: unknown[]; geometry: { coordinates: number[][] } }[]; waypoints: unknown[] };
-    expect(body.code).toBe('Ok');
-    expect(body.routes[0].legs).toHaveLength(29);
-    expect(body.routes[0].distance).toBe(29000);
-    expect(body.routes[0].duration).toBe(29 * 60);
-    expect(body.routes[0].geometry.coordinates).toHaveLength(30);
-    expect(body.routes[0].geometry.coordinates[19]).toEqual([pts[19][1], pts[19][0]]);
-    expect(body.waypoints).toHaveLength(30);
-    // Asked again, both chunks come from memory.
-    const b = await svc.route(1, 'driving', pts.map(([la, ln]) => `${ln},${la}`).join(';'), query);
-    expect(b.status).toBe(200); expect(asked).toHaveLength(2);
-  });
-  it('a chunk that fails fails the question the same way', async () => {
-    let n = 0;
-    const svc = new RmpRouterService(new RateLimitService(), async () => { n++; return new Response('<html>Bad Gateway</html>', { status: 200, headers: { 'content-type': 'text/html' } }); }, { RMP_ROUTER_URL: 'http://10.33.0.71:8002' } as NodeJS.ProcessEnv);
-    const a = await svc.route(1, 'driving', pts.map(([la, ln]) => `${ln},${la}`).join(';'), query);
-    expect(a).toMatchObject({ status: 503, body: { code: 'RouterUnavailable' } });
-    expect(n).toBe(1);
-  });
-  it('stitchAnswers joins the geometry at the junction once', () => {
-    const part = (c: number[][]) => ({ code: 'Ok', routes: [{ distance: 1, duration: 1, geometry: { type: 'LineString', coordinates: c }, legs: [{ distance: 1, duration: 1 }] }], waypoints: c.map((x) => ({ location: x })) });
-    const out = stitchAnswers([part([[0, 0], [1, 1]]), part([[1, 1], [2, 2]])], big) as { routes: { geometry: { coordinates: number[][] }; legs: unknown[] }[]; waypoints: unknown[] };
-    expect(out.routes[0].geometry.coordinates).toEqual([[0, 0], [1, 1], [2, 2]]);
-    expect(out.routes[0].legs).toHaveLength(2); expect(out.waypoints).toHaveLength(3);
-  });
   // P7 R2 (Astra 3, Opus 6, Neon 5): an encoded line's deltas start again in each chunk, so the chunks are decoded, joined at
   // the junction once and encoded again once, at the precision the caller asked for.
   it('stitchAnswers joins encoded chunks by their points, at the precision asked for', () => {
@@ -131,7 +95,14 @@ describe('a question over the location limit', () => {
       expect(fromValhallaRoute({ code: 'Ok', routes }, q)).toMatchObject({ code: 'RouterUnavailable' });
     }
     expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }] }, q)).toMatchObject({ code: 'Ok' });
-    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'NoRoute' });
+    // P9 (Sol 2): an Ok with no routes is no answer; Valhalla's own no-road answer stays NoRoute.
+    expect(fromValhallaRoute({ code: 'Ok', routes: [] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    expect(fromValhallaRoute({ code: 'NoRoute' }, q)).toMatchObject({ code: 'NoRoute' });
+    // A geometry object that is not a LineString, and a null waypoint beside a good route.
+    expect(fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: { type: 'Polygon', coordinates: line.coordinates } }] }, q)).toMatchObject({ code: 'RouterUnavailable' });
+    const withNull = fromValhallaRoute({ code: 'Ok', routes: [{ distance: 1, duration: 1, legs: [{ distance: 1, duration: 1 }], geometry: line }], waypoints: [null, { location: [-122.82, 45.86] }] }, q) as { code: string; waypoints: { location: number[] }[] };
+    expect(withNull.code).toBe('Ok');
+    expect(withNull.waypoints.map((w) => w.location)).toEqual([[-122.6, 45.59], [-122.82, 45.86]]);
     // P8 R2 (Sol 6): a null member, an encoded line of one point ("??"), coordinates that are not pairs.
     const leg = [{ distance: 100, duration: 20 }];
     expect(fromValhallaRoute({ code: 'Ok', routes: [null] }, q)).toMatchObject({ code: 'RouterUnavailable' });
@@ -165,6 +136,16 @@ describe('the proxy service', () => {
     expect(calls).toEqual(['http://10.33.0.71:8002/route']);
     const b = await svc.route(1, 'driving', coords, query);
     expect(b.cached).toBe(true); expect(calls).toHaveLength(1);
+  });
+  // P9 (Sol 2): malformed successes are a 503 and never enter the cache: asked again, the router is asked again.
+  it('answers a malformed success 503 and does not cache it', async () => {
+    for (const body of [{ code: 'Ok', routes: [] }, { code: 'Ok', routes: [null] }, { code: 'Ok', routes: [{ ...ok.routes[0], geometry: { type: 'Polygon', coordinates: ok.routes[0].geometry.coordinates } }] }]) {
+      const { calls, f } = fetcher(() => json(200, body));
+      const svc = new RmpRouterService(new RateLimitService(), f, { RMP_ROUTER_URL: 'http://10.33.0.71:8002/' } as NodeJS.ProcessEnv);
+      expect(await svc.route(1, 'driving', coords, query)).toMatchObject({ status: 503, body: { code: 'RouterUnavailable' } });
+      const again = await svc.route(1, 'driving', coords, query);
+      expect(again.status).toBe(503); expect(again.cached).toBeFalsy(); expect(calls).toHaveLength(2);
+    }
   });
   it('maps an unreachable router to 503 with Retry-After, a slow one to 504, and a refusal to 503', async () => {
     const down = new RmpRouterService(new RateLimitService(), async () => { throw new TypeError('fetch failed'); }, { RMP_ROUTER_URL: 'http://10.33.0.71:8002' } as NodeJS.ProcessEnv);

@@ -1,0 +1,57 @@
+.cb {
+  --ink:var(--text-primary,var(--m-text,CanvasText));
+  --edge:color-mix(in srgb,currentColor 17%,transparent);
+  --aqua:#006d73;
+  color:var(--ink); font-size:14px; line-height:1.5; margin:10px 0 16px; min-width:0;
+  container-type:inline-size; overflow-wrap:anywhere;
+}
+:root.dark .cb,.dark .cb,[data-theme="dark"] .cb { --aqua:#58e4eb; --ink:#e6f0f6 }
+.cb h2,.cb h3 {font-size:16px;font-weight:750; margin:10px 0}
+.cb-card {margin:8px 0;border-radius:15px; border:1px solid var(--edge);overflow:clip;background:color-mix(in srgb,currentColor 3%,transparent)}
+.cb button,.cb a {display:inline-flex; align-items:center; justify-content:center;gap:7px; min-height:44px; padding:7px 12px; border-radius:10px; cursor:pointer; font-weight:650; color:var(--aqua)}
+.cb button:hover,.cb a:hover,.cb .cb-fold[aria-expanded=true] {background:color-mix(in srgb,var(--aqua) 11%,transparent)}
+.cb button:disabled {opacity:.55; cursor:default}
+.cb .cb-fold {display:flex;width:100%;padding:13px 14px; justify-content:flex-start; text-align:left; border-radius:0;gap:10px}
+.cb-fold strong {font-size:16px;color:var(--ink)}
+.cb-fold span {flex:1;text-align:right;font-size:13px}
+.cb-fold svg {flex-shrink:0}
+.cb-fold[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.cb-body {padding:12px;min-width:0}
+.cb-body[hidden] {display:none}
+.cb fieldset {min-width:0;padding:0;border:0;margin:0}
+.cb-fields {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(148px,100%),1fr));gap:12px;margin:8px 0}
+.cb label {font-size:13px;font-weight:600;display:block}
+.cb input:not([type=checkbox]),.cb select {display:block; width:100%; min-width:0; min-height:44px; font-size:16px; margin:4px 0; padding:8px; background:color-mix(in srgb,currentColor 5%,transparent);border:1px solid var(--edge);border-radius:9px;color:inherit}
+.cb select option {background:Canvas;color:CanvasText}
+.cb-copy label {padding:9px 0}
+.cb input[aria-invalid=true] {border-color:#db7519}
+.cb small {display:block;font-size:13px;font-weight:450}
+.cb .cb-warn,.cb [role=alert] {background:color-mix(in srgb,#f89f22 15%,transparent);border-inline-start:3px solid #d77b09;padding:9px 13px;margin:8px 0}
+.cb-actions,.cb-row {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;border-top:1px solid var(--edge);padding:8px 0 0}
+.cb-row a,.cb .cb-primary {background:#53e2e8;color:#082833}
+.cb .cb-primary:enabled:hover,.cb-row a:hover {background:#83f3f4}
+.cb .cb-system {color:inherit;font-size:12px}
+.cb-service {background:color-mix(in srgb,var(--aqua) 7%,Canvas);padding:14px;border-radius:12px; font-variant-numeric:tabular-nums;position:sticky;top:8px;z-index:2;box-shadow:0 6px 14px -10px rgba(0,0,0,.45)}
+/* The selected line clears the pinned stop card when it scrolls into view, on any width (Panel v1 R2 Astra 9). */
+.cb .cb-plan [aria-current=true] {scroll-margin:260px 0 24px}
+.cb-service strong {display:block; color:var(--aqua);font-size:clamp(20px,6cqw,32px);line-height:1.25;margin:3px 0 10px}
+.cb-service small {font-size:11px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;margin-top:16px}
+.cb-plan {overflow-x:auto;max-width:100%}
+/* The phone trip's dock shows below 768px wide: room below the last stop so it can scroll above it (Panel 2 R2 Neon 2). */
+@media (max-width:767px){.cb-plan {padding-bottom:120px}}
+.cb .cb-plan [aria-current=true] td {background:#baf0ed!important;color:#09202a!important;box-shadow:inset 0 2px #008994,inset 0 -2px #008994}
+.cb-plan .rmp-notefuel-plan {min-width:min(100%,560px)}
+.cb-plan th,.cb-plan td {overflow-wrap:normal;word-break:normal;hyphens:manual}
+@container (max-width:440px){.cb-body{padding:10px}.cb .cb-fold{padding:12px 10px;gap:6px}.cb-fold span{font-size:12px}.cb .cb-actions button{font-size:13px;padding:6px}.cb-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.cb-plan th{font-size:11px;letter-spacing:0}}
+
+.cb-extra {display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:8px 0;font-size:13px}
+.cb-extra div {display:contents}
+.cb-extra dt {font-weight:650}
+.cb-extra dd {margin:0}
+/* Phone: the stop card stays in view while its line of the plan scrolls in (Panel v1 R2 Opus F3), and the plan
+   leaves room under the floating notes pill and back button (Opus F6). */
+@media (max-width:480px){
+  .cb-service {position:sticky;top:64px;z-index:2;box-shadow:0 6px 14px -10px rgba(0,0,0,.45);background:color-mix(in srgb,var(--aqua) 7%,Canvas)}
+  .cb-plan {scroll-margin-top:72px;padding-top:44px;padding-bottom:120px} /* clear of the floating notes pill and back button (R4 Opus F3); room below the last stop so it can scroll above the phone bar (R6 Astra 3) */
+  .cb .cb-plan [aria-current=true] {scroll-margin:300px 0 96px}
+}

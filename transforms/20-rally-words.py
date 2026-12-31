@@ -94,7 +94,7 @@ replace(EN + 'shared.ts', [
     ("'shared.places': 'places'", "'shared.places': 'venues'"),
     ("'shared.places.one': 'place'", "'shared.places.one': 'venue'"),
     ("'shared.footerTagline': 'The travel planner you host yourself. Open source.'",
-     "'shared.footerTagline': 'Radix Racing Collective movement plan. Source code (AGPL):'"),
+     "'shared.footerTagline': 'Radix Racing Collective movement plan. AGPL source code'"),
 ])
 replace('client/src/pages/sharedTrip/SharedChrome.tsx', [
     ("""            Made with <Heart size={12} strokeWidth={2.4} className="fill-current text-danger" aria-label="love" /> by Maurice
@@ -334,3 +334,21 @@ replace(EN + 'airport.ts', [("'airport.searchPlaceholder': 'Airport code or city
 replace(EN + 'reservations.ts', [("'reservations.span.end': 'End',", "'reservations.span.end': 'End',\n  'reservations.span.until': 'Until',")])
 replace(EN + 'trip.ts', [("'trip.tabs.transports': 'Transports'", "'trip.tabs.transports': 'Flights & rentals'")])
 print(f'rally words: {count} strings')  # after every replace (P7 R2, Neon 6: it printed before the last ones)
+# Dashboard: the create and subscribe buttons still said "trip" (Panel v1 R1 Astra 10).
+replace(EN + 'dashboard.ts', [
+    ("'dashboard.newTrip': 'New Trip'", "'dashboard.newTrip': 'New plan'"),
+    ("'dashboard.mobile.newTrip': 'New Trip'", "'dashboard.mobile.newTrip': 'New plan'"),
+    ("'dashboard.createTrip': 'Create New Trip'", "'dashboard.createTrip': 'Create new plan'"),
+    ("'dashboard.subscribeAllTrips': 'Subscribe to all trips'", "'dashboard.subscribeAllTrips': 'Subscribe to all plans'"),
+    ("'dashboard.confirm.copy.confirm': 'Copy trip'", "'dashboard.confirm.copy.confirm': 'Copy plan'"),
+])
+# Example values that still said "trek" (Panel v1 R1 Neon 6). docsync's /TREK is a real default folder and stays.
+replace(EN + 'settings.ts', [("'my-trek-alerts'", "'my-rmp-alerts'")])
+replace(EN + 'admin.ts', [("'trek-admin-alerts'", "'rmp-admin-alerts'"), ('e.g. trek.example.org.', 'e.g. rmp.example.org.'), ('e.g. https://trek.example.org.', 'e.g. https://rmp.example.org.')])
+replace(EN + 'help.ts', [('such as trek.example.org,', 'such as rmp.example.org,'), ('(trek+…@your-domain)', '(rmp+…@your-domain)')])
+replace(EN + 'storage.ts', [('e.g. trek/prod.', 'e.g. rmp/prod.')])
+replace(EN + 'native.ts', [("'https://trek.example.com'", "'https://rmp.example.com'")])
+# The overview toggle's label (Panel v1 R3 Neon 4).
+replace(EN + 'map.ts', [("'map.overview.show': 'Show whole trip'", "'map.overview.show': 'Show whole plan'"), ("'map.overview.hide': 'Hide whole trip'", "'map.overview.hide': 'Hide whole plan'")])
+# The phone map's hint says "plan" like the overview buttons (Panel v1 R4/R5 Neon).
+replace(EN + 'mobileTrip.ts', [("'mobileTrip.rtNoDayHint': 'The map is showing the whole trip.", "'mobileTrip.rtNoDayHint': 'The map is showing the whole plan.")])

@@ -1,0 +1,86 @@
+diff --git a/client/src/components/Collab/CollabNotes.tsx b/client/src/components/Collab/CollabNotes.tsx
+--- a/client/src/components/Collab/CollabNotes.tsx
++++ b/client/src/components/Collab/CollabNotes.tsx
+@@ -28,6 +28,8 @@
+ import { safeExternalHref } from '../../utils/safeUrl'
+ import { useIsPhone } from '../../mobile/useIsPhone'
+ import { offlineOr } from '../../utils/needsConnection'
++import { noteReceipt, useInheritedWrites } from '../../rmp/phoneNoteWrites'
++import CrewBook, { ordinaryNotes } from '../../rmp/CrewBook'
+ import RmpNoteFuelPlan from '../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
+
+@@ -86,6 +88,7 @@
+     return NOTE_COLORS[Object.keys(categoryColors).length % NOTE_COLORS.length].value
+   }
+
++  useInheritedWrites(Number(tripId), loading, setNotes)
+   // ── Actions ──
+   const handleCreateNote = useCallback(async (data) => {
+     const pendingFiles = data._pendingFiles || []
+@@ -115,6 +118,7 @@
+   }, [tripId, toast, t, setNotes, uploadNoteFiles])
+
+   const handleUpdateNote = useCallback(async (noteId, data, opts: { silent?: boolean } = {}) => {
++    const publish = noteReceipt(Number(tripId), noteId)
+     let result
+     try {
+       result = await collabApi.updateNote(tripId, noteId, data)
+@@ -125,6 +129,7 @@
+     }
+     const updated = result?.note || result
+     if (updated) {
++      publish(updated)
+       setNotes(prev =>
+         prev.map(n => (n.id === noteId ? { ...n, ...updated } : n))
+       )
+@@ -203,7 +208,7 @@
+   // ── Derived data ──
+   const categories = [...new Set(notes.map(n => n.category).filter(Boolean))]
+
+-  const sortedNotes = [...notes]
++  const sortedNotes = ordinaryNotes(notes, notes)
+     .filter(n => activeCategory === null || n.category === activeCategory)
+     .sort((a, b) => {
+       // RMP: fill's own "⚙ fill memory" note goes after the crew's notes (P5 R1/R2, Opus).
+@@ -299,7 +304,8 @@
+   const isPhone = useIsPhone()
+   return (
+     <div style={{ flex: 1, overflowY: 'auto', padding: 12 }}>
+-      {sortedNotes.length === 0 ? (
++      <CrewBook remove={setPendingDeleteNoteId} key={tripId} tripId={Number(tripId)} notes={S.notes} canEdit={canEdit} edit={setEditingNote} view={setViewingNote} update={handleUpdateNote} create={S.handleCreateNote} />
++      {sortedNotes.length === 0 && S.notes.length > 0 ? null : sortedNotes.length === 0 ? (
+         /* ── Empty state ── */
+         <EmptyState scene="notes" title={t('collab.notes.empty')} />
+       ) : (
+diff --git a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+--- a/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
++++ b/client/src/mobile/screens/trip/tabs/MCollabNotes.tsx
+@@ -24,6 +24,7 @@
+   type CollabNoteFile,
+ } from '../../../../components/Collab/collabModel'
+ import { offlineOr } from '../../../../utils/needsConnection'
++import CrewBook, { ordinaryNotes } from '../../../../rmp/CrewBook'
+ import RmpNoteFuelPlan from '../../../../rmp/NoteFuelPlan' // RMP (P9): the Fuel and Car notes work out the fuel plan
+ import { rmpOpenNoteFromUrl } from '../../../../rmp/FuelPlanPage' // RMP: an old /fuel link opens the Fuel note
+ import { useAuthStore } from '../../../../store/authStore'
+@@ -80,7 +81,7 @@
+
+   const categories = noteCategoriesList(notes)
+   const colorMap = buildCategoryColorMap(notes)
+-  const sorted = sortNotes(notes, activeCategory)
++  const sorted = ordinaryNotes(notes, sortNotes(notes, activeCategory))
+
+   const handleCreate = useCallback(async (data: NoteFormSubmitData) => {
+     let created: CollabNoteData
+@@ -213,7 +214,9 @@
+         )}
+       </div>
+
+-      {sorted.length === 0 ? (
++      <CrewBook remove={setPendingDeleteId} key={tripId} tripId={tripId} notes={notes} canEdit={canEdit} edit={openNote} view={setViewingNote}
++        update={handleUpdate} create={data => handleCreate({ ...data, color: '#6366f1', pendingFiles: [], website: null })} />
++      {sorted.length === 0 && notes.length > 0 ? null : sorted.length === 0 ? (
+         <div className="flex min-h-full flex-1 flex-col items-center justify-center px-8 py-10 text-center">
+           <MDancingTrek scene="notes" className="mb-2" />
+           <p className="font-geist text-[0.8125rem] font-medium text-m-muted">{t('collab.notes.empty')}</p>

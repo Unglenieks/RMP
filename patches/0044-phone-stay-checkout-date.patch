@@ -1,0 +1,21 @@
+diff --git a/client/src/mobile/screens/trip/tabs/transportsModel.ts b/client/src/mobile/screens/trip/tabs/transportsModel.ts
+index f6bdf9e..d4b7627 100644
+--- a/client/src/mobile/screens/trip/tabs/transportsModel.ts
++++ b/client/src/mobile/screens/trip/tabs/transportsModel.ts
+@@ -91,11 +91,15 @@ export function cardWhen(
+   const rmpDays = (useTripStore.getState().days || []) as Day[]
+   const rmpDay = startDay || startDt.date ? rmpBookingDayLabel(rmpDays.length ? rmpDays : [startDay, endDay].filter((d): d is Day => !!d), { start: startDay, end: endDay }, startDt.date, endDt.date, dayLabel, { start: startDt.time, end: endDt.time }) : null
+   const rangeEnd = rmpDay?.range ? (endDay ?? startDay) : undefined
+-  const dayValue = rmpDay
++  const dayValue0 = rmpDay
+     ? rmpDay.label.replace(' → ', ' – ')
+     : startDt.date
+       ? fmtDate(startDt.date)
+       : '—'
++  // RMP: a stay over several nights with no linked end day shows its checkout date too (Panel v1 R3 Astra 7).
++  const dayValue = res.type === 'hotel' && !endDay && endDt.date && startDt.date && endDt.date !== startDt.date && !dayValue0.includes(' – ')
++    ? `${dayValue0} – ${fmtDate(endDt.date)}`
++    : dayValue0
+   // The same date the desktop card prints beside the day, so a long day title
+   // can never hide when the booking actually is.
+   const dayDate = startDay && !rmpDay?.datesOnly ? linkedDayDate(startDay, endDay, { start: startDt.date, end: endDt.date }, locale, ' – ') : null

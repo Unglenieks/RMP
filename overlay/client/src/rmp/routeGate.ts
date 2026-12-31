@@ -44,6 +44,10 @@ export function rmpGatedFetch(url: string, init?: RequestInit): Promise<Response
   const hit = (init?.method ?? 'GET') === 'GET' ? rmpCachedRoute(url) : null
   if (hit) return Promise.resolve(new Response(hit, { status: 200, headers: { 'Content-Type': 'application/json' } }))
   const run = chain.then(async () => {
+    // A second surface may have queued the same drive before the first completed.
+    if (init?.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    const arrived = (init?.method ?? 'GET') === 'GET' ? rmpCachedRoute(url) : null
+    if (arrived) return new Response(arrived, { status: 200, headers: { 'Content-Type': 'application/json' } })
     await wait(last + GAP_MS - Date.now(), init?.signal)
     last = Date.now()
     const res = await fetch(url, init)

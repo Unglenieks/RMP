@@ -1,3 +1,5 @@
+import { driveStatus, LOCAL_CHUNK_STOPS, type Point } from '../roadModel';
+
 // RMP (P7): the self-hosted router. The planner asks OSRM-shaped questions ("/route/v1/driving/<lng,lat;…>?overview=full&
 // geometries=geojson"); the proxy puts them to a Valhalla server (RMP_ROUTER_URL) and answers in OSRM's shape, so the
 // browser's parsing (RouteCalculator) is unchanged and no third-party router is asked. Pure functions, unit-tested with
@@ -104,10 +106,17 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
   if (routes.some((r) => !r || typeof r !== 'object' || Array.isArray(r))) return { code: 'RouterUnavailable', message: 'The router answered with a route that is not one' };
   if (a.code && a.code !== 'Ok') return { code: String(a.code), message: String(a.message ?? '') };
   if (!a.code && !Array.isArray(a.routes)) return { code: 'RouterUnavailable', message: 'The router answered without a code or routes' };
-  if (!routes.length) return { code: 'NoRoute', message: 'No route found between the points' };
+  // An "Ok" with no routes is no answer (P9, Sol 2); a real no-road answer comes as Valhalla's 442/171 or its own code.
+  if (!routes.length) return a.code === 'Ok' ? { code: 'RouterUnavailable', message: 'The router answered Ok without a route' } : { code: 'NoRoute', message: 'No route found between the points' };
   // A 200 "Ok" whose route is not a route (an empty object, legs missing or not numbers, no line when one was asked for) is
   // the router failing, not a zero-mile drive: unavailable, so the proxy neither answers nor caches it (P8 R1, Sol 6).
   const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const rmpVerifiedWaypoints = Array.isArray(a.waypoints) && a.waypoints.length === q.points.length &&
+    a.waypoints.every(w => {
+      const loc = w?.location;
+      return !Array.isArray(w) && Array.isArray(loc) && loc.length >= 2 &&
+        Number.isFinite(loc[0]) && Math.abs(loc[0]) <= 180 && Number.isFinite(loc[1]) && Math.abs(loc[1]) <= 90;
+    });
   const usable = (r: Record<string, unknown>) => {
     const legs = Array.isArray(r.legs) ? (r.legs as Record<string, unknown>[]) : null;
     if (!legs || legs.length !== q.points.length - 1) return false;
@@ -116,11 +125,27 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
     if (q.overview !== 'false') {
       // A line of at least two finite coordinate pairs, read as the planner will read it (an encoded "??" decodes to one
       // point at 0,0; P8 R2, Sol 6).
-      const g = r.geometry as { coordinates?: unknown[] } | string | undefined;
+      const g = r.geometry as { type?: unknown; coordinates?: unknown[] } | string | undefined;
+      if (g && typeof g === 'object' && g.type !== 'LineString') return false; // a Polygon label with valid pairs is no line (P9, Sol 2)
       const coords: unknown[] = typeof g === 'string' ? (() => { try { return decodePolyline6(g); } catch { return []; } })() : Array.isArray(g?.coordinates) ? g!.coordinates! : [];
       const pair = (c: unknown) => Array.isArray(c) && c.length >= 2 && finite(c[0]) && finite(c[1]) && Math.abs(c[0] as number) <= 180 && Math.abs(c[1] as number) <= 90;
-      const distinct = new Set(coords.filter(pair).map((c) => String(c)));
-      if (coords.length < 2 || !coords.every(pair) || distinct.size < 2) return false;
+      if (coords.length < 2 || !coords.every(pair)) return false;
+      // The map reads GeoJSON as longitude/latitude. A third ordinate never
+      // supplies an edge. A genuine same-location answer needs independent
+      // ordered positions and zero totals as well as zero per-leg metrics.
+      const xy = coords as number[][];
+      const flat = xy.every(p => p[0] === xy[0][0] && p[1] === xy[0][1]);
+      if (flat) {
+        if (q.profile !== 'driving' || q.overview !== 'full' || q.geometries !== 'geojson' ||
+            !rmpVerifiedWaypoints || r.distance !== 0 || r.duration !== 0) return false;
+        const positions = a.waypoints as { location: number[] }[];
+        return driveStatus({
+          points: q.points,
+          coordinates: xy.map(([lng, lat]): Point => [lat, lng]),
+          legs: legs.map(l => ({ distance: Number(l.distance), duration: Number(l.duration) })),
+          snapped: q.points.map((asked, i) => ({ asked, at: [positions[i].location[1], positions[i].location[0]] })),
+        }) === 'coincident';
+      }
     }
     return true;
   };
@@ -146,14 +171,16 @@ export function fromValhallaRoute(answer: unknown, q: OsrmQuestion): Record<stri
       ...(l.annotation ? { annotation: l.annotation } : {}),
     })),
   }));
-  const waypoints = Array.isArray(a.waypoints)
+  // Waypoints read against the requested points: one per point, a missing or malformed one is the point asked (P9, Sol 2:
+  // a null waypoint threw).
+  const waypoints = Array.isArray(a.waypoints) && a.waypoints.length === q.points.length && (a.waypoints as unknown[]).every((w) => w && typeof w === 'object' && !Array.isArray(w))
     ? (a.waypoints as Record<string, unknown>[]).map((w, i) => ({
         name: String(w.name ?? ''),
         location: Array.isArray(w.location) && w.location.length >= 2 ? [Number(w.location[0]), Number(w.location[1])] : [q.points[i]?.[1], q.points[i]?.[0]],
         distance: Number(w.distance ?? 0),
       }))
     : q.points.map(([lat, lng]) => ({ name: '', location: [lng, lat], distance: 0 }));
-  return { code: 'Ok', routes: outRoutes, waypoints };
+  return { code: 'Ok', routes: outRoutes, waypoints, rmpVerifiedWaypoints };
 }
 
 /** Valhalla's error body → the OSRM answer the planner understands. 442/171 "no path" is a route question answered "no",
@@ -170,7 +197,7 @@ export function fromValhallaError(status: number, body: unknown): { status: numb
 
 /** Valhalla answers at most this many locations in one /route question (its default service limit); the planner may ask
  *  for a whole rally day with more stops. The proxy asks in overlapping chunks and stitches the answers (P7 R1, Opus 5). */
-export const CHUNK_LOCATIONS = 20;
+export const CHUNK_LOCATIONS = LOCAL_CHUNK_STOPS;
 
 /** The chunks of a question: each at most CHUNK_LOCATIONS points, consecutive chunks sharing their junction point. */
 export function chunkQuestion(q: OsrmQuestion): OsrmQuestion[] {
@@ -185,6 +212,13 @@ export function chunkQuestion(q: OsrmQuestion): OsrmQuestion[] {
 /** The OSRM-shaped answers of a question's chunks as the one answer the planner asked for: legs in order, the geometry
  *  joined at the shared junction points, waypoints once each, distances and durations summed. */
 export function stitchAnswers(parts: Record<string, unknown>[], q: OsrmQuestion): Record<string, unknown> {
+  const validateParts = q.profile === 'driving' && q.overview === 'full' &&
+    q.geometries === 'geojson' && q.points.length > CHUNK_LOCATIONS;
+  const chunks = validateParts ? chunkQuestion(q) : [];
+  const cuts: number[] = [];
+  if (validateParts && parts.length !== chunks.length) {
+    return { code: 'RouterUnavailable', message: 'Incomplete local driving route' };
+  }
   if (parts.length === 1) return parts[0];
   const bad = parts.find((p) => p.code !== 'Ok');
   if (bad) return bad;
@@ -195,12 +229,55 @@ export function stitchAnswers(parts: Record<string, unknown>[], q: OsrmQuestion)
   // chunk's last and this chunk's first, so it is kept once; an encoded answer is encoded again once, at that precision.
   const coords: [number, number][] = [];
   let encoded = false;
+  let disconnected = false;
+  const junction = (part: Record<string, unknown>, end: boolean): number[] | undefined => {
+    const list = part.waypoints;
+    if (!Array.isArray(list)) return;
+    const at = list[end ? list.length - 1 : 0]?.location;
+    return Array.isArray(at) && Number.isFinite(at[0]) && Number.isFinite(at[1]) ? at : undefined;
+  };
+  const matches = (a?: number[], b?: number[]) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
   routes.forEach((r, i) => {
     const g = r.geometry as { type?: string; coordinates?: [number, number][] } | string | undefined;
     const c = typeof g === 'string' ? decodePolyline(g, precisionOf(q)) : g?.coordinates ?? [];
     if (typeof g === 'string') encoded = true;
+    const tail = coords[coords.length - 1];
+    if (i) {
+      // Check both overlapping waypoints before dropping the second copy.
+      const prev = parts[i-1], next = parts[i];
+      const left = junction(prev, true), right = junction(next, false);
+      if (q.overview !== 'false' && !matches(tail, c[0])) disconnected = true;
+      if (prev.rmpVerifiedWaypoints && next.rmpVerifiedWaypoints && !matches(left, right)) disconnected = true;
+      if (q.overview === 'full' && q.geometries === 'geojson') {
+        if (prev.rmpVerifiedWaypoints && !matches(left, tail)) disconnected = true;
+        if (next.rmpVerifiedWaypoints && !matches(right, c[0])) disconnected = true;
+      }
+    }
+    if (validateParts) {
+      // Validate while both original endpoints and the entire part still
+      // exist. Equal junction snaps alone cannot tell which part owns a loop.
+      const points = chunks[i].points;
+      const raw = parts[i].waypoints;
+      if (parts[i].rmpVerifiedWaypoints !== true || !Array.isArray(raw) ||
+          raw.length !== points.length || !Array.isArray(r.legs)) {
+        disconnected = true;
+        return;
+      }
+      const status = driveStatus({
+        points, coordinates: c.map(([lng,lat]): Point => [lat,lng]),
+        legs: r.legs, snapped: points.map((asked,k) => ({
+          asked, at: [raw[k]?.location?.[1], raw[k]?.location?.[0]],
+        })),
+      });
+      if (status !== 'coincident' && status !== 'routed') {
+        disconnected = true;
+        return;
+      }
+      if (i) cuts.push(coords.length-1);
+    }
     coords.push(...(i === 0 ? c : c.slice(1)));
   });
+  if (disconnected) return { code: 'RouterUnavailable', message: 'Inconsistent router chunk or junction' };
   const waypoints = parts.flatMap((p, i) => { const w = Array.isArray(p.waypoints) ? (p.waypoints as unknown[]) : []; return i === 0 ? w : w.slice(1); });
   const sum = (k: string) => routes.reduce((t, r) => t + Number(r[k] ?? 0), 0);
   return {
@@ -211,5 +288,7 @@ export function stitchAnswers(parts: Record<string, unknown>[], q: OsrmQuestion)
       legs,
     }],
     waypoints,
+    ...(validateParts ? { rmpChunkCuts: cuts } : {}),
+    rmpVerifiedWaypoints: parts.every(p => p.rmpVerifiedWaypoints === true),
   };
 }

@@ -101,23 +101,23 @@ describe('printed time cells on the fall-back night', () => {
   })
   it('puts a tag after each clock of a range across the change', () => {
     const r = { time: '01:30', end: '01:15', zone: 'America/Chicago', what: 'Watch 01:30 (CDT) to 01:15 (CST)' }
-    expect(rmpTimeCell(r, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1 CDT–0115 CST')
+    expect(rmpTimeCell(r, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')).toBe('0130 +1 CDT–0115 +1 CST') // both night clocks say +1 (P9 R2, Opus 5)
   })
   it('a range that ends after midnight marks its end clock +1, as its start (P6 R3, Fable F5)', () => {
     const cell = (r: Parameters<typeof rmpTimeCell>[0]) => rmpTimeCell(r, '2026-11-07', false, 'America/Chicago').map(p => p.text).join('')
     expect(cell({ time: '23:30', end: '01:15', endNextDay: true, zone: 'America/Chicago', what: 'Night service' })).toBe('2330–0115 +1')
-    expect(cell({ time: '02:45', end: '03:15', zone: 'America/Chicago', what: 'Wake and leave' })).toBe('0245 +1–0315') // said once
+    expect(cell({ time: '02:45', end: '03:15', zone: 'America/Chicago', what: 'Wake and leave' })).toBe('0245 +1–0315 +1') // on each clock (P9 R2, Opus 5: said once, the end read as the night's own date)
     expect(cell({ time: '08:00', end: '09:00', zone: 'America/Chicago', what: 'Breakfast' })).toBe('0800–0900')
   })
   it('an untagged range across the change tags each end as the feed reads it (Opus R9-1)', () => {
     const cell = (time: string, end: string) => rmpTimeCell({ time, end, zone: 'America/Chicago', what: 'Watch' }, '2026-10-31', true, 'America/Chicago').map(p => p.text).join('')
-    expect(cell('01:50', '01:10')).toBe('0150 +1 CDT–0110 CST')
-    expect(cell('01:30', '02:15')).toBe('0130 +1 CDT–0215 CST')
-    expect(cell('00:45', '01:20')).toBe('0045 +1 CDT–0120 CDT')
+    expect(cell('01:50', '01:10')).toBe('0150 +1 CDT–0110 +1 CST')
+    expect(cell('01:30', '02:15')).toBe('0130 +1 CDT–0215 +1 CST')
+    expect(cell('00:45', '01:20')).toBe('0045 +1 CDT–0120 +1 CDT')
     expect(cell('22:00', '23:00')).toBe('2200–2300')
     // A single tag after the end clock (Astra R10).
     const one = rmpTimeCell({ time: '00:50', end: '01:10', zone: 'America/Chicago', what: 'Radio watch 00:50 to 01:10 (CST)' }, '2026-10-31', true, 'America/Chicago')
-    expect(one.map(p => p.text).join('')).toBe('0050 +1 CDT–0110 CST')
+    expect(one.map(p => p.text).join('')).toBe('0050 +1 CDT–0110 +1 CST')
   })
   it('an ordinary day prints no occurrence', () => {
     const r = { time: '01:30', zone: 'America/Chicago', what: 'Radio check' }

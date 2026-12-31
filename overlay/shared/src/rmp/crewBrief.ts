@@ -7,11 +7,31 @@
 export interface RmpBriefNote { title: string; content: string }
 export interface RmpCrewBrief { notes: RmpBriefNote[] }
 
-const BRIEF_NOTES = /^(contacts?|car|fuel)\b/i
+// Prefer a canonical role over older titled variants, regardless of pinning or
+// creation order. An ordinary "Car repairs" note must never replace the event car.
+export function rmpBookNote<N extends { title?: string | null }>(notes: readonly N[], role: 'car' | 'fuel' | 'contacts') {
+  const title = (n: N) => String(n.title ?? '').trim().toLowerCase()
+  const legacy = role === 'car' ? /^car(?:\s+#?[\d]+[a-z]?|\s*[-·:–—]\s*.+)$/i :
+    role === 'fuel' ? /^fuel(?:\s+(?:plan|schedule)|\s*[-·:–—]\s*.+)$/i : /^contacts?(?:\s*[-·:–—]\s*.+)?$/i
+  // Among equal matches take the oldest note (lowest id), so the chief's book, the share brief, print and the
+  // CLI agree whatever order the board sorts by (pinned, last updated). Panel v1 R1 Astra 3.
+  const first = (match: (n: N) => boolean) => {
+    const hits = notes.filter(match)
+    const id = (n: N) => Number((n as { id?: unknown }).id)
+    return hits.every(n => Number.isFinite(id(n))) ? hits.sort((x, y) => id(x) - id(y))[0] : hits[0]
+  }
+  return first(n => title(n) === role) ?? first(n => legacy.test(title(n)))
+}
+
+/** How many notes claim a Crew Book role, so the book can say which one it uses. */
+export function rmpBookDuplicates<N extends { title?: string | null }>(notes: readonly N[], role: 'car' | 'fuel' | 'contacts') {
+  const chosen = rmpBookNote(notes, role)
+  return chosen ? notes.filter(n => String(n.title ?? '').trim().toLowerCase() === String(chosen.title ?? '').trim().toLowerCase()).length : 0
+}
 
 export function rmpBriefNotes(notes: { title?: string | null; content?: string | null }[]): RmpBriefNote[] {
-  return notes
-    .filter(n => BRIEF_NOTES.test(String(n.title || '').trim()))
+  const included = new Set((['car','fuel','contacts'] as const).map(role => rmpBookNote(notes,role)))
+  return notes.filter(n => included.has(n))
     .map(n => ({ title: String(n.title || '').trim(), content: String(n.content || '') }))
 }
 

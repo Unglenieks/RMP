@@ -1,0 +1,67 @@
+diff --git a/client/src/components/Map/dayRouteLeg.ts b/client/src/components/Map/dayRouteLeg.ts
+index 4f420c5..8dd2103 100644
+--- a/client/src/components/Map/dayRouteLeg.ts
++++ b/client/src/components/Map/dayRouteLeg.ts
+@@ -1,6 +1,7 @@
+ import type { DistanceUnit, RouteSegment } from '../../types';
+ import { foldViaLegs, viasOnDayLeg, type DayViaLookup } from '../../utils/dayRouteVias';
+ import { calculateRouteWithLegs } from './RouteCalculator';
++import { rmpKeepDayLeg, rmpSavedDayLeg } from '../../rmp/tripRoads'; // RMP: saved trip roads first
+ 
+ /** One end of a leg: a planned stop carries its assignment, which the vias are filed against. */
+ export type LegEnd = { lat: number; lng: number; assignmentId?: number };
+@@ -14,13 +15,17 @@ export async function routeLeg(
+   from: LegEnd,
+   to: LegEnd,
+   lookup: DayViaLookup | null,
+-  options: Parameters<typeof calculateRouteWithLegs>[1] & { profile: string; dayId: number },
++  options: Parameters<typeof calculateRouteWithLegs>[1] & { profile: string; dayId: number; rmpNetworkDown?: () => Promise<boolean> },
+   unit: DistanceUnit | undefined
+ ): Promise<RouteSegment | undefined> {
+   const vias = viasOnDayLeg(lookup, options.dayId, options.profile, from, to);
+   try {
+     const waypoints = [from, ...vias, to].map((p) => ({ lat: p.lat, lng: p.lng }));
+-    const r = await calculateRouteWithLegs(waypoints, options);
++    // RMP: a saved trip road answers without the router; a known-down router is not asked.
++    const saved = await rmpSavedDayLeg(options.tripId, waypoints, options.profile);
++    if (!saved && options.rmpNetworkDown && await options.rmpNetworkDown()) return undefined;
++    const r = saved ?? await calculateRouteWithLegs(waypoints, options);
++    if (!saved) rmpKeepDayLeg(options.tripId, waypoints, options.profile, r);
+     const leg = foldViaLegs(r.legs, [0, vias.length + 1], unit)[0];
+     return leg ? { ...leg, mode: options.profile } : undefined;
+   } catch {
+diff --git a/client/src/components/Planner/DayPlanSidebar.tsx b/client/src/components/Planner/DayPlanSidebar.tsx
+index 1812995..7a264af 100644
+--- a/client/src/components/Planner/DayPlanSidebar.tsx
++++ b/client/src/components/Planner/DayPlanSidebar.tsx
+@@ -758,9 +758,12 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+       const rmpRows = rmpStageRows(Object.values(assignments || {}).flat()) // RMP: each row's venue and stage pass (SS1, SS2)
+       const rmpOrder = new Map(Object.values(assignments || {}).flat().map((a, i) => [a.id, i])) // RMP: the rows' order, for a row's legs
+       const rmpRouterDown = { current: false } // RMP: set when a leg failed to reach the router (P6 R3, Opus N11)
++      // RMP: probe the router once, and only when a leg isn't among the trip's saved roads (Panel v1 R1 Astra 4).
++      let rmpProbe: Promise<boolean> | undefined
++      const rmpNetworkDown = () => (rmpProbe ??= rmpRouterUnreachable().then(down => (rmpRouterDown.current = rmpRouterDown.current || down)))
+       // RMP: into a stage to its track's start, out of it from the finish; the chip stays under the same row.
+       const legBetween = async (a0: LegEnd, b0: LegEnd, dayId: number, mode: string) => { const [a, b] = rmpStageLeg(a0, b0, places, p => { const q = p as unknown as { isPlace?: boolean; id?: number }; return q.isPlace && q.id != null ? rmpRows.get(q.id) : null })
+-        const seg = await routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId }, distanceUnit)
++        const seg = await routeLeg(a, b, viaLookup, { signal: controller.signal, profile: mode, tripId, dayId, rmpNetworkDown }, distanceUnit)
+         if (!seg && !controller.signal.aborted) rmpRouterDown.current = rmpRouterDown.current || await rmpRouterUnreachable() // RMP: no leg: was the router reachable at all?
+         return seg }
+ 
+@@ -788,7 +791,7 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+             if ((!from.isPlace || !to.isPlace) && from.lat === to.lat && from.lng === to.lng) continue
+             const mode = resolveLegMode(from, to, dfMode)
+             tasks.push(async () => {
+-              const seg = rmpRouterDown.current ? null : await legBetween(from, to, dayId, mode) // RMP: a router known to be down is not asked per leg (P7 R1, Opus 6)
++              const seg = await legBetween(from, to, dayId, mode) // RMP: a router known to be down is not asked per leg (P7 R1, Opus 6); saved roads still answer
+               if (seg) dayLegs[from.id] ??= seg
+               // RMP: a row two groups share keeps each group's leg, keyed by where it goes (P6 R2, Opus M1); a leg several
+               // groups share is kept once, and the row's legs stay in the day's order (P6 R3, Opus N10).
+@@ -823,7 +826,6 @@ function useDayPlanSidebar(props: DayPlanSidebarProps) {
+       }
+       // RMP: one probe before the legs, so a full outage says "router unreachable" on every chip at once instead of after
+       // a request per leg behind the gate (P7 R1, Opus 6). The probe is remembered for a minute.
+-      if (tasks.length && !controller.signal.aborted) rmpRouterDown.current = await rmpRouterUnreachable()
+       await Promise.all(Array.from({ length: Math.min(6, tasks.length) }, runTasks))
+ 
+       if (controller.signal.aborted) return

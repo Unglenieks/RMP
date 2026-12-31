@@ -1,0 +1,29 @@
+diff --git a/Dockerfile b/Dockerfile
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -29,5 +29,7 @@
+ # version from the same build argument the server's VERSION file comes from.
+ ARG APP_VERSION=dev
+-RUN npm run build --workspace=client
++# RMP: cap the client build's heap (it fits in 3072 MB); the server build keeps upstream's 4096 MB.
++ARG RMP_CLIENT_HEAP_MB=3072
++RUN NODE_OPTIONS=--max-old-space-size=${RMP_CLIENT_HEAP_MB} npm run build --workspace=client
+ 
+ # ── Stage 3: server ──────────────────────────────────────────────────────────
+@@ -36,4 +38,7 @@
+ FROM node:24-alpine AS server-builder
+ WORKDIR /app
++# RMP: a real dependency on the finished client build, so BuildKit never runs the two
++# Node builds (and their heaps) at the same time on a small build host.
++COPY --from=client-builder /app/client/package.json /tmp/rmp-after-client-build
+ COPY package.json package-lock.json ./
+ COPY shared/package.json ./shared/
+@@ -84,5 +89,7 @@
+ # build time. Raise both together when TREK supports a newer major.
+ COPY server/scripts/pgdg-apt-key.asc /etc/apt/keyrings/pgdg.asc
+-RUN echo 'deb [signed-by=/etc/apt/keyrings/pgdg.asc] http://apt.postgresql.org/pub/repos/apt trixie-pgdg main 18' \
++# RMP: the runtime stage's heavy steps wait for the finished server build (which waits for
++# the client), so they never overlap a Node build; the bind mount leaves nothing in the image.
++RUN --mount=type=bind,from=server-builder,source=/app/server/package.json,target=/tmp/rmp-after-server-build echo 'deb [signed-by=/etc/apt/keyrings/pgdg.asc] http://apt.postgresql.org/pub/repos/apt trixie-pgdg main 18' \
+       > /etc/apt/sources.list.d/pgdg.list && \
+     apt-get update && \

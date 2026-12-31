@@ -1,0 +1,44 @@
+diff --git a/client/src/mobile/screens/trip/plan/planTimelineModel.ts b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
+index 21dc71e..c7e2d73 100644
+--- a/client/src/mobile/screens/trip/plan/planTimelineModel.ts
++++ b/client/src/mobile/screens/trip/plan/planTimelineModel.ts
+@@ -179,6 +179,20 @@ export function buildPlanTimeline(opts: PlanRowsOptions): { rows: PlanRow[]; boo
+   let first: { assignmentId?: number } | null = null
+   // RMP: whether the day names people anywhere; a day that names nobody keeps every booking everyone's (P8 R2, Opus 1).
+   const rmpNamesPeople = rmpDayNamesPeople(base.map(r => (r.kind === 'place' ? r.assignment as { participants?: unknown[] } : r.kind === 'transport' || r.kind === 'transit' ? r.res as { travelers?: unknown[] } : {})))
++  // RMP: run before the walk down the list, so a crew-only row at the same place can't take the group's drive
++  // (the 07:00 shared departure's 428 mi, Panel v1 R1 Astra 5).
++  // RMP: on a day split into groups, the legs each group drives between its own rows, adjacent on the list or not (the tow
++  // crew's Baker City → Biggs Junction around the flyers' PDX row), each under its origin row as the desktop draws them
++  // (rmp/routeGroups rmpGroupLegPairs; P6 R2, Opus M1b).
++  const placeName = (id: number | undefined) => { const r = base.find(x => x.kind === 'place' && x.assignment.id === id); return r?.kind === 'place' ? r.assignment.place?.name : null }
++  for (const [i, j] of rmpGroupLegPairs(base.map(r => ({ kind: r.kind === 'place' ? 'place' : r.kind === 'transport' || r.kind === 'transit' ? 'transport' : 'note',
++    who: r.kind === 'place' ? ((r.assignment.participants || []) as { user_id: number }[]).map(p => p.user_id) : r.kind === 'transport' || r.kind === 'transit' ? rmpRouteWhoOf(r.res) : [],
++    located: r.kind === 'place' && !r.assignment.route_excluded && r.assignment.place?.lat != null && r.assignment.place?.lng != null })))) {
++    const a = base[i], b = base[j]
++    if (a.kind !== 'place' || b.kind !== 'place' || (legs.get(i) ?? []).some(l => l.toAssignmentId === b.assignment.id)) continue
++    const seg = takeSegment([a.assignment.place!.lat!, a.assignment.place!.lng!], [b.assignment.place!.lat!, b.assignment.place!.lng!])
++    if (seg) legs.set(i, [...(legs.get(i) ?? []), { seg, assignmentId: a.assignment.id, toAssignmentId: b.assignment.id }])
++  }
+   let prev: Origin | null = null
+   for (let i = 0; i < base.length; i++) {
+     const row = base[i]
+@@ -220,18 +234,6 @@ export function buildPlanTimeline(opts: PlanRowsOptions): { rows: PlanRow[]; boo
+     }
+   }
+ 
+-  // RMP: on a day split into groups, the legs each group drives between its own rows, adjacent on the list or not (the tow
+-  // crew's Baker City → Biggs Junction around the flyers' PDX row), each under its origin row as the desktop draws them
+-  // (rmp/routeGroups rmpGroupLegPairs; P6 R2, Opus M1b).
+-  const placeName = (id: number | undefined) => { const r = base.find(x => x.kind === 'place' && x.assignment.id === id); return r?.kind === 'place' ? r.assignment.place?.name : null }
+-  for (const [i, j] of rmpGroupLegPairs(base.map(r => ({ kind: r.kind === 'place' ? 'place' : r.kind === 'transport' || r.kind === 'transit' ? 'transport' : 'note',
+-    who: r.kind === 'place' ? ((r.assignment.participants || []) as { user_id: number }[]).map(p => p.user_id) : r.kind === 'transport' || r.kind === 'transit' ? rmpRouteWhoOf(r.res) : [],
+-    located: r.kind === 'place' && !r.assignment.route_excluded && r.assignment.place?.lat != null && r.assignment.place?.lng != null })))) {
+-    const a = base[i], b = base[j]
+-    if (a.kind !== 'place' || b.kind !== 'place' || (legs.get(i) ?? []).some(l => l.toAssignmentId === b.assignment.id)) continue
+-    const seg = takeSegment([a.assignment.place!.lat!, a.assignment.place!.lng!], [b.assignment.place!.lat!, b.assignment.place!.lng!])
+-    if (seg) legs.set(i, [...(legs.get(i) ?? []), { seg, assignmentId: a.assignment.id, toAssignmentId: b.assignment.id }])
+-  }
+   const rows = base.flatMap((row, i): PlanRow[] => {
+     const list = legs.get(i) ?? []
+     // Two legs out of one row (into each group): each chip says where it goes.

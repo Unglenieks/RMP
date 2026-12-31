@@ -1,14 +1,14 @@
+import { rmpBookNote } from './crewRoles'
 // RMP crew brief on the share page (rmp/crewBrief.ts in shared): contacts, car figures and the fuel plan for
 // crew without accounts. Shown in place of TREK's chat tab when the plan's owner shares the brief.
 import { useMemo } from 'react'
-import { keyValues } from './printModel'
-import { fuelInputs, parseFuelSchedule, planFuel, rmpPlanMetric } from './fuel'
+import ServiceStop, { serviceAt, useServiceIndex } from './ServiceStop'
+import { rmpNoteFuel } from './NoteFuelPlan'
 import FuelTable, { FuelSummary } from './FuelTable'
 import './print.css'
 
 type Note = { title: string; content: string }
 
-const pick = (notes: Note[], re: RegExp) => notes.find(n => re.test(n.title))
 
 // A phone number in a contact line: "(906) 555-0147", "906-555-0147", "+1 906 555 0147", "+44 20 7946 0958". Never a
 // booking code ("BW-88347216", a bare "1384529760") or a number on a code/confirmation line (field test 5, B10: the
@@ -17,15 +17,30 @@ const PHONE = /(?<![\w-])(?:\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{1,4}(?:[\s
 const CODE_LINE = /\b(code|conf(irmation)?|booking|reservation|ref(erence)?|account|policy|#)\b/i
 
 /** A contact line's detail as text and phone-number parts. */
+const EMERGENCY = /(?<![\w-])(911|112|999)(?![\w-])/g
+const EMERGENCY_ROLE = /\b(emergency|medical|ems|ambulance|police|fire|sheriff|rescue)\b/i
+
+/** A contact line as its label and detail. A line without a colon ("Booking ref 800-555-0199", "Emergency 911")
+ *  is split before its first number, so the label rules (codes, emergency) apply to it too (Panel v1 R2 Neon 3). */
+export function rmpContactLine(line: string): [string, string] {
+  if (line.includes(':')) { const [role, ...rest] = line.split(':'); return [role.trim(), rest.join(':').trim()] }
+  const m = /[+(]?\d/.exec(line)
+  return m && m.index > 0 ? [line.slice(0, m.index).trim(), line.slice(m.index).trim()] : ['', line.trim()]
+}
+
 export function rmpPhoneParts(role: string, detail: string): { text: string; tel?: string }[] {
   if (CODE_LINE.test(role)) return [{ text: detail }]
+  // 911 on an emergency or medical line is a number to call too (Panel v1 R1 Neon 4).
+  const pattern = EMERGENCY_ROLE.test(role) ? new RegExp(PHONE.source + '|' + EMERGENCY.source, 'g') : PHONE
   const out: { text: string; tel?: string }[] = []
   let at = 0
-  for (const m of detail.matchAll(PHONE)) {
+  for (const m of detail.matchAll(pattern)) {
     const i = m.index ?? 0
     if (i > at) out.push({ text: detail.slice(at, i) })
-    out.push({ text: m[0], tel: m[0].replace(/[^\d+]/g, '') })
-    at = i + m[0].length
+    // An extension after the number ("ext 4", "x 4") dials after a pause: tel:+19065550199,4 (R4 Opus F6).
+    const ext = /^\s*(?:ext\.?|extension|x)\s*(\d{1,6})\b/i.exec(detail.slice(i + m[0].length))
+    out.push({ text: m[0] + (ext ? ext[0] : ''), tel: m[0].replace(/[^\d+]/g, '') + (ext ? ',' + ext[1] : '') })
+    at = i + m[0].length + (ext ? ext[0].length : 0)
   }
   if (at < detail.length) out.push({ text: detail.slice(at) })
   return out
@@ -36,11 +51,11 @@ function ContactLines({ content }: { content: string }) {
   return (
     <ul className="m-0 list-none p-0">
       {lines.map((l, i) => {
-        const [role, ...rest] = l.split(':')
-        const detail = rest.join(':').trim()
+        // A line without a colon ("Tow dispatch 906-555-0188") still gets its call link (Panel v1 R1 Neon 4).
+        const [role, detail] = rmpContactLine(l)
         return (
           <li key={i} className="border-b border-edge-faint py-1.5 text-[13px]">
-            {detail ? <><b>{role.trim()}</b>: {rmpPhoneParts(role, detail).map((p, k) => (p.tel
+            {detail ? <>{role.trim() && <><b>{role.trim()}</b>: </>}{rmpPhoneParts(role, detail).map((p, k) => (p.tel
               ? <a key={k} className="underline" href={`tel:${p.tel}`}>{p.text}</a>
               : <span key={k}>{p.text}</span>))}</> : l}
           </li>
@@ -52,16 +67,13 @@ function ContactLines({ content }: { content: string }) {
 
 export function RmpSharedBrief({ brief }: { brief: { notes: Note[]; feed_token?: string | null } }) {
   const notes = brief?.notes || []
-  const contacts = pick(notes, /^contacts?\b/i)
-  const car = pick(notes, /^car\b/i)
-  const fuel = pick(notes, /^fuel\b/i)
-  const plan = useMemo(() => {
-    if (!fuel) return null
-    const p = planFuel(parseFuelSchedule(fuel.content), fuelInputs(keyValues(car?.content || '')))
-    return p.missing.length || !p.rows.length ? null : p
-  }, [fuel?.content, car?.content])
-  const sched = useMemo(() => parseFuelSchedule(fuel?.content || ''), [fuel?.content])
-
+  const contacts = rmpBookNote(notes,'contacts')
+  const car = rmpBookNote(notes,'car')
+  const fuel = rmpBookNote(notes,'fuel')
+  const parsed = useMemo(() => rmpNoteFuel(car?.content ?? '',fuel?.content ?? '',!!car), [fuel?.content,car?.content,!!car])
+  const { plan, metric, jugGal, schedule } = parsed
+  const [index, choose] = useServiceIndex(parsed)
+  const { stop } = serviceAt(parsed,index)
   return (
     <div className="flex flex-col gap-4 pb-6" data-rmp-brief>
       {brief?.feed_token && (
@@ -86,11 +98,18 @@ export function RmpSharedBrief({ brief }: { brief: { notes: Note[]; feed_token?:
           <ContactLines content={car.content} />
         </section>
       )}
-      {plan && (
-        <section className="rmp-print rounded-[14px] p-3" style={{ minHeight: 0 }}>
+      {fuel && (
+        <section className="cb rounded-[14px] border border-edge-faint bg-surface-card p-4">
           <h2>Fuel plan</h2>
-          <FuelSummary plan={plan} jugGal={fuelInputs(keyValues(car?.content || '')).jugGal} sources={sched.sources} metric={rmpPlanMetric(car?.content || '', fuel?.content || '')} />
-          <FuelTable plan={plan} metric={rmpPlanMetric(car?.content || '', fuel?.content || '')} />
+          <ServiceStop parsed={parsed} index={index} choose={choose} />
+          {parsed.problems.map((s,i) => <p key={i} className="cb-warn">{s}</p>)}
+          {plan && !plan.missing.length && <div className="cb-plan">
+            <h3>Entire fuel plan</h3>
+            <div className="rmp-print rmp-notefuel-plan" style={{minHeight:0}}>
+              <FuelSummary plan={plan} jugGal={jugGal} sources={schedule.sources} metric={metric} />
+              <FuelTable plan={plan} selectedLine={stop?.item.line} metric={metric} />
+            </div>
+          </div>}
         </section>
       )}
     </div>

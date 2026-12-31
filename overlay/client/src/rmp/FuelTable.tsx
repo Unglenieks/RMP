@@ -1,4 +1,4 @@
-// RMP fuel plan table: one row per stage, transit and fuel stop, used by the Fuel page and the printout.
+// RMP fuel plan table: one row per stage, transit and fuel stop, used by Fuel, the crew brief and the printout.
 import type React from 'react'
 import type { FuelPlan } from './fuel'
 import { KM_PER_MI, L_PER_GAL, fmtGal, galL } from './fuel'
@@ -7,7 +7,7 @@ import { KM_PER_MI, L_PER_GAL, fmtGal, galL } from './fuel'
 const mkU = (mi: number, metric?: boolean) => metric
   ? <>{(mi * KM_PER_MI).toFixed(1)} km <span className="rmp-sub">({mi.toFixed(1)} mi)</span></>
   : <>{mi.toFixed(1)} mi <span className="rmp-sub">({(mi * KM_PER_MI).toFixed(1)} km)</span></>
-const volU = (g: number | null | undefined, metric?: boolean) => g == null ? '' : metric
+export const volU = (g: number | null | undefined, metric?: boolean) => g == null ? '' : metric
   ? `${(Math.round(g * L_PER_GAL * 10) / 10).toFixed(1)} L (${(Math.round(g * 10) / 10).toFixed(1)} gal)`
   : galL(g)
 const num = (g: number | null | undefined, metric?: boolean) => g == null ? '' : metric ? (g * L_PER_GAL).toFixed(1) : fmtGal(g)
@@ -43,7 +43,7 @@ export function FuelSummary({ plan, jugGal, notes = [], sources = [], metric }: 
   )
 }
 
-export default function FuelTable({ plan, metric }: { plan: FuelPlan; metric?: boolean }) {
+export default function FuelTable({ plan, metric, selectedLine }: { plan: FuelPlan; metric?: boolean; selectedLine?: number }) {
   const d = (mi: number) => (metric ? mi * KM_PER_MI : mi).toFixed(1)
   const d2 = (mi: number) => metric ? `${mi.toFixed(1)} mi` : `${(mi * KM_PER_MI).toFixed(1)} km`
   const v = (g: number) => num(g, metric)
@@ -55,7 +55,7 @@ export default function FuelTable({ plan, metric }: { plan: FuelPlan; metric?: b
         const it = r.item
         const fuel = it.kind === 'fuel'
         return (
-          <tr key={i} className={fuel ? 'rmp-fuelstop' : undefined}>
+          <tr key={i} aria-current={selectedLine === r.item.line ? true : undefined} className={fuel ? 'rmp-fuelstop' : undefined}>
             <td>{fuel ? <><span className="rmp-tag">Fuel</span> <b>{it.label || 'Fuel stop'}</b></> : <><span className="rmp-sub">{it.kind === 'stage' ? 'Stage' : 'Transit'} · </span>{it.label}</>}</td>
             <td className="rmp-num">{it.kind !== 'fuel' ? <>{it.est ? '~' : ''}{d(it.miles)}<div className="rmp-sub">{d2(it.miles)}</div></> : ''}</td>
             <td className="rmp-num">{r.burn != null ? v(r.burn) : ''}</td>

@@ -16,6 +16,16 @@ describe('route cache', () => {
     expect(f).toHaveBeenCalledTimes(1)
     vi.unstubAllGlobals()
   })
+  it('coalesces successful concurrent overview and day requests', async () => {
+    const url = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/4,5;6,7?overview=full'
+    const f = vi.fn(async () => new Response('{"code":"Ok","routes":[{}]}'))
+    vi.stubGlobal('fetch', f)
+    try {
+      const responses = await Promise.all([rmpGatedFetch(url),rmpGatedFetch(url)])
+      expect(await responses[0].text()).toEqual(await responses[1].text())
+      expect(f).toHaveBeenCalledTimes(1)
+    } finally { vi.unstubAllGlobals() }
+  })
   it('does not keep an error answer', async () => {
     const url = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/1,1;2,2'
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"code":"NoRoute"}', { status: 200 })))

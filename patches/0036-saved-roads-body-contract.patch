@@ -1,0 +1,21 @@
+diff --git a/server/src/nest/trips/trips.controller.ts b/server/src/nest/trips/trips.controller.ts
+index 2a5f832..f561c7b 100644
+--- a/server/src/nest/trips/trips.controller.ts
++++ b/server/src/nest/trips/trips.controller.ts
+@@ -25,6 +25,7 @@ import {
+ } from './trips.dto';
+ import { tripUpdatePermissions } from './trips.helpers';
+ import { TripsService } from './trips.service';
++import { RmpRoadDto } from '../../rmp/road.dto';
+ import { NotFoundError, ValidationError } from './trips.service';
+ import {
+   Body,
+@@ -180,7 +181,7 @@ export class TripsController {
+   }
+ 
+   @Put(':id/roads')
+-  async rmpSaveRoad(@CurrentUser() user: User, @Param('id') id: string, @Body() body: unknown) {
++  async rmpSaveRoad(@CurrentUser() user: User, @Param('id') id: string, @Body() body: RmpRoadDto) {
+     if (isDemoWriteBlocked(this.env, user.email)) throw new HttpException(DEMO_WRITE_ERROR, 403);
+     const access = Number.isSafeInteger(Number(id)) && await this.trips.canAccessTrip(id, user.id);
+     if (!access) throw new HttpException({ error: 'Trip not found' }, 404);
