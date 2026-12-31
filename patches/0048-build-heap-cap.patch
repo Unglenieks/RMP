@@ -26,3 +26,12 @@ diff --git a/Dockerfile b/Dockerfile
 +RUN NODE_OPTIONS=--max-old-space-size=${RMP_BUILD_HEAP_MB} npm run build --workspace=server
  
  # ── Stage 4: production runtime ──────────────────────────────────────────────
+@@ -84,5 +90,7 @@
+ # build time. Raise both together when TREK supports a newer major.
+ COPY server/scripts/pgdg-apt-key.asc /etc/apt/keyrings/pgdg.asc
+-RUN echo 'deb [signed-by=/etc/apt/keyrings/pgdg.asc] http://apt.postgresql.org/pub/repos/apt trixie-pgdg main 18' \
++# RMP: the runtime stage's heavy steps wait for the finished server build (which waits for
++# the client), so they never overlap a Node build; the bind mount leaves nothing in the image.
++RUN --mount=type=bind,from=server-builder,source=/app/server/package.json,target=/tmp/rmp-after-server-build echo 'deb [signed-by=/etc/apt/keyrings/pgdg.asc] http://apt.postgresql.org/pub/repos/apt trixie-pgdg main 18' \
+       > /etc/apt/sources.list.d/pgdg.list && \
+     apt-get update && \

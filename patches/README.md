@@ -53,7 +53,7 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | 0045-share-no-rates-without-budget | A share link that doesn't share its budget asks no exchange-rate service. | useExchangeRates, useSharedTrip |
 | 0046-share-tabs-fit-phone | The share page's tabs drop their icons on a phone so every tab fits. | SharedChrome |
 | 0047-guarded-note-editors | Edit original text (desktop and phone) sends the note's content as the editor opened it, so a stale save is refused (409) and the draft kept; the server writes a guarded save only if the row still holds the content it checked. | CollabNotes, MCollabNotes, collab service and notes repository |
-| 0048-build-heap-cap | The client and server builds cap Node's heap at `RMP_BUILD_HEAP_MB` (3072 MB unless a build argument says otherwise), and the server stage waits for the client build, so the two heaps never run at once on a small build host. | Dockerfile |
+| 0048-build-heap-cap | The client and server builds cap Node's heap at `RMP_BUILD_HEAP_MB` (3072 MB unless a build argument says otherwise). The server stage waits for the finished client build and the runtime stage's steps wait for the finished server build, so no Node build overlaps another heavy step; only the small gosu and shared builds can still run alongside the client stage. | Dockerfile |
 
 ## Editing a patch
 
