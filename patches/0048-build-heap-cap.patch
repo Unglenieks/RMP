@@ -1,0 +1,28 @@
+diff --git a/Dockerfile b/Dockerfile
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -29,5 +29,7 @@
+ # version from the same build argument the server's VERSION file comes from.
+ ARG APP_VERSION=dev
+-RUN npm run build --workspace=client
++# RMP: cap the build heap; one value for both builders, which run one after the other.
++ARG RMP_BUILD_HEAP_MB=3072
++RUN NODE_OPTIONS=--max-old-space-size=${RMP_BUILD_HEAP_MB} npm run build --workspace=client
+ 
+ # ── Stage 3: server ──────────────────────────────────────────────────────────
+@@ -36,4 +38,7 @@
+ FROM node:24-alpine AS server-builder
+ WORKDIR /app
++# RMP: a real dependency on the finished client build, so BuildKit never runs the two
++# Node builds (and their heaps) at the same time on a small build host.
++COPY --from=client-builder /app/client/package.json /tmp/rmp-after-client-build
+ COPY package.json package-lock.json ./
+ COPY shared/package.json ./shared/
+@@ -44,5 +49,6 @@
+ # tsc needs more than the 2 GB heap Node picks on a host with about 12 GB of RAM;
+ # on a bigger build machine the default is larger, so only small hosts failed.
+-RUN NODE_OPTIONS=--max-old-space-size=4096 npm run build --workspace=server
++ARG RMP_BUILD_HEAP_MB=3072
++RUN NODE_OPTIONS=--max-old-space-size=${RMP_BUILD_HEAP_MB} npm run build --workspace=server
+ 
+ # ── Stage 4: production runtime ──────────────────────────────────────────────
