@@ -5,7 +5,7 @@ import type { RmpBase } from './noteGuard'
 
 type Identity = Pick<CollabNoteData, 'trip_id' | 'id'>
 // `base`: the version the draft's text was made from, which an editor that inherits the draft must keep (Panel 2 R1 Astra 1).
-type Draft = Pick<CollabNoteData, 'title' | 'content' | 'category' | 'website'> & { base?: RmpBase }
+type Draft = Pick<CollabNoteData, 'title' | 'content' | 'category' | 'website'> & { base: RmpBase }
 
 // Tab changes unmount the board but do not cancel its PUT. Keep only in-flight
 // text in this app instance. Never store files, persist drafts or replay writes.

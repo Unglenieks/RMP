@@ -148,11 +148,12 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     const economy = values.stageMpg !== base.stageMpg || values.transitMpg !== base.transitMpg
     const changes = definitions.filter(f => values[f.key] !== base[f.key] || (economy && f.key.endsWith('Mpg')))
     const content = setNoteValues(text, changes.map(f => [f.note, values[f.key].trim(), f.aliases.map(a => a[0])]))
-    const release = car && beginNoteWrite(car, { title: car.title, category: car.category, content, website: car.website })
+    const from = car ? { title: car.title, content: text } : null // the saved version this edit began with
+    const release = car && from && beginNoteWrite(car, { title: car.title, category: car.category, content, website: car.website, base: from })
     if (car && !release) return
     active.current = true; setSaving(true)
     try {
-      if (car) await book.update(car.id, { content, rmpBase: { title: car.title, content: text } }) // guarded from the saved text this edit began with
+      if (car && from) await book.update(car.id, { content, rmpBase: from }) // guarded from the saved text this edit began with
       else await book.create({ title: 'Car', content })
       setDraft(undefined); nextCopyRound(n => n + 1)
     } catch (e) {
@@ -202,8 +203,9 @@ function Directory({ text }: { text: string }) {
 export function rmpVisibleBottom(): number {
   let edge = window.innerHeight
   for (const el of document.querySelectorAll<HTMLElement>('nav, [role=navigation], footer')) {
+    // The phone trip's dock is absolute inside its fixed shell (Panel 2 R2 Astra 3), the app's own bar fixed.
     const pos = getComputedStyle(el).position
-    if (pos !== 'fixed' && pos !== 'sticky') continue
+    if (pos !== 'fixed' && pos !== 'sticky' && pos !== 'absolute') continue
     const r = el.getBoundingClientRect()
     if (r.height > 0 && r.top > window.innerHeight / 2 && r.top < edge) edge = r.top
   }

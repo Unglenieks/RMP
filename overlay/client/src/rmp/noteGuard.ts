@@ -23,10 +23,12 @@ export interface RmpBase { title?: string | null; content?: string | null }
 /** The text the guard hashes; the server hashes the stored row the same way. */
 export const rmpNoteVersion = (b: RmpBase) => `${String(b.title ?? '')}\u0000${String(b.content ?? '')}`
 
-/** The edit's data with its base, when the note being edited is (or becomes) a Crew Book note. `base` defaults to the
- *  note itself; the phone passes the base its draft inherited instead. */
+/** The edit's data with its base, for any existing note's editor save. Every note is guarded, not only Car, Fuel and
+ *  Contacts: an ordinary note can become the Crew Book's Car on another device while this editor is open, and a stale
+ *  save must not undo that (Panel 2 R2 Astra 2). `base` defaults to the note itself; the phone passes the base its draft
+ *  inherited instead. A pin toggle doesn't come through here and stays unguarded. */
 export function rmpWithBase<D extends { title?: string | null }>(note: RmpBase | null | undefined, data: D, base: RmpBase | null | undefined = note): D & { rmpBase?: RmpBase } {
-  return note && base && (rmpIsBookTitle(note.title) || rmpIsBookTitle(base.title) || rmpIsBookTitle(data.title)) ? { ...data, rmpBase: { title: base.title ?? null, content: base.content ?? null } } : data
+  return note && base ? { ...data, rmpBase: { title: base.title ?? null, content: base.content ?? null } } : data
 }
 
 // SHA-256 in plain JS, so a guarded save goes out at once like any other save (the editors and the phone's pending-save

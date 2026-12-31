@@ -18,14 +18,14 @@ it('guards each Crew Book save with the title and content its editor opened with
   try {
     const opened = { title: 'Car', content: 'Tank (L): 60\nStage MPG: 9\nStage L/100km: 28' }
     await rmpUpdateNote(4, 5, rmpWithBase(opened, { title: 'Car', content: 'Tank (L): 52\nStage MPG: 9' }))
-    // An ordinary note is saved exactly as before, with no header and nothing left over from the guarded save.
+    // An ordinary note's editor save is guarded too (Panel 2 R2 Astra 2), with its own base and nothing left over.
     await rmpUpdateNote(4, 6, rmpWithBase({ title: 'Pit list', content: 'x' }, { title: 'Pit list', content: 'y' }))
     await rmpUpdateNote(4, 5, { title: 'Car', content: 'again' })
   } finally { apiClient.defaults.adapter = adapter }
   assert.equal(sent[0].url, '/trips/4/collab/notes/5')
   assert.equal(sent[0].sha, await rmpSha256('Car\u0000Tank (L): 60\nStage MPG: 9\nStage L/100km: 28'))
   assert.ok(!String(sent[0].data).includes('rmpBase'), 'the base never goes to the server as a field')
-  assert.equal(sent[1].sha, '')
+  assert.equal(sent[1].sha, await rmpSha256('Pit list\u0000x'))
   assert.equal(sent[2].sha, '', 'no header leaks to a later save of the same note')
 })
 
