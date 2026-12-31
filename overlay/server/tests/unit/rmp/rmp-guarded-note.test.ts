@@ -273,3 +273,37 @@ describe('RMP guarded note save, concurrent and through the handler', () => {
     expect((await findRow(orm, CollabNotes, { id: note.id }))?.content).toBe('plain')
   })
 })
+
+describe('RMP guarded note save on title and content (Panel 2 R1 Astra 2)', () => {
+  const note = (title: string, content: string) => sha(`${title}\u0000${content}`)
+  it('a stale save made before a rename is refused, so it cannot restore the old title', async () => {
+    const { user1, trip } = setup()
+    const n = await svc.createNote(trip.id, user1.id, { title: 'Fuel', content: 'Fuel: Service A' })
+    const base = note('Fuel', 'Fuel: Service A')
+    await svc.updateNote(trip.id, n.id, { title: 'Superseded schedule', rmpIfNoteSha: base }) // desktop retires the schedule
+    await expect(svc.updateNote(trip.id, n.id, { title: 'Fuel', content: 'Fuel: Service A\n# comment', rmpIfNoteSha: base })).rejects.toBeInstanceOf(RmpNoteConflict)
+    const row = await findRow(orm, CollabNotes, { id: n.id })
+    expect(row?.title).toBe('Superseded schedule'); expect(row?.content).toBe('Fuel: Service A')
+  })
+  it('the conditional write also pins the title it checked', async () => {
+    const { user1, trip } = setup()
+    const n = await svc.createNote(trip.id, user1.id, { title: 'Car', content: 'x' })
+    const write = { title: 'Car', content: 'y', category: null, color: null, pinned: 0, website: null }
+    expect(await notesRepo.rmpUpdateIfContent(n.id, 'x', write, 'Car #1')).toBe(0)
+    expect(await notesRepo.rmpUpdateIfContent(n.id, 'x', write, 'Car')).toBe(1)
+  })
+  it('through the handler: the note guard header refuses a stale title, a malformed one fails closed, the old content header still works', async () => {
+    const { user1, trip } = setup()
+    const n = await svc.createNote(trip.id, user1.id, { title: 'Car', content: 'Tank (L): 60' })
+    const ctl = new CollabController(svc, {} as StorageService, new RuntimeEnvService(), { isEnabledForTrip: async () => true } as unknown as AddonsService)
+    const body = (o: object) => collabNoteUpdateRequestSchema.parse(o) as never
+    const put = (o: object, contentSha?: string, noteSha?: string) => ctl.updateNote(user1 as never, String(trip.id), String(n.id), body(o), undefined, contentSha, noteSha)
+    await put({ title: 'Car #262' }, undefined, note('Car', 'Tank (L): 60'))
+    const stale = await put({ title: 'Car', content: 'Tank (L): 61' }, undefined, note('Car', 'Tank (L): 60')).catch(e => e)
+    expect((stale as HttpException).getStatus?.()).toBe(409)
+    expect((await put({ content: 'z' }, undefined, 'nope').catch(e => e) as HttpException).getStatus?.()).toBe(409)
+    await put({ content: 'Tank (L): 52' }, sha('Tank (L): 60')) // a client from before 0047's title guard
+    const row = await findRow(orm, CollabNotes, { id: n.id })
+    expect(row?.title).toBe('Car #262'); expect(row?.content).toBe('Tank (L): 52')
+  })
+})

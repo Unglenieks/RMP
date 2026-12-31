@@ -11,7 +11,7 @@ import ServiceStop, { serviceAt, useServiceIndex } from './ServiceStop'
 import { fuelInputs, rmpPlanMetric, setNoteValues } from './fuel'
 import NoteFuelPlan, { rmpNoteFuel } from './NoteFuelPlan'
 import { beginNoteWrite, usePendingNote } from './phoneNoteWrites'
-import { rmpIsConflict } from './noteGuard'
+import { rmpIsConflict, type RmpBase } from './noteGuard'
 import './crewBook.css'
 
 type Section = 'Car' | 'Fuel' | 'Contacts'
@@ -24,7 +24,7 @@ type Props<N extends Note = Note> = {
   edit: (note: N) => void
   view: (note: N) => void
   remove: (id: number) => void
-  update: (id: number, data: { content: string, rmpBase?: string }) => Promise<void>
+  update: (id: number, data: { content: string, rmpBase?: RmpBase }) => Promise<void>
   create: (data: { title: string, content: string }) => Promise<void>
 }
 
@@ -152,7 +152,7 @@ function CarSetup({ book, car, fuel }: { book: Props, car?: Note, fuel: string }
     if (car && !release) return
     active.current = true; setSaving(true)
     try {
-      if (car) await book.update(car.id, { content, rmpBase: text }) // guarded from the saved text this edit began with
+      if (car) await book.update(car.id, { content, rmpBase: { title: car.title, content: text } }) // guarded from the saved text this edit began with
       else await book.create({ title: 'Car', content })
       setDraft(undefined); nextCopyRound(n => n + 1)
     } catch (e) {
@@ -197,6 +197,19 @@ function Directory({ text }: { text: string }) {
   })}</>
 }
 
+/** The lowest visible line of the page: the top of a bar pinned to the bottom of the screen (the phone's tab bar), or
+ *  the window's bottom. */
+export function rmpVisibleBottom(): number {
+  let edge = window.innerHeight
+  for (const el of document.querySelectorAll<HTMLElement>('nav, [role=navigation], footer')) {
+    const pos = getComputedStyle(el).position
+    if (pos !== 'fixed' && pos !== 'sticky') continue
+    const r = el.getBoundingClientRect()
+    if (r.height > 0 && r.top > window.innerHeight / 2 && r.top < edge) edge = r.top
+  }
+  return edge
+}
+
 export default function CrewBook<N extends Note>(book: Props<N>) {
   const { notes, canEdit } = book
   const lifted = bookNotes(notes)
@@ -225,10 +238,22 @@ export default function CrewBook<N extends Note>(book: Props<N>) {
     if (!row || !card) return
     let frame = requestAnimationFrame(function clear() {
       const gap = row.getBoundingClientRect().top - (card.getBoundingClientRect().bottom + 12)
-      if (gap >= 0) return
-      for (let el = row.parentElement; el; el = el.parentElement) {
-        if (el.scrollTop > 0) { el.scrollTop = Math.max(0, el.scrollTop + gap); break }
+      if (gap < 0) {
+        for (let el = row.parentElement; el; el = el.parentElement) {
+          if (el.scrollTop > 0) { el.scrollTop = Math.max(0, el.scrollTop + gap); break }
+        }
+        return
       }
+      // And clear of the phone's bottom bar: the last stops sat under it (R6 Astra 3, Panel 2 R1 Astra 5). Scroll forward
+      // by the row's overlap with the visible bottom edge, never so far that its top goes under the card.
+      const under = row.getBoundingClientRect().bottom - (rmpVisibleBottom() - 8)
+      if (under <= 0) return
+      const by = Math.min(under, gap)
+      for (let el = row.parentElement; el; el = el.parentElement) {
+        const y = getComputedStyle(el).overflowY
+        if ((y === 'auto' || y === 'scroll') && el.scrollHeight > el.clientHeight + 1) { el.scrollTop += by; return }
+      }
+      ;(document.scrollingElement ?? document.documentElement).scrollTop += by
     })
     return () => cancelAnimationFrame(frame)
   }, [index])

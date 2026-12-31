@@ -52,7 +52,7 @@ Small `git diff`s against the pinned TREK release (`../upstream`), applied in or
 | 0044-phone-stay-checkout-date | A phone lodging card with no linked end day shows its checkout date. | transportsModel |
 | 0045-share-no-rates-without-budget | A share link that doesn't share its budget asks no exchange-rate service. | useExchangeRates, useSharedTrip |
 | 0046-share-tabs-fit-phone | The share page's tabs drop their icons on a phone so every tab fits. | SharedChrome |
-| 0047-guarded-note-editors | Edit original text (desktop and phone) sends the note's content as the editor opened it, so a stale save is refused (409) and the draft kept; the server writes a guarded save only if the row still holds the content it checked. | CollabNotes, MCollabNotes, collab service and notes repository |
+| 0047-guarded-note-editors | Edit original text (desktop and phone) sends the note's title and content as the editor opened them (a phone draft reopened during a pending save keeps the version it was made from), so a stale save or one made before a rename is refused (409) and the draft kept; the server writes a guarded save only if the row still holds the title and content it checked. An emptied phone note is saved as empty. | CollabNotes, MCollabNotes, collab controller, collab service and notes repository |
 | 0048-build-heap-cap | The client build caps Node's heap at `RMP_CLIENT_HEAP_MB` (3072 MB); the server build keeps upstream's 4096 MB, which tsc needs. The server stage waits for the finished client build and the runtime stage's steps wait for the finished server build, so the two Node builds never overlap each other or the runtime installs; only the small gosu and shared builds can still run alongside the client stage. | Dockerfile |
 
 ## Editing a patch

@@ -8,11 +8,11 @@ import { phoneNoteFixture } from '../../tests/helpers/phoneNoteFixture'
 
 afterEach(() => vi.restoreAllMocks())
 
-it('guards each Crew Book save with the content its editor opened with, on that request only (R6 Astra 2)', async () => {
+it('guards each Crew Book save with the title and content its editor opened with, on that request only (R6 Astra 2, P2R1 Astra 2)', async () => {
   const sent: { url?: string, data?: string, sha?: string }[] = []
   const adapter = apiClient.defaults.adapter
   apiClient.defaults.adapter = (async (cfg: { url?: string, data?: string, headers: { get?: (k: string) => unknown } & Record<string, unknown> }) => {
-    sent.push({ url: cfg.url, data: cfg.data, sha: String(cfg.headers.get?.('X-RMP-If-Content-SHA256') ?? cfg.headers['X-RMP-If-Content-SHA256'] ?? '') })
+    sent.push({ url: cfg.url, data: cfg.data, sha: String(cfg.headers.get?.('X-RMP-If-Note-SHA256') ?? cfg.headers['X-RMP-If-Note-SHA256'] ?? '') })
     return { data: { note: { id: 5 } }, status: 200, statusText: 'OK', headers: {}, config: cfg }
   }) as never
   try {
@@ -23,7 +23,7 @@ it('guards each Crew Book save with the content its editor opened with, on that 
     await rmpUpdateNote(4, 5, { title: 'Car', content: 'again' })
   } finally { apiClient.defaults.adapter = adapter }
   assert.equal(sent[0].url, '/trips/4/collab/notes/5')
-  assert.equal(sent[0].sha, await rmpSha256('Tank (L): 60\nStage MPG: 9\nStage L/100km: 28'))
+  assert.equal(sent[0].sha, await rmpSha256('Car\u0000Tank (L): 60\nStage MPG: 9\nStage L/100km: 28'))
   assert.ok(!String(sent[0].data).includes('rmpBase'), 'the base never goes to the server as a field')
   assert.equal(sent[1].sha, '')
   assert.equal(sent[2].sha, '', 'no header leaks to a later save of the same note')
@@ -36,14 +36,14 @@ it('computes the same SHA-256 as the browser, for empty, ASCII, multi-byte and m
 
 it('passes a refused (409) save back to the editor, which keeps the draft', async () => {
   vi.spyOn(apiClient, 'put').mockRejectedValue({ response: { status: 409 } })
-  const err = await rmpUpdateNote(4, 5, { content: 'C2', rmpBase: 'C0' }).catch(e => e)
+  const err = await rmpUpdateNote(4, 5, { content: 'C2', rmpBase: { title: 'Car', content: 'C0' } }).catch(e => e)
   assert.ok(rmpIsConflict(err))
 })
 
 it('guards a note that becomes a Crew Book note by rename, and Car/Fuel/Contacts titles only', () => {
   assert.ok(rmpIsBookTitle('Car') && rmpIsBookTitle('Car #985') && rmpIsBookTitle('Fuel') && rmpIsBookTitle('Contacts'))
   assert.ok(!rmpIsBookTitle('Pit list') && !rmpIsBookTitle('Car repairs'))
-  assert.equal(rmpWithBase({ title: 'Notes', content: 'a' }, { title: 'Car' }).rmpBase, 'a')
+  assert.deepEqual(rmpWithBase({ title: 'Notes', content: 'a' }, { title: 'Car' }).rmpBase, { title: 'Notes', content: 'a' })
 })
 
 it('predicts the book note on rename at the real id, both directions (R6 Astra 1)', () => {

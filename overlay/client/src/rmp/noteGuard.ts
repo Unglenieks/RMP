@@ -1,8 +1,9 @@
 // RMP: a Crew Book note save says which content it was made from, so a save from an older copy (a phone draft opened
 // before the desktop's correction) is refused with 409 instead of undoing the newer figures (Panel v1 R2 Astra 4,
-// R6 Astra 2). The guard travels with THIS request only: the base is the note's content when the editor opened (or the
-// Car setup's saved text), passed as `rmpBase` and sent as a header. The server checks it and writes only if the row
-// still holds that exact content (patches 0042, 0047). Saves without a base behave as before.
+// R6 Astra 2). The guard travels with THIS request only: the base is the note's title and content when the editor opened
+// (or the Car setup's saved text), passed as `rmpBase` and sent as a header. The server checks it and writes only if the
+// row still holds that exact title and content, so a rename on another device also refuses a stale save (patches 0042,
+// 0047, Panel 2 R1 Astra 2). Saves without a base behave as before.
 import { apiClient, collabApi } from '../api/client'
 import { rmpBookNote } from './crewRoles'
 
@@ -17,9 +18,15 @@ const ROLES = ['car', 'fuel', 'contacts'] as const
 /** A Car, Fuel or Contacts note by the Crew Book's own title rule. */
 export const rmpIsBookTitle = (title: string | null | undefined) => ROLES.some(r => !!rmpBookNote([{ title }], r))
 
-/** The edit's data with its base, when the note being edited is (or becomes) a Crew Book note. */
-export function rmpWithBase<D extends { title?: string | null }>(note: { title?: string | null; content?: string | null } | null | undefined, data: D): D & { rmpBase?: string } {
-  return note && (rmpIsBookTitle(note.title) || rmpIsBookTitle(data.title)) ? { ...data, rmpBase: String(note.content ?? '') } : data
+/** The version a save was made from: the note's title and content as the editor (or Car setup) last saw them saved. */
+export interface RmpBase { title?: string | null; content?: string | null }
+/** The text the guard hashes; the server hashes the stored row the same way. */
+export const rmpNoteVersion = (b: RmpBase) => `${String(b.title ?? '')}\u0000${String(b.content ?? '')}`
+
+/** The edit's data with its base, when the note being edited is (or becomes) a Crew Book note. `base` defaults to the
+ *  note itself; the phone passes the base its draft inherited instead. */
+export function rmpWithBase<D extends { title?: string | null }>(note: RmpBase | null | undefined, data: D, base: RmpBase | null | undefined = note): D & { rmpBase?: RmpBase } {
+  return note && base && (rmpIsBookTitle(note.title) || rmpIsBookTitle(base.title) || rmpIsBookTitle(data.title)) ? { ...data, rmpBase: { title: base.title ?? null, content: base.content ?? null } } : data
 }
 
 // SHA-256 in plain JS, so a guarded save goes out at once like any other save (the editors and the phone's pending-save
@@ -53,7 +60,7 @@ export function rmpSha256Sync(text: string): string {
 
 // The hash travels inside the one request body it guards; this interceptor moves it to the header and strips it, so it
 // can never attach to another save (axios copies the body, so it can't be keyed by object identity).
-const FIELD = 'rmpIfContentSha'
+const FIELD = 'rmpIfNoteSha'
 let installed = false
 function install() {
   if (installed) return
@@ -63,18 +70,18 @@ function install() {
     if (d && typeof d === 'object' && typeof d[FIELD] === 'string') {
       const { [FIELD]: sha, ...rest } = d
       cfg.data = rest
-      cfg.headers.set?.('X-RMP-If-Content-SHA256', sha as string)
+      cfg.headers.set?.('X-RMP-If-Note-SHA256', sha as string)
     }
     return cfg
   })
 }
 
-/** collabApi.updateNote, guarded when the data carries `rmpBase` (the content the edit began from). */
-export function rmpUpdateNote(tripId: number | string, noteId: number, data: { rmpBase?: string } & Record<string, unknown>) {
+/** collabApi.updateNote, guarded when the data carries `rmpBase` (the title and content the edit began from). */
+export function rmpUpdateNote(tripId: number | string, noteId: number, data: { rmpBase?: RmpBase } & Record<string, unknown>) {
   const { rmpBase, ...body } = data
   if (rmpBase === undefined) return collabApi.updateNote(tripId, noteId, body as never)
   install()
-  return collabApi.updateNote(tripId, noteId, { ...body, [FIELD]: rmpSha256Sync(rmpBase) } as never)
+  return collabApi.updateNote(tripId, noteId, { ...body, [FIELD]: rmpSha256Sync(rmpNoteVersion(rmpBase)) } as never)
 }
 
 export const rmpIsConflict = (e: unknown) => (e as { response?: { status?: number } })?.response?.status === 409

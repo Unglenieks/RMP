@@ -1,9 +1,11 @@
 import { useLayoutEffect, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import { useAuthStore } from '../store/authStore'
 import type { CollabNoteData } from '../components/Collab/collabModel'
+import type { RmpBase } from './noteGuard'
 
 type Identity = Pick<CollabNoteData, 'trip_id' | 'id'>
-type Draft = Pick<CollabNoteData, 'title' | 'content' | 'category' | 'website'>
+// `base`: the version the draft's text was made from, which an editor that inherits the draft must keep (Panel 2 R1 Astra 1).
+type Draft = Pick<CollabNoteData, 'title' | 'content' | 'category' | 'website'> & { base?: RmpBase }
 
 // Tab changes unmount the board but do not cancel its PUT. Keep only in-flight
 // text in this app instance. Never store files, persist drafts or replay writes.
@@ -44,11 +46,16 @@ export function beginNoteWrite(note: Identity, draft: Draft) {
 // The old board's setNotes is dead after unmount and the writer's own socket
 // gets no echo. Relay the actual server row only to boards that inherited a PUT.
 const boards = new Set<(draft: Draft, row: CollabNoteData) => void>()
+// The row each write produced, kept only for a write that succeeded: an editor that inherited the draft moves its base
+// to it, and keeps the old base (so a retry is refused) when the write failed or was refused (Panel 2 R1 Astra 1).
+const landed = new WeakMap<Draft, CollabNoteData>()
+export const noteLanded = (draft: Draft) => landed.get(draft)
 
 export function noteReceipt(tripId: number, id: number) {
   const identity = key({ trip_id: tripId, id })
   const draft = pending.get(identity)
   return (row: CollabNoteData) => {
+    if (draft && row.id === id && row.trip_id === tripId) landed.set(draft, row)
     if (!draft || pending.get(identity) !== draft || row.id !== id || row.trip_id !== tripId) return
     for (const receive of boards) receive(draft, row)
   }

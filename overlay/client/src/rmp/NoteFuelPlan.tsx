@@ -9,10 +9,11 @@ import './print.css'
 
 type NoteLike = { id?: number; title?: string | null; content?: string | null }
 
-/** Which fuel note a note is: the Fuel note (the schedule) or the Car note (the figures); null for any other. */
+/** Which fuel note a title makes a note: the Fuel note (the schedule) or the Car note (the figures); null for any
+ *  other. The Crew Book's own title rule (rmpBookNote), so the editor's preview and the book never disagree: "Car 262
+ *  setup" or "Fuel receipts" is an ordinary note (Panel 2 R1 Astra 3). */
 export function rmpFuelNoteKind(title: string | null | undefined): 'fuel' | 'car' | null {
-  const t = String(title ?? '').trim()
-  return /^fuel\b/i.test(t) ? 'fuel' : /^car\b/i.test(t) ? 'car' : null
+  return rmpBookNote([{ title }], 'fuel') ? 'fuel' : rmpBookNote([{ title }], 'car') ? 'car' : null
 }
 
 export interface RmpNoteFuel {
