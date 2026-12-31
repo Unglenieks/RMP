@@ -305,5 +305,9 @@ describe('RMP guarded note save on title and content (Panel 2 R1 Astra 2)', () =
     await put({ content: 'Tank (L): 52' }, sha('Tank (L): 60')) // a client from before 0047's title guard
     const row = await findRow(orm, CollabNotes, { id: n.id })
     expect(row?.title).toBe('Car #262'); expect(row?.content).toBe('Tank (L): 52')
+    // That older client may not change the title: it can't know the title it saw is still current (Panel 2 R2 Opus F1).
+    const rename = await put({ title: 'Car', content: 'Tank (L): 52' }, sha('Tank (L): 52')).catch(e => e)
+    expect((rename as HttpException).getStatus?.()).toBe(409)
+    expect((await findRow(orm, CollabNotes, { id: n.id }))?.title).toBe('Car #262')
   })
 })

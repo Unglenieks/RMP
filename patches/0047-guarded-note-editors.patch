@@ -186,12 +186,14 @@ diff --git a/server/src/nest/collab/collab.service.ts b/server/src/nest/collab/c
      },
    ): Promise<Awaited<ReturnType<CollabService['formatNote']>> | null> {
      const idNum = toRowId(noteId);
-@@ -367,15 +369,26 @@
+@@ -367,15 +369,28 @@
      if (data.rmpIfContentSha && createHash('sha256').update(String(existing.content ?? ''), 'utf8').digest('hex') !== data.rmpIfContentSha) {
        throw new RmpNoteConflict();
      }
 -
 -    await this.notesRepo.update(existing.id, {
++    // A tab from before the title guard can't tell whether the title changed since it opened, so it may not change it.
++    if (data.rmpIfContentSha && !data.rmpIfNoteSha && data.title && data.title !== existing.title) throw new RmpNoteConflict();
 +    if (data.rmpIfNoteSha && createHash('sha256').update(`${String(existing.title ?? '')}\u0000${String(existing.content ?? '')}`, 'utf8').digest('hex') !== data.rmpIfNoteSha) {
 +      throw new RmpNoteConflict();
 +    }
